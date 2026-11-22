@@ -1,0 +1,197 @@
+diff --git a/source/game/camera.c b/source/game/camera.c
+index bf11f95..6149419 100644
+--- a/source/game/camera.c
++++ b/source/game/camera.c
+@@ -923,6 +923,7 @@ void GM_PanCamera(SVECTOR *pan)
+ 
+ #ifdef MGS_NATIVE
+ #include "mgs_first_person.h"
++#include "mgs_vr.h"
+ 
+ /*
+  * Forced first-person gameplay view (see include/mgs_first_person.h).
+@@ -936,6 +937,55 @@ void GM_PanCamera(SVECTOR *pan)
+ static int first_person_pad_yaw;
+ static int first_person_pad_latched;
+ 
++static short FirstPersonClampShort(int value)
++{
++    return (short)(value < -32767 ? -32767 : value > 32767 ? 32767 : value);
++}
++
++/*
++ * VR: aim the native view along the headset direction. The headset renders its own
++ * stereo view in Godot; this keeps the flat window, listener and scripts consistent.
++ * Returns 0 when no headset pose is available, leaving the plain first-person view.
++ */
++static int FirstPersonApplyVrView(SVECTOR *eye, SVECTOR *rot, int track)
++{
++    MgsVrPose pose;
++    int       yaw, pitch;
++    SVECTOR  *target = &gUnkCameraStruct2_800B7868.target;
++
++    if (!MgsVrHeadDirection(&yaw, &pitch) || !MgsVrGetPose(&pose))
++        return 0;
++
++    rot->vx = (short)(pitch >= 2048 ? pitch - 4096 : pitch);
++    rot->vy = (short)yaw;
++    rot->vz = 0;
++    gUnkCameraStruct2_800B7868.rotate = *rot;
++    target->vx = FirstPersonClampShort(eye->vx + (int)(pose.forward[0] * track));
++    target->vy = FirstPersonClampShort(eye->vy + (int)(pose.forward[1] * track));
++    target->vz = FirstPersonClampShort(eye->vz + (int)(pose.forward[2] * track));
++    return 1;
++}
++
++static void FirstPersonPublishVrView(unsigned flags, const SVECTOR *eye)
++{
++    int     eye_ints[3] = {0, 0, 0};
++    int     facing[2] = {0, 0};
++    SVECTOR direction;
++
++    if (!MgsVrEnabled())
++        return;
++    if (eye)
++    {
++        eye_ints[0] = eye->vx;
++        eye_ints[1] = eye->vy;
++        eye_ints[2] = eye->vz;
++        GV_DirVec2(GM_SnakeCamera.rotate2.vy, 4096, &direction);
++        facing[0] = direction.vx;
++        facing[1] = direction.vz;
++    }
++    MgsVrSetView(flags, eye_ints, facing);
++}
++
+ static int FirstPersonGameplayActive(void)
+ {
+     if (!MgsFirstPersonEnabled())
+@@ -973,6 +1023,9 @@ static void FirstPersonApplyView(int shake)
+         eye.vz = objs->objs[FIRST_PERSON_HEAD_MODEL].world.t[2];
+     }
+ 
++    /* The headset gets the steady eye: shaking a VR view is uncomfortable. */
++    FirstPersonPublishVrView(MGS_VR_VIEW_GAMEPLAY, &eye);
++
+     if (GM_NoisePower >= 255)
+     {
+         eye.vy += (GV_RandS(512) * GM_NoiseLength) / 128;
+@@ -984,6 +1037,17 @@ static void FirstPersonApplyView(int shake)
+     gUnkCameraStruct2_800B7868.position = eye;
+     gUnkCameraStruct2_800B7868.rotate = rot;
+     gUnkCameraStruct2_800B7868.track = track;
++    if (FirstPersonApplyVrView(&eye, &rot, track))
++    {
++        int move_yaw;
++
++        /* Stick forward walks along the head (or left controller) direction. */
++        if (!MgsVrMoveDirection(&move_yaw))
++            move_yaw = rot.vy;
++        first_person_pad_latched = 0;
++        GV_OriginPadSystem(move_yaw + 2048);
++        return;
++    }
+     MakeTarget(&gUnkCameraStruct2_800B7868.position, &gUnkCameraStruct2_800B7868.target, &rot, &track);
+ 
+     /*
+@@ -1005,6 +1069,7 @@ static void FirstPersonUpdate(int shake)
+     {
+         first_person_pad_latched = 0;
+         MgsFirstPersonSetHiddenObjects(NULL);
++        FirstPersonPublishVrView(0, NULL);
+         return;
+     }
+ 
+@@ -1071,6 +1136,7 @@ static void Act(GV_ACT *work)
+     {
+         /* Cutscenes own the camera and every actor they draw. */
+         MgsFirstPersonSetHiddenObjects(NULL);
++        FirstPersonPublishVrView(0, NULL);
+     }
+ #endif
+ }
+diff --git a/source/libgv/pad.c b/source/libgv/pad.c
+index 4c11a6f..ceb37fa 100644
+--- a/source/libgv/pad.c
++++ b/source/libgv/pad.c
+@@ -124,6 +124,70 @@ static inline int GetPadDir( int pad )
+     return 4095 & ( Dirs[ pad >> 12 ] + PadOrg );
+ }
+ 
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++
++/*
++ * VR locomotion: the headset's thumbstick drives pad 0 as an analog stick, so
++ * Snake's original sneak/walk/run thresholds, collision and wall logic apply.
++ * The direction is relative to PadOrg, which the first-person camera turns to
++ * the head (or controller) direction. A held D-pad direction still wins.
++ */
++static void VrApplyStick( void )
++{
++    static u_short previous_bits;
++    unsigned char  lx, ly;
++    SVECTOR        stick;
++    u_short        bits;
++    int            i;
++
++    if ( !MgsVrStickBytes( &lx, &ly ) || DG_UnDrawFrameCount > 0 )
++    {
++        previous_bits = 0;
++        return;
++    }
++    if ( GM_GameStatus & ( STATE_DEMO | STATE_PADDEMO | STATE_PADRELEASE ) )
++    {
++        previous_bits = 0;
++        return;
++    }
++    if ( ( GM_GameStatus & STATE_PADMASK ) && !( GV_PadMask & PAD_UDLR ) )
++    {
++        previous_bits = 0;
++        return;
++    }
++
++    bits = 0;
++    if ( lx < 128 - ANALOG_MARGIN ) bits = PAD_LEFT;
++    else if ( lx > 128 + ANALOG_MARGIN ) bits = PAD_RIGHT;
++    if ( ly < 128 - ANALOG_MARGIN ) bits |= PAD_UP;
++    else if ( ly > 128 + ANALOG_MARGIN ) bits |= PAD_DOWN;
++
++    stick.vx = ( lx - 128 ) << 4;
++    stick.vy = 0;
++    stick.vz = ( ly - 128 ) << 4;
++
++    /* Pads 0 and 2 hold the configured and raw views of the same controller. */
++    for ( i = 0; i <= 2; i += 2 )
++    {
++        GV_PAD *pad = &GV_PadData[ i ];
++
++        if ( pad->status & PAD_UDLR )
++        {
++            continue;
++        }
++        pad->dir = 4095 & ( GV_VecDir2( &stick ) + PadOrg );
++        pad->analog = GV_PAD_ANALOG;
++        pad->left_dx = lx;
++        pad->left_dy = ly;
++        pad->status = ( pad->status & ~PAD_UDLR ) | bits;
++        pad->press = ( pad->press & ~PAD_UDLR ) | ( bits & ~previous_bits );
++        pad->release = ( pad->release & ~PAD_UDLR ) | ( previous_bits & ~bits );
++    }
++    previous_bits = bits;
++}
++#endif
++
+ void GV_UpdatePadSystem( void )
+ {
+     unsigned long ret, button;
+@@ -331,6 +395,9 @@ void GV_UpdatePadSystem( void )
+         pad++;
+         button = (button >> 16) & 0xFFFF;
+     }
++#ifdef MGS_NATIVE
++    VrApplyStick();
++#endif
+ }
+ 
+ void GV_OriginPadSystem( int org )

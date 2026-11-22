@@ -37,7 +37,8 @@ enum MgsGodotCommand {
     MGS_GODOT_OPTIONS_ACTION = 28,
     MGS_GODOT_TITLE_ACTION = 29,
     MGS_GODOT_CODEC_ACTION = 30,
-    MGS_GODOT_INVENTORY_ACTION = 31
+    MGS_GODOT_INVENTORY_ACTION = 31,
+    MGS_GODOT_VR = 32
 };
 
 bool MgsGodotConnect(void);

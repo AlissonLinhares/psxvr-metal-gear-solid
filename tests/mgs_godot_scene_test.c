@@ -36,6 +36,7 @@ void MgsGodotPublishCodecActions(void) {}
 void MgsGodotPublishOptions(void) {}
 void MgsGodotPublishTitle(void) {}
 void MgsGodotPublishSaveUi(void) {}
+void MgsGodotPublishVr(void) {}
 void MgsGodotPublishSubtitles(void) {}
 void MgsGodotPublishActors(void) {}
 void MgsGodotPaletteStatistics(void) {}

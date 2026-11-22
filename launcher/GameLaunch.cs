@@ -45,6 +45,7 @@ namespace ReIntegral
             if (settings.BonusItems) arguments.Add("--bonus-items 1");
             if (settings.Invulnerable) arguments.Add("--invulnerable 1");
             if (settings.AutoCard) arguments.Add("--auto-card 1");
+            if (godot && settings.VrMode) arguments.Add("--vr 1");
             if (settings.FastLoading) arguments.Add("--fast-loading 1");
             if (!String.IsNullOrWhiteSpace(settings.TextPack)) arguments.Add("--text-pack " + Quote(settings.TextPack));
             if (!String.IsNullOrWhiteSpace(settings.VoicePack)) arguments.Add("--voice-pack " + Quote(settings.VoicePack));

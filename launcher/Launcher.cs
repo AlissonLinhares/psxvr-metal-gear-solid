@@ -18,6 +18,8 @@ namespace ReIntegral
         private readonly CheckBox bonus = new CheckBox(), invulnerable = new CheckBox();
         private readonly CheckBox autoCard = new CheckBox(), overlay = new CheckBox();
         private readonly CheckBox fastLoading = new CheckBox(), codecTurbo = new CheckBox();
+        private readonly CheckBox vrMode = new CheckBox(), vrRoomScale = new CheckBox();
+        private readonly ComboBox vrMovement = new ComboBox(), vrTurn = new ComboBox();
         private readonly TextBox stage = new TextBox(), frames = new TextBox(), advanced = new TextBox();
         private readonly Button play = new Button();
         private readonly Label status = new Label();
@@ -70,6 +72,7 @@ namespace ReIntegral
             BuildDisplay();
             BuildGraphics();
             BuildGameplay();
+            BuildVr();
             BuildLanguages();
             mods = new ModsPanel(dataDirectory, true);
             Page("Mods").Controls.Add(mods);
@@ -153,6 +156,27 @@ namespace ReIntegral
             LabelAt(page, "Bonus items persist in ordinary saves. Other options apply to this launch.", 335);
         }
 
+        private void BuildVr()
+        {
+            var page = Page("VR");
+            CheckAt(page, vrMode, "VR mode (OpenXR headset, Godot renderer; first person with 6DoF head tracking)", 18);
+            LabelAt(page, "Start your OpenXR runtime first (SteamVR, Meta Quest Link/Air Link, Virtual Desktop, WMR).", 50);
+            LabelAt(page, "Left stick walks towards", 92);
+            vrMovement.DropDownStyle = ComboBoxStyle.DropDownList;
+            vrMovement.Items.AddRange(new object[] { "head", "controller" });
+            vrMovement.SetBounds(16, 119, 220, 28);
+            page.Controls.Add(vrMovement);
+            LabelAt(page, "Right stick turning", 160);
+            vrTurn.DropDownStyle = ComboBoxStyle.DropDownList;
+            vrTurn.Items.AddRange(new object[] { "smooth", "snap" });
+            vrTurn.SetBounds(16, 187, 220, 28);
+            page.Controls.Add(vrTurn);
+            LabelAt(page, "Right stick click recentres. Menus, Codec and cutscenes appear on a virtual screen.", 232);
+            LabelAt(page, "Buttons: A Circle, B Cross, trigger Square, grip Triangle; left trigger R2, grip L2.", 262);
+            LabelAt(page, "X L1, Y R1, menu Start, left stick click Select (Codec).", 292);
+            CheckAt(page, vrRoomScale, "Room-scale: Snake walks after you when you step physically", 318);
+        }
+
         private void BuildAdvanced()
         {
             var page = Page("Developer options");
@@ -218,6 +242,9 @@ namespace ReIntegral
             depthBuffer.Checked = value.DepthBuffer;
             invulnerable.Checked = value.Invulnerable; autoCard.Checked = value.AutoCard;
             fastLoading.Checked = value.FastLoading; codecTurbo.Checked = value.CodecTurbo;
+            vrMode.Checked = value.VrMode; vrRoomScale.Checked = value.VrRoomScale;
+            vrMovement.SelectedItem = value.VrMovement == "controller" ? "controller" : "head";
+            vrTurn.SelectedItem = value.VrTurn == "snap" ? "snap" : "smooth";
             overlay.Checked = value.DebugOverlay; mantis.Text = value.MantisMemory;
             stage.Text = value.Stage; frames.Text = value.Frames; advanced.Text = value.Advanced;
             mods.LoadMods(value.Mods);
@@ -237,6 +264,8 @@ namespace ReIntegral
                 GeometryPrecision = geometryPrecision.Checked, DepthBuffer = depthBuffer.Checked,
                 BonusItems = bonus.Checked, Invulnerable = invulnerable.Checked, AutoCard = autoCard.Checked,
                 FastLoading = fastLoading.Checked, CodecTurbo = codecTurbo.Checked,
+                VrMode = vrMode.Checked, VrRoomScale = vrRoomScale.Checked, VrMovement = (string)vrMovement.SelectedItem ?? "head",
+                VrTurn = (string)vrTurn.SelectedItem ?? "smooth",
                 DebugOverlay = overlay.Checked, MantisMemory = mantis.Text.Trim(), Stage = stage.Text.Trim(),
                 Frames = frames.Text.Trim(), Advanced = advanced.Text.Replace("\r", " ").Replace("\n", " "),
                 RendererId = SelectedRenderer.Id, GodotLegacyRendering = godotMode.SelectedIndex == 1,

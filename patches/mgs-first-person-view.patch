@@ -1,0 +1,160 @@
+diff --git a/source/game/camera.c b/source/game/camera.c
+index 7abccad2..bf11f953 100644
+--- a/source/game/camera.c
++++ b/source/game/camera.c
+@@ -921,6 +921,98 @@ void GM_PanCamera(SVECTOR *pan)
+     GV_AddVec3(&svec_800ABA88, pan, &svec_800ABA88);
+ }
+ 
++#ifdef MGS_NATIVE
++#include "mgs_first_person.h"
++
++/*
++ * Forced first-person gameplay view (see include/mgs_first_person.h).
++ * The original camera logic above still runs every frame, so its state,
++ * interpolation and pad origin stay valid for cutscenes and event cameras;
++ * only the final view and the pad origin are replaced during gameplay.
++ */
++#define FIRST_PERSON_HEAD_MODEL 6
++#define FIRST_PERSON_TRACK      1000
++
++static int first_person_pad_yaw;
++static int first_person_pad_latched;
++
++static int FirstPersonGameplayActive(void)
++{
++    if (!MgsFirstPersonEnabled())
++        return 0;
++    if (!GM_PlayerControl || !GM_PlayerBody || !GM_PlayerBody->objs)
++        return 0;
++    /* STATE_DEMO already skips the whole camera actor; scripted walks keep the original view. */
++    if (GM_GameStatus & (STATE_DEMO | STATE_PADDEMO | STATE_GAME_OVER))
++        return 0;
++    /* Native subjective views (Triangle view, Nikita, binoculars, scopes) are already first person. */
++    if (GM_Camera.first_person != 0)
++        return 0;
++    /* Scripted event cameras (alert cut-aways, elevators, panels, vehicles) keep the original camera. */
++    if (GM_Camera.flag & 0x202)
++        return 0;
++    return 1;
++}
++
++static void FirstPersonApplyView(int shake)
++{
++    SVECTOR  eye;
++    SVECTOR  rot;
++    int      track;
++    DG_OBJS *objs = GM_PlayerBody->objs;
++
++    /* Snake's native subjective eye: head height, facing from his control rotation. */
++    eye = GM_SnakeCamera.position;
++    rot = GM_SnakeCamera.rotate2;
++    rot.vz = 0;
++
++    /* Follow the head horizontally so corner peeks, crawls and wall hugs lean the view. */
++    if (objs->n_models > FIRST_PERSON_HEAD_MODEL)
++    {
++        eye.vx = objs->objs[FIRST_PERSON_HEAD_MODEL].world.t[0];
++        eye.vz = objs->objs[FIRST_PERSON_HEAD_MODEL].world.t[2];
++    }
++
++    if (GM_NoisePower >= 255)
++    {
++        eye.vy += (GV_RandS(512) * GM_NoiseLength) / 128;
++    }
++    eye.vy += shake / 4;
++
++    track = FIRST_PERSON_TRACK;
++    gUnkCameraStruct2_800B7868.type = 0;
++    gUnkCameraStruct2_800B7868.position = eye;
++    gUnkCameraStruct2_800B7868.rotate = rot;
++    gUnkCameraStruct2_800B7868.track = track;
++    MakeTarget(&gUnkCameraStruct2_800B7868.position, &gUnkCameraStruct2_800B7868.target, &rot, &track);
++
++    /*
++     * Pad directions are relative to the view. The reference yaw is latched while a
++     * direction is held so turning does not keep rotating the input under the stick;
++     * it follows Snake again once the stick is released.
++     */
++    if (!first_person_pad_latched || GV_PadData[0].dir < 0)
++    {
++        first_person_pad_yaw = rot.vy;
++        first_person_pad_latched = 1;
++    }
++    GV_OriginPadSystem(first_person_pad_yaw + 2048);
++}
++
++static void FirstPersonUpdate(int shake)
++{
++    if (!FirstPersonGameplayActive())
++    {
++        first_person_pad_latched = 0;
++        MgsFirstPersonSetHiddenObjects(NULL);
++        return;
++    }
++
++    FirstPersonApplyView(shake);
++    MgsFirstPersonSetHiddenObjects(GM_PlayerBody->objs);
++}
++#endif
++
+ static void Act(GV_ACT *work)
+ {
+     int changed;
+@@ -957,7 +1049,16 @@ static void Act(GV_ACT *work)
+                 svec_800ABA88 = GM_Camera.position;
+             }
+ 
++#ifdef MGS_NATIVE
++            {
++                int shake = GM_CameraShakeOffset;
++
++                camera_act_helper4_8002F78C();
++                FirstPersonUpdate(shake);
++            }
++#else
+             camera_act_helper4_8002F78C();
++#endif
+         }
+ 
+         DG_MakeCameraMatrix(DG_Chanl(0),
+@@ -965,6 +1066,13 @@ static void Act(GV_ACT *work)
+             &gUnkCameraStruct2_800B7868.target,
+             gUnkCameraStruct2_800B7868.zoom);
+     }
++#ifdef MGS_NATIVE
++    else
++    {
++        /* Cutscenes own the camera and every actor they draw. */
++        MgsFirstPersonSetHiddenObjects(NULL);
++    }
++#endif
+ }
+ 
+ void *NewCameraSystem(void)
+diff --git a/source/libdg/bound.c b/source/libdg/bound.c
+index b5b7671d..67366548 100644
+--- a/source/libdg/bound.c
++++ b/source/libdg/bound.c
+@@ -4,6 +4,7 @@
+ #ifdef MGS_NATIVE
+ #include "mgs_video.h"
+ #include "mgs_visibility.h"
++#include "mgs_first_person.h"
+ #endif
+ #ifdef MGS_GODOT_SCENE
+ #include "mgs_godot_scene.h"
+@@ -274,6 +275,13 @@ void DG_BoundChanl( DG_CHANL *chanl, int index )
+     {
+         objs = *queue++;
+         flag = objs->flag;
++#ifdef MGS_NATIVE
++        /* Presentation-only: the first-person view does not draw the player's own body. */
++        if ( MgsFirstPersonHidesObjects( objs ) )
++        {
++            flag |= DG_FLAG_INVISIBLE;
++        }
++#endif
+         bound_flag = 0;
+ #ifdef MGS_NATIVE
+         classic_flag = 0;

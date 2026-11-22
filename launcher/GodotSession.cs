@@ -57,6 +57,8 @@ namespace ReIntegral
             progress.Report(sceneEnabled ? "Preparing enabled mods…" : "Preparing Legacy through Godot…");
             string project = await Task.Run(() => GodotProject.Prepare(
                 projectSource, dataDirectory, enabledMods, progress));
+            bool vr = sceneEnabled && settings.VrMode;
+            ConfigureXr(project, vr);
             string prefix = Path.Combine(dataDirectory, "logs", "godot-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff"));
             logPrefix = prefix;
             string timing = prefix + "-startup.txt";
@@ -94,6 +96,10 @@ namespace ReIntegral
             GameLaunch.ConfigureGodotDithering(start, settings);
             start.EnvironmentVariables["MGS_GODOT_RENDER_SIZE"] = settings.Resolution;
             start.EnvironmentVariables["MGS_GODOT_WIDESCREEN"] = settings.Widescreen ? "1" : "0";
+            start.EnvironmentVariables["MGS_GODOT_VR"] = vr ? "1" : "0";
+            start.EnvironmentVariables["MGS_VR_MOVE"] = settings.VrMovement ?? "head";
+            start.EnvironmentVariables["MGS_VR_TURN"] = settings.VrTurn ?? "smooth";
+            start.EnvironmentVariables["MGS_VR_ROOM_SCALE"] = settings.VrRoomScale ? "1" : "0";
             start.EnvironmentVariables["MGS_GODOT_MODS"] = new JavaScriptSerializer().Serialize(GodotProject.Manifests(project, enabledMods));
             start.EnvironmentVariables.Remove("MGS_GODOT_PROFILE");
             if (captureFrame > 0)
@@ -180,6 +186,20 @@ namespace ReIntegral
                     process.WaitForExit();
                 }
             }
+        }
+
+        // OpenXR and multiview shaders must be enabled before Godot creates its renderer,
+        // so VR launches add them through the prepared project's override.cfg.
+        private static void ConfigureXr(string project, bool enabled)
+        {
+            string path = Path.Combine(project, "override.cfg");
+            if (!enabled)
+            {
+                if (File.Exists(path)) File.Delete(path);
+                return;
+            }
+            File.WriteAllText(path, "[xr]" + Environment.NewLine + Environment.NewLine +
+                "openxr/enabled=true" + Environment.NewLine + "shaders/enabled=true" + Environment.NewLine);
         }
 
         public void Configure(ProcessStartInfo start)

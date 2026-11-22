@@ -1,6 +1,7 @@
 #include "mgs_native.h"
 #undef fprintf
 #include "mgs_visibility.h"
+#include "mgs_first_person.h"
 #include "libdg/libdg.h"
 #include "libgv/libgv.h"
 #include <libapi.h>

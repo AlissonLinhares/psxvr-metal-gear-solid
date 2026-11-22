@@ -75,6 +75,8 @@ var scene_resources := preload("res://scene_resources.gd").new()
 var startup_screen: StartupScreen
 var preparing_scene := false
 var render_schedule := preload("res://render_schedule.gd").new()
+const VrRig = preload("res://vr_rig.gd")
+var vr: VrRig
 
 func _ready() -> void:
 	var startup_phase := Time.get_ticks_msec()
@@ -240,6 +242,13 @@ func _ready() -> void:
 		print("MGS_STARTUP phase=shader_warmup ms=%d" % (Time.get_ticks_msec() - startup_phase))
 		startup_screen.update_phase(3, "Starting game…")
 	if scene_enabled: gpu.world_texture = world_viewport.get_texture().get_rid()
+	if scene_enabled and VrRig.requested():
+		vr = VrRig.new()
+		var vr_error := vr.initialize(world_viewport, scene_view, get_viewport().get_texture())
+		if not vr_error.is_empty():
+			fail(vr_error)
+			return
+		add_child(vr)
 	var port := int(OS.get_environment("MGS_GODOT_PORT"))
 	var token_error := session_gate.configure_token(OS.get_environment("MGS_GODOT_SESSION_TOKEN"))
 	if not token_error.is_empty():
@@ -303,7 +312,8 @@ func renderer_ready(target: RID, error: String) -> void:
 		fail(error)
 		return
 	texture.texture_rd_rid = target
-	if scene_enabled:
+	# OpenXR paces the main loop itself; keep Godot's normal render loop in VR mode.
+	if scene_enabled and vr == null:
 		render_schedule.start()
 		live_vram.texture_rd_rid = gpu.target
 		scene_view.materials.live_vram = live_vram
@@ -530,7 +540,7 @@ func parse_commands() -> void:
 				debug_panel.visible = not payload.is_empty()
 			else:
 				legacy_debug.set_text(payload.get_string_from_utf8())
-		elif operation in [9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]:
+		elif operation in [9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]:
 			if operation in [9, 14] and not scene_enabled:
 				continue
 			busy = true
@@ -596,6 +606,14 @@ func completed(operation: int, payload: PackedByteArray, result: PackedByteArray
 			fail(response.error)
 			return
 		send_reply(operation, response.reply)
+		busy = false
+		parse_commands.call_deferred()
+		return
+	if operation == 32:
+		# Without a VR rig the zero schema tells the native side that no pose exists.
+		var pose := vr.exchange(payload) if vr != null else PackedByteArray()
+		pose.resize(36)
+		send_reply(operation, pose)
 		busy = false
 		parse_commands.call_deferred()
 		return
@@ -734,6 +752,7 @@ func completed(operation: int, payload: PackedByteArray, result: PackedByteArray
 		save_load.present(native_context.current.get("epoch", -1), display_enabled)
 		save_actions.present(save_load.state.current if display_enabled else {})
 		var hud_enabled: bool = display_enabled and not codec_open and not title.state.current.get("active",false) and not options.state.current.get("active",false) and not save_load.state.current.get("active",false)
+		if vr != null: vr.menu_active = display_enabled and not hud_enabled
 		goggles.present(native_context.current.get("epoch", -1), hud_enabled)
 		bars.present(native_context.current.get("epoch", -1), hud_enabled)
 		subtitles.present(native_context.current.get("epoch", -1), hud_enabled)
@@ -794,6 +813,7 @@ func send_reply(operation: int, result: PackedByteArray) -> void:
 			if Input.is_physical_key_pressed(KEYS[index]):
 				buttons |= 1 << index
 	buttons = display_menu.buttons(buttons, save_actions.captures_input() or options_actions.captures_input() or title_actions.captures_input() or codec_actions.captures_input() or inventory_actions.captures_input())
+	if vr != null: buttons |= vr.buttons()
 	if close_requested: buttons |= 0x80000000
 	var switch_port := operation != 1 and session_gate.selected_minor >= 31 and pending_port_switches > 0
 	if switch_port: buttons |= 0x10000

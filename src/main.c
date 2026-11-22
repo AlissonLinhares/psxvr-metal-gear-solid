@@ -13,6 +13,8 @@
 #include "mgs_cadence.h"
 #include "mgs_bonus_items.h"
 #include "mgs_invulnerability.h"
+#include "mgs_first_person.h"
+#include "mgs_vr.h"
 #include "mgs_input_movie.h"
 #include "mgs_controller_ports.h"
 #include "mgs_mantis_memory.h"
@@ -33,7 +35,7 @@ typedef struct {
     const char *record_input, *replay_input, *input_identity;
     const char *load_checkpoint, *save_checkpoint;
     const char *text_pack, *voice_pack;
-    int stage_explicit, stage_map, bonus_items, invulnerable;
+    int stage_explicit, stage_map, bonus_items, invulnerable, first_person, vr;
     unsigned replay_tail_frames, mantis_memory_seed;
     int replay_fast, debug_overlay, auto_card, texture_correction, geometry_precision, depth_buffer;
     int fast_loading;
@@ -318,6 +320,14 @@ static int ParseOption(StartupOptions *options, const char *name, const char *va
         if (strcmp(value, "1") && strcmp(value, "0"))
             return 0;
         options->invulnerable = value[0] == '1';
+    } else if (strcmp(name, "--first-person") == 0) {
+        if (strcmp(value, "1") && strcmp(value, "0"))
+            return 0;
+        options->first_person = value[0] == '1';
+    } else if (strcmp(name, "--vr") == 0) {
+        if (strcmp(value, "1") && strcmp(value, "0"))
+            return 0;
+        options->vr = value[0] == '1';
     } else if (strcmp(name, "--auto-card") == 0) {
         if (strcmp(value, "1") && strcmp(value, "0"))
             return 0;
@@ -409,6 +419,8 @@ static void PrintUsage(FILE *stream)
           "  --texture-correction --geometry-precision --depth-buffer (modern renderer)\n"
           "  --disc-two <Disc 2.cue> --mods-root <path> --bonus-items 0|1\n"
           "  --invulnerable 0|1\n"
+          "  --first-person 0|1 (gameplay view; cutscenes keep the original camera)\n"
+          "  --vr 0|1 (OpenXR head tracking and stick locomotion; Godot renderer; implies first person)\n"
           "  --auto-card 0|1\n"
           "  --fast-loading 0|1 (accelerate map loading only)\n"
           "  --text-pack <pack.mgslang> --voice-pack <pack.mgslang>\n"
@@ -446,7 +458,7 @@ int main(int argc, char **argv)
         PrintUsage(stdout);
         return 0;
     }
-    StartupOptions options = {.stage = "title", .stage_map = -1};
+    StartupOptions options = {.stage = "title", .stage_map = -1, .first_person = 1};
     if (!ParseOptions(&options, argc, argv))
     {
         PrintUsage(stderr);
@@ -470,6 +482,8 @@ int main(int argc, char **argv)
     active_options = &options;
     MgsBonusItemsConfigure(options.bonus_items);
     MgsInvulnerabilityConfigure(options.invulnerable);
+    MgsFirstPersonConfigure(options.first_person || options.vr);
+    MgsVrConfigure(options.vr);
     MgsGameOptionsConfigure(options.auto_card);
     MgsMantisMemoryConfigure(options.mantis_memory_seed);
     if (!MgsCheckpointConfigure(options.load_checkpoint))

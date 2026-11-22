@@ -184,7 +184,9 @@
         "patches/mgs-godot-live-textures.patch",
         "patches/mgs-godot-text-cards.patch",
         "patches/mgs-godot-footprints.patch",
-        "patches/mgs-codec-turbo.patch"
+        "patches/mgs-codec-turbo.patch",
+        "patches/mgs-first-person-view.patch",
+        "patches/mgs-vr-motion.patch"
       ]
     },
     {

@@ -40,6 +40,10 @@ namespace ReIntegral
         public bool AutoCard;
         public bool FastLoading;
         public bool CodecTurbo = true;
+        public bool VrMode;
+        public string VrMovement = "head";
+        public string VrTurn = "smooth";
+        public bool VrRoomScale = true;
         public bool DebugOverlay;
         public string MantisMemory = "off";
         public string Stage = "title";

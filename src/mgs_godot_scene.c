@@ -18,6 +18,8 @@
 #include "mgs_stages.h"
 #include "mgs_safety.h"
 #include "mgs_video.h"
+#include "mgs_first_person.h"
+#include "mgs_godot_vr.h"
 #include "libdg/libdg.h"
 #include "transport.h"
 #include <stdint.h>
@@ -60,7 +62,7 @@ int MgsGodotSceneEnabled(void) {
 }
 
 int MgsGodotRetainObjects(const DG_OBJS *objects) {
-    return MgsGodotSceneEnabled() && !(objects->flag & DG_FLAG_INVISIBLE) &&
+    return MgsGodotSceneEnabled() && !(objects->flag & DG_FLAG_INVISIBLE) && !MgsFirstPersonHidesObjects(objects) &&
         (!objects->group_id || (objects->group_id & DG_CurrentGroupID));
 }
 
@@ -388,6 +390,7 @@ void MgsGodotCaptureScene(DG_CHANL *channel, int buffer_index) {
     MgsGodotPublishTitle();
     MgsGodotPublishSaveUi();
     MgsGodotPublishActors();
+    MgsGodotPublishVr();
     if (!MgsGodotSceneEnabled()) return;
     if (!MgsNativeResourceStage()) {
         if (channel->objs_index) SceneFailure("scene objects exist before stage initialization");
@@ -435,6 +438,7 @@ void MgsGodotCaptureScene(DG_CHANL *channel, int buffer_index) {
                 state.matrix[4 + column] *= 64.0f / 58.0f;
             const int active = owner < (unsigned)objects->n_models &&
                 !(objects->flag & DG_FLAG_INVISIBLE) &&
+                !MgsFirstPersonHidesObjects(objects) &&
                 (!objects->group_id || (objects->group_id & DG_CurrentGroupID)) &&
                 MgsGodotOwnsPart(objects, part, buffer_index);
             state.flags = active ? MGS_GODOT_PART_SHADOW | MGS_GODOT_PART_VISIBLE : 0;
