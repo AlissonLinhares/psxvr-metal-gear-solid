@@ -1,0 +1,26 @@
+diff --git a/source/enemy/merylthink.c b/source/enemy/merylthink.c
+index 0d28eb1..64179d1 100644
+--- a/source/enemy/merylthink.c
++++ b/source/enemy/merylthink.c
+@@ -122,7 +122,7 @@ void s07a_meryl_unk_800DB590( WatcherWork *work )
+     HZD_ZON *zone;
+     HZD_ZON *zone2;
+     HZD_ZON *zone3;
+-    int unk[5]; //?
++    int unk[6]; /* HZD_NearZones writes up to 6 zones (5 + terminator overflowed on native builds) */
+ 
+     ctrl = &work->control;
+     hzd = work->control.map->hzd;
+diff --git a/source/enemy/think.c b/source/enemy/think.c
+index f4894b9..13803f8 100644
+--- a/source/enemy/think.c
++++ b/source/enemy/think.c
+@@ -227,7 +227,7 @@ void s00a_command_800CAD84( WatcherWork *work )
+     HZD_ZON *zone;
+     HZD_ZON *zone2;
+     HZD_ZON *zone3;
+-    int unk[5]; //?
++    int unk[6]; /* HZD_NearZones writes up to 6 zones (5 + terminator overflowed on native builds) */
+ 
+     ctrl = &work->control;
+     hzd = work->control.map->hzd;
