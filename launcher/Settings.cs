@@ -44,6 +44,7 @@ namespace ReIntegral
         public string VrMovement = "head";
         public string VrTurn = "smooth";
         public bool VrRoomScale = true;
+        public int VrHeightCm;
         public bool DebugOverlay;
         public string MantisMemory = "off";
         public string Stage = "title";

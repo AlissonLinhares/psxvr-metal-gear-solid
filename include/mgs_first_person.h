@@ -17,6 +17,11 @@ int MgsFirstPersonEnabled(void);
 
 /* The camera system publishes, once per frame, which object set it hides. */
 void MgsFirstPersonSetHiddenObjects(const void *objects);
-int MgsFirstPersonHidesObjects(const void *objects);
+/* Same, with the body's size so objects attached to its parts are hidden too. */
+void MgsFirstPersonSetHiddenBody(const void *objects, unsigned bytes);
+/* objects: a DG_OBJS; root: its root matrix (held weapons point into the body). */
+int MgsFirstPersonHidesObjects(const void *objects, const void *root);
+/* 1 only for the player's own body (not for weapons or items attached to it). */
+int MgsFirstPersonIsBody(const void *objects);
 
 #endif

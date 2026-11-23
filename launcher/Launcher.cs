@@ -20,6 +20,7 @@ namespace ReIntegral
         private readonly CheckBox fastLoading = new CheckBox(), codecTurbo = new CheckBox();
         private readonly CheckBox vrMode = new CheckBox(), vrRoomScale = new CheckBox();
         private readonly ComboBox vrMovement = new ComboBox(), vrTurn = new ComboBox();
+        private readonly NumericUpDown vrHeight = new NumericUpDown { Minimum = -50, Maximum = 50, Increment = 1 };
         private readonly TextBox stage = new TextBox(), frames = new TextBox(), advanced = new TextBox();
         private readonly Button play = new Button();
         private readonly Label status = new Label();
@@ -171,10 +172,13 @@ namespace ReIntegral
             vrTurn.Items.AddRange(new object[] { "smooth", "snap" });
             vrTurn.SetBounds(16, 187, 220, 28);
             page.Controls.Add(vrTurn);
+            page.Controls.Add(new Label { Text = "Height adjustment (cm): raise it if your feet sink into the floor", Left = 280, Top = 92, Width = 380, Height = 24 });
+            vrHeight.SetBounds(280, 119, 100, 28);
+            page.Controls.Add(vrHeight);
             LabelAt(page, "Right stick click recentres. Menus, Codec and cutscenes appear on a virtual screen.", 232);
-            LabelAt(page, "Buttons: A Circle, B Cross, trigger Square, grip Triangle; left trigger R2, grip L2.", 262);
-            LabelAt(page, "X L1, Y R1, menu Start, left stick click Select (Codec).", 292);
-            CheckAt(page, vrRoomScale, "Room-scale: Snake walks after you when you step physically", 318);
+            LabelAt(page, "Fist punches. A wall, B reload, X crouch, Y Codec, left stick click Start.", 262);
+            LabelAt(page, "Grip grabs, right trigger fires (aim with the right hand); hand behind back + grip: windows.", 292);
+            CheckAt(page, vrRoomScale, "Room-scale: Snake follows you when you step physically", 318);
         }
 
         private void BuildAdvanced()
@@ -243,6 +247,7 @@ namespace ReIntegral
             invulnerable.Checked = value.Invulnerable; autoCard.Checked = value.AutoCard;
             fastLoading.Checked = value.FastLoading; codecTurbo.Checked = value.CodecTurbo;
             vrMode.Checked = value.VrMode; vrRoomScale.Checked = value.VrRoomScale;
+            vrHeight.Value = Math.Max(vrHeight.Minimum, Math.Min(vrHeight.Maximum, value.VrHeightCm));
             vrMovement.SelectedItem = value.VrMovement == "controller" ? "controller" : "head";
             vrTurn.SelectedItem = value.VrTurn == "snap" ? "snap" : "smooth";
             overlay.Checked = value.DebugOverlay; mantis.Text = value.MantisMemory;
@@ -264,7 +269,7 @@ namespace ReIntegral
                 GeometryPrecision = geometryPrecision.Checked, DepthBuffer = depthBuffer.Checked,
                 BonusItems = bonus.Checked, Invulnerable = invulnerable.Checked, AutoCard = autoCard.Checked,
                 FastLoading = fastLoading.Checked, CodecTurbo = codecTurbo.Checked,
-                VrMode = vrMode.Checked, VrRoomScale = vrRoomScale.Checked, VrMovement = (string)vrMovement.SelectedItem ?? "head",
+                VrMode = vrMode.Checked, VrRoomScale = vrRoomScale.Checked, VrHeightCm = (int)vrHeight.Value, VrMovement = (string)vrMovement.SelectedItem ?? "head",
                 VrTurn = (string)vrTurn.SelectedItem ?? "smooth",
                 DebugOverlay = overlay.Checked, MantisMemory = mantis.Text.Trim(), Stage = stage.Text.Trim(),
                 Frames = frames.Text.Trim(), Advanced = advanced.Text.Replace("\r", " ").Replace("\n", " "),

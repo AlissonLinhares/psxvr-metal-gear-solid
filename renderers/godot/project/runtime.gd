@@ -612,7 +612,7 @@ func completed(operation: int, payload: PackedByteArray, result: PackedByteArray
 	if operation == 32:
 		# Without a VR rig the zero schema tells the native side that no pose exists.
 		var pose := vr.exchange(payload) if vr != null else PackedByteArray()
-		pose.resize(36)
+		pose.resize(VrRig.REPLY_BYTES)
 		send_reply(operation, pose)
 		busy = false
 		parse_commands.call_deferred()
@@ -752,7 +752,10 @@ func completed(operation: int, payload: PackedByteArray, result: PackedByteArray
 		save_load.present(native_context.current.get("epoch", -1), display_enabled)
 		save_actions.present(save_load.state.current if display_enabled else {})
 		var hud_enabled: bool = display_enabled and not codec_open and not title.state.current.get("active",false) and not options.state.current.get("active",false) and not save_load.state.current.get("active",false)
-		if vr != null: vr.menu_active = display_enabled and not hud_enabled
+		if vr != null:
+			vr.menu_active = display_enabled and not hud_enabled
+			vr.inventory_open = hud_enabled and inventory.state.current.get("active", false)
+			vr.title_active = display_enabled and title.state.current.get("active", false)
 		goggles.present(native_context.current.get("epoch", -1), hud_enabled)
 		bars.present(native_context.current.get("epoch", -1), hud_enabled)
 		subtitles.present(native_context.current.get("epoch", -1), hud_enabled)

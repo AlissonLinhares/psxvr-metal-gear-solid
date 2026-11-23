@@ -231,7 +231,7 @@ static void ReceiveReply(uint32_t operation, void *result, uint32_t result_bytes
 
 static void CompleteRequests(void) {
     for (unsigned index = 0; index < request_count; ++index) {
-        uint32_t result[16];
+        uint32_t result[32];
         ReceiveReply(requests[index].operation, result, requests[index].result_bytes);
         requests[index].complete(result);
     }
@@ -257,7 +257,7 @@ double MgsGodotTakeExchangeTimeUs(void) {
 
 void MgsGodotRequest(uint32_t operation, const void *header, uint32_t header_bytes,
                      uint32_t result_bytes, void (*complete)(const void *)) {
-    uint32_t result[16];
+    uint32_t result[32];
     if (result_bytes > sizeof(result) || !complete || request_count == 16)
         Fail("invalid or excessive deferred replies");
     MgsGodotQueue(operation, header, header_bytes, NULL, 0);

@@ -1,5 +1,72 @@
+diff --git a/source/chara/snake/sna_init.c b/source/chara/snake/sna_init.c
+index 61985ea..e4de6f4 100644
+--- a/source/chara/snake/sna_init.c
++++ b/source/chara/snake/sna_init.c
+@@ -10,6 +10,9 @@
+ #include "chara/snake/shadow.h"
+ #include "libgv/libgv.h"
+ #include "libdg/libdg.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ #include "libgcl/libgcl.h"
+ #include "game/game.h"
+ #include "okajima/blood.h"
+@@ -5864,6 +5867,14 @@ void sna_auto_aim_800579A0(SnaInitWork *work)
+     snake_not_moving = gSnaMoveDir_800ABBA4 < 0;
+     work->adjust[7].vx = 3 * out_x_copy / 2; // maybe aim gun/head up/down??
+ 
++#ifdef MGS_NATIVE
++    /* VR: the right hand aims; no automatic turn towards the nearest enemy. */
++    if (snake_not_moving && MgsVrAimDirection(&out_y))
++    {
++        work->control.turn.vy = out_y;
++    }
++    else
++#endif
+     if (snake_not_moving && out_y >= 0) // if not moving, set snake turn angle
+     {
+         work->control.turn.vy = out_y;
+@@ -7100,6 +7111,22 @@ static inline void sna_init_main_logic_helper_800596FC(SnaInitWork *work)
+         dword_800ABBD0 = dword_800ABBA8;
+     }
+ 
++#ifdef MGS_NATIVE
++    /*
++     * VR: pressing against a wall needs the wall button. Without it Snake never
++     * presses; with it a neutral stick holds him against the wall he touches.
++     */
++    if (!MgsVrWallAllowed())
++    {
++        return;
++    }
++    if (MgsVrEnabled() && dir < 0 && dword_800ABBD0 >= 0)
++    {
++        dir = dword_800ABBD0;
++        gSnaMoveDir_800ABBA4 = dir;
++    }
++#endif
++
+     if (dir < 0)
+     {
+         return;
+@@ -7143,6 +7170,14 @@ static inline void sna_init_main_logic_helper_800596FC(SnaInitWork *work)
+ 
+     diff = GV_DiffDirS(dir, dword_800ABBD0);
+ 
++#ifdef MGS_NATIVE
++    /* VR: while the wall button is held, a sideways stick slides along the wall. */
++    if (MgsVrWallHeld() && (diff < -896 || diff > 896) && diff > -1536 && diff < 1536)
++    {
++        diff = diff < 0 ? -640 : 640;
++    }
++#endif
++
+     if ((diff >= -896) && (diff <= 896))
+     {
+         dword_800ABBC4 = 1;
 diff --git a/source/game/camera.c b/source/game/camera.c
-index bf11f95..6149419 100644
+index bf11f95..d6c05ee 100644
 --- a/source/game/camera.c
 +++ b/source/game/camera.c
 @@ -923,6 +923,7 @@ void GM_PanCamera(SVECTOR *pan)
@@ -10,7 +77,7 @@ index bf11f95..6149419 100644
  
  /*
   * Forced first-person gameplay view (see include/mgs_first_person.h).
-@@ -936,6 +937,55 @@ void GM_PanCamera(SVECTOR *pan)
+@@ -936,6 +937,76 @@ void GM_PanCamera(SVECTOR *pan)
  static int first_person_pad_yaw;
  static int first_person_pad_latched;
  
@@ -61,12 +128,33 @@ index bf11f95..6149419 100644
 +        facing[1] = direction.vz;
 +    }
 +    MgsVrSetView(flags, eye_ints, facing);
++    if (eye && GM_PlayerControl)
++    {
++        /* The headset stands on Snake's body, not on his animated head bone. */
++        CONTROL *control = GM_PlayerControl;
++        int      floor = control->levels[0] > -32000 ? control->levels[0] : -32768;
++
++        MgsVrSetBody(control->mov.vx, floor, control->mov.vz);
++    }
++}
++
++/* VR: with a weapon drawn and the stick released, Snake faces where the right hand points. */
++static void FirstPersonAimWithHand(void)
++{
++    int yaw;
++
++    if (!MgsVrEnabled() || GM_Weapon == WP_None || !GM_PlayerControl || MgsVrWallHeld())
++        return;
++    if (GV_PadData[0].dir >= 0 || GV_PadData[1].dir >= 0 || !MgsVrAimDirection(&yaw))
++        return;
++    GM_PlayerControl->turn.vy = (short)yaw;
++    GM_PlayerControl->rot.vy = (short)yaw;
 +}
 +
  static int FirstPersonGameplayActive(void)
  {
      if (!MgsFirstPersonEnabled())
-@@ -973,6 +1023,9 @@ static void FirstPersonApplyView(int shake)
+@@ -973,6 +1044,9 @@ static void FirstPersonApplyView(int shake)
          eye.vz = objs->objs[FIRST_PERSON_HEAD_MODEL].world.t[2];
      }
  
@@ -76,7 +164,7 @@ index bf11f95..6149419 100644
      if (GM_NoisePower >= 255)
      {
          eye.vy += (GV_RandS(512) * GM_NoiseLength) / 128;
-@@ -984,6 +1037,17 @@ static void FirstPersonApplyView(int shake)
+@@ -984,6 +1058,17 @@ static void FirstPersonApplyView(int shake)
      gUnkCameraStruct2_800B7868.position = eye;
      gUnkCameraStruct2_800B7868.rotate = rot;
      gUnkCameraStruct2_800B7868.track = track;
@@ -94,7 +182,7 @@ index bf11f95..6149419 100644
      MakeTarget(&gUnkCameraStruct2_800B7868.position, &gUnkCameraStruct2_800B7868.target, &rot, &track);
  
      /*
-@@ -1005,6 +1069,7 @@ static void FirstPersonUpdate(int shake)
+@@ -1005,11 +1090,14 @@ static void FirstPersonUpdate(int shake)
      {
          first_person_pad_latched = 0;
          MgsFirstPersonSetHiddenObjects(NULL);
@@ -102,16 +190,74 @@ index bf11f95..6149419 100644
          return;
      }
  
-@@ -1071,6 +1136,7 @@ static void Act(GV_ACT *work)
+     FirstPersonApplyView(shake);
+-    MgsFirstPersonSetHiddenObjects(GM_PlayerBody->objs);
++    FirstPersonAimWithHand();
++    MgsFirstPersonSetHiddenBody(GM_PlayerBody->objs,
++        sizeof(DG_OBJS) + GM_PlayerBody->objs->n_models * sizeof(DG_OBJ));
+ }
+ #endif
+ 
+@@ -1071,6 +1159,7 @@ static void Act(GV_ACT *work)
      {
          /* Cutscenes own the camera and every actor they draw. */
          MgsFirstPersonSetHiddenObjects(NULL);
-+        FirstPersonPublishVrView(0, NULL);
++        FirstPersonPublishVrView((GM_GameStatus & STATE_DEMO) ? MGS_VR_VIEW_CUTSCENE : 0, NULL);
      }
  #endif
  }
+diff --git a/source/game/control.c b/source/game/control.c
+index 68994c5..bd01a2b 100644
+--- a/source/game/control.c
++++ b/source/game/control.c
+@@ -10,6 +10,9 @@
+ #include "libgcl/libgcl.h"
+ #include "libhzd/libhzd.h"
+ #include "game/game.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ #include "strcode.h"
+ 
+ #define MAX_WHERES 96
+@@ -356,6 +359,22 @@ void GM_ActControl(CONTROL *ctrl)
+             ctrl->mov.vy = ctrl->hzd_height;
+         }
+ 
++#ifdef MGS_NATIVE
++        /*
++         * VR room-scale: when the player physically steps away, Snake is moved
++         * under their head through the normal step, so walls still stop him.
++         */
++        if (ctrl == GM_PlayerControl && !(GM_GameStatus & (STATE_DEMO | STATE_PADDEMO)))
++        {
++            int dx, dz;
++
++            if (MgsVrTakeBodyShift(&dx, &dz))
++            {
++                ctrl->step.vx += dx;
++                ctrl->step.vz += dz;
++            }
++        }
++#endif
+         CheckCollide(ctrl, hzd);
+ 
+         ctrl->mov.vx += ctrl->step.vx;
+diff --git a/source/libdg/bound.c b/source/libdg/bound.c
+index 6736654..503426b 100644
+--- a/source/libdg/bound.c
++++ b/source/libdg/bound.c
+@@ -277,7 +277,7 @@ void DG_BoundChanl( DG_CHANL *chanl, int index )
+         flag = objs->flag;
+ #ifdef MGS_NATIVE
+         /* Presentation-only: the first-person view does not draw the player's own body. */
+-        if ( MgsFirstPersonHidesObjects( objs ) )
++        if ( MgsFirstPersonHidesObjects( objs, objs->root ) )
+         {
+             flag |= DG_FLAG_INVISIBLE;
+         }
 diff --git a/source/libgv/pad.c b/source/libgv/pad.c
-index 4c11a6f..ceb37fa 100644
+index 4c11a6f..fe4f199 100644
 --- a/source/libgv/pad.c
 +++ b/source/libgv/pad.c
 @@ -124,6 +124,70 @@ static inline int GetPadDir( int pad )
@@ -161,8 +307,8 @@ index 4c11a6f..ceb37fa 100644
 +    stick.vy = 0;
 +    stick.vz = ( ly - 128 ) << 4;
 +
-+    /* Pads 0 and 2 hold the configured and raw views of the same controller. */
-+    for ( i = 0; i <= 2; i += 2 )
++    /* Pads n and n + 2 hold the configured and raw views of the same controller. */
++    for ( i = MgsVrPadSlot(); i <= 3; i += 2 )
 +    {
 +        GV_PAD *pad = &GV_PadData[ i ];
 +
@@ -195,3 +341,67 @@ index 4c11a6f..ceb37fa 100644
  }
  
  void GV_OriginPadSystem( int org )
+diff --git a/source/okajima/bullet.c b/source/okajima/bullet.c
+index a9a874b..cb07db0 100644
+--- a/source/okajima/bullet.c
++++ b/source/okajima/bullet.c
+@@ -629,10 +629,59 @@ void *NewBulletEnemy(MATRIX *world, int side, int color, int type, int hittest)
+     return (void *)work;
+ }
+ 
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#include <math.h>
++
++/*
++ * VR: the player's bullets leave the right controller along its full 3D direction
++ * (up, down, at your feet), like a VR shooter. Bullets travel along the matrix -Y axis.
++ */
++static MATRIX *VrAimedWorld(MATRIX *world, MATRIX *aimed, int side)
++{
++    float dir[3], side_axis[3], up_axis[3], length;
++    int   pos[3], row;
++
++    if (side != PLAYER_SIDE || !MgsVrAimRay(dir, pos))
++        return world;
++    /* side = up x (-dir), with up = +y; fall back to +x when aiming straight up or down. */
++    side_axis[0] = -dir[2];
++    side_axis[1] = 0.0f;
++    side_axis[2] = dir[0];
++    length = side_axis[0] * side_axis[0] + side_axis[2] * side_axis[2];
++    if (length < 1e-6f)
++    {
++        side_axis[0] = 1.0f;
++        side_axis[2] = 0.0f;
++        length = 1.0f;
++    }
++    length = 1.0f / sqrtf(length);
++    side_axis[0] *= length;
++    side_axis[2] *= length;
++    /* third axis = side x (-dir) */
++    up_axis[0] = side_axis[1] * -dir[2] - side_axis[2] * -dir[1];
++    up_axis[1] = side_axis[2] * -dir[0] - side_axis[0] * -dir[2];
++    up_axis[2] = side_axis[0] * -dir[1] - side_axis[1] * -dir[0];
++    for (row = 0; row < 3; row++)
++    {
++        aimed->m[row][0] = (short)(side_axis[row] * 4096.0f);
++        aimed->m[row][1] = (short)(-dir[row] * 4096.0f);
++        aimed->m[row][2] = (short)(up_axis[row] * 4096.0f);
++        aimed->t[row] = pos[row];
++    }
++    return aimed;
++}
++#endif
++
+ void *NewBullet(MATRIX *world, int side, int color, int type)
+ {
+     SVECTOR vec;
+     Work   *work;
++#ifdef MGS_NATIVE
++    MATRIX  aimed;
++
++    world = VrAimedWorld(world, &aimed, side);
++#endif
+ 
+     work = GV_NewActor(GV_ACTOR_USER, sizeof(Work));
+     if ( work )

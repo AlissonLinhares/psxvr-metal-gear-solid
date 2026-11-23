@@ -11,6 +11,10 @@ static MgsVrPose pose;
 static unsigned view_flags;
 static int view_eye[3];
 static int view_facing[2];
+static int pad_slot;
+static int shift_pending;
+static int body[3];
+static unsigned held_instance;
 
 void MgsVrConfigure(int requested)
 {
@@ -44,16 +48,44 @@ void MgsVrSetPose(const MgsVrPose *next)
         return;
     pose = *next;
     for (index = 0; index < 3; ++index)
-        if (!Finite(pose.forward[index]))
+        if (!Finite(pose.forward[index]) || !Finite(pose.aim[index]) || !Finite(pose.hand[index]))
             pose.flags = 0;
     for (index = 0; index < 2; ++index)
     {
-        if (!Finite(pose.move[index]) || !Finite(pose.stick[index]))
+        if (!Finite(pose.move[index]) || !Finite(pose.stick[index]) || !Finite(pose.shift[index]))
             pose.flags = 0;
         pose.stick[index] = Clamp(pose.stick[index], -1.0f, 1.0f);
     }
     if (pose.forward[0] * pose.forward[0] + pose.forward[2] * pose.forward[2] < 1e-6f)
         pose.flags &= ~MGS_VR_POSE_VALID;
+    shift_pending = pose.flags != 0 && (pose.shift[0] != 0.0f || pose.shift[1] != 0.0f);
+}
+
+/* At most about 13 cm per frame: a quick slide that the collision code can follow. */
+#define VR_SHIFT_STEP 130.0f
+
+int MgsVrTakeBodyShift(int *dx, int *dz)
+{
+    float x, z, length;
+
+    if (!enabled || !shift_pending)
+        return 0;
+    shift_pending = 0;
+    x = pose.shift[0];
+    z = pose.shift[1];
+    length = sqrtf(x * x + z * z);
+    if (length < 1.0f)
+        return 0;
+    if (length > VR_SHIFT_STEP)
+    {
+        x *= VR_SHIFT_STEP / length;
+        z *= VR_SHIFT_STEP / length;
+    }
+    if (dx)
+        *dx = (int)lrintf(x);
+    if (dz)
+        *dz = (int)lrintf(z);
+    return 1;
 }
 
 int MgsVrGetPose(MgsVrPose *out)
@@ -114,6 +146,79 @@ int MgsVrMoveDirection(int *yaw)
     if (yaw)
         *yaw = Angle(pose.move[0], pose.move[1]);
     return 1;
+}
+
+void MgsVrSetBody(int x, int floor, int z)
+{
+    body[0] = x;
+    body[1] = floor;
+    body[2] = z;
+}
+
+void MgsVrSetHeldInstance(unsigned identity)
+{
+    if (!held_instance)
+        held_instance = identity;
+}
+
+unsigned MgsVrTakeHeldInstance(void)
+{
+    unsigned identity = held_instance;
+
+    held_instance = 0;
+    return identity;
+}
+
+void MgsVrGetBody(int out[3])
+{
+    memcpy(out, body, sizeof(body));
+}
+
+int MgsVrAimDirection(int *yaw)
+{
+    if (!MgsVrGetPose(NULL) || !(pose.flags & MGS_VR_AIM_VALID))
+        return 0;
+    if (pose.aim[0] * pose.aim[0] + pose.aim[2] * pose.aim[2] < 1e-6f)
+        return 0;
+    if (yaw)
+        *yaw = Angle(pose.aim[0], pose.aim[2]);
+    return 1;
+}
+
+int MgsVrAimRay(float direction[3], int position[3])
+{
+    unsigned index;
+
+    if (!(view_flags & MGS_VR_VIEW_GAMEPLAY) || !MgsVrGetPose(NULL) || !(pose.flags & MGS_VR_AIM_VALID))
+        return 0;
+    for (index = 0; index < 3; ++index)
+    {
+        if (direction)
+            direction[index] = pose.aim[index];
+        if (position)
+            position[index] = (int)lrintf(pose.hand[index]);
+    }
+    return 1;
+}
+
+int MgsVrWallHeld(void)
+{
+    return enabled && (pose.flags & MGS_VR_WALL_HOLD) != 0;
+}
+
+int MgsVrWallAllowed(void)
+{
+    return !enabled || MgsVrWallHeld();
+}
+
+void MgsVrSetPadSlot(int slot)
+{
+    pad_slot = slot ? 1 : 0;
+}
+
+int MgsVrPadSlot(void)
+{
+    return pad_slot;
 }
 
 static unsigned char StickByte(float value)

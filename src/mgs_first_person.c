@@ -5,11 +5,13 @@
 
 static int enabled = 1;
 static const void *hidden_objects;
+static const char *hidden_first, *hidden_last;
 
 void MgsFirstPersonConfigure(int requested)
 {
     enabled = requested != 0;
     hidden_objects = NULL;
+    hidden_first = hidden_last = NULL;
     puts(enabled ? "[native] First-person gameplay view enabled." : "[native] First-person gameplay view disabled.");
 }
 
@@ -20,10 +22,32 @@ int MgsFirstPersonEnabled(void)
 
 void MgsFirstPersonSetHiddenObjects(const void *objects)
 {
-    hidden_objects = enabled ? objects : NULL;
+    MgsFirstPersonSetHiddenBody(objects, 0);
 }
 
-int MgsFirstPersonHidesObjects(const void *objects)
+void MgsFirstPersonSetHiddenBody(const void *objects, unsigned bytes)
+{
+    hidden_objects = enabled ? objects : NULL;
+    hidden_first = hidden_objects ? (const char *)hidden_objects : NULL;
+    hidden_last = hidden_first ? hidden_first + bytes : NULL;
+}
+
+int MgsFirstPersonIsBody(const void *objects)
 {
     return objects && objects == hidden_objects;
+}
+
+/*
+ * The player's body, plus anything whose root matrix lies inside it: held weapons
+ * and items hang from the body's hand part and would otherwise float before the eye.
+ */
+int MgsFirstPersonHidesObjects(const void *objects, const void *root)
+{
+    const char *matrix = root;
+
+    if (!objects || !hidden_objects)
+        return 0;
+    if (objects == hidden_objects)
+        return 1;
+    return matrix && matrix >= hidden_first && matrix < hidden_last;
 }

@@ -100,6 +100,7 @@ namespace ReIntegral
             start.EnvironmentVariables["MGS_VR_MOVE"] = settings.VrMovement ?? "head";
             start.EnvironmentVariables["MGS_VR_TURN"] = settings.VrTurn ?? "smooth";
             start.EnvironmentVariables["MGS_VR_ROOM_SCALE"] = settings.VrRoomScale ? "1" : "0";
+            start.EnvironmentVariables["MGS_VR_HEIGHT_CM"] = settings.VrHeightCm.ToString(System.Globalization.CultureInfo.InvariantCulture);
             start.EnvironmentVariables["MGS_GODOT_MODS"] = new JavaScriptSerializer().Serialize(GodotProject.Manifests(project, enabledMods));
             start.EnvironmentVariables.Remove("MGS_GODOT_PROFILE");
             if (captureFrame > 0)
@@ -199,7 +200,9 @@ namespace ReIntegral
                 return;
             }
             File.WriteAllText(path, "[xr]" + Environment.NewLine + Environment.NewLine +
-                "openxr/enabled=true" + Environment.NewLine + "shaders/enabled=true" + Environment.NewLine);
+                "openxr/enabled=true" + Environment.NewLine + "shaders/enabled=true" + Environment.NewLine +
+                // Stage: floor-level tracking, so the player's real height matches the game floor.
+                "openxr/reference_space=1" + Environment.NewLine);
         }
 
         public void Configure(ProcessStartInfo start)
