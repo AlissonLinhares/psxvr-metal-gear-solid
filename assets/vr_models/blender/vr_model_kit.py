@@ -41,6 +41,7 @@ PALETTE = {
     "glass": ((30, 45, 40), 0.05, 0.2),
     "green": ((40, 150, 70), 0.4, 0.0),
     "screen": ((6, 14, 10), 0.2, 0.0),
+    "wood": ((86, 58, 38), 0.68, 0.0),
 }
 ORDER = list(PALETTE.keys())
 
@@ -107,6 +108,32 @@ def prism(name, outline, half_width, color, holes=(), bevel=0.0015, x=0.0, resol
     # Curve local X -> world Y, local Y -> world Z, local Z (extrude) -> world X.
     obj.matrix_world = Matrix(((0, 0, 1, x), (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
     return _to_mesh(obj, color)
+
+
+def inset(points, d):
+    """Polygon offset inwards by d (negative: outwards). prism() bevels grow the outline by the
+    bevel size, so an outline inset by it ends up exactly where it was drawn."""
+    n = len(points)
+    area = sum(points[i][0] * points[(i + 1) % n][1] - points[(i + 1) % n][0] * points[i][1] for i in range(n))
+    turn = 1.0 if area > 0 else -1.0
+    result = []
+    for i in range(n):
+        p0, p1, p2 = points[i - 1], points[i], points[(i + 1) % n]
+        normals = []
+        for q0, q1 in ((p0, p1), (p1, p2)):
+            dx, dy = q1[0] - q0[0], q1[1] - q0[1]
+            length = math.hypot(dx, dy)
+            normals.append((-dy / length * turn, dx / length * turn))
+        bx, by = normals[0][0] + normals[1][0], normals[0][1] + normals[1][1]
+        scale = 2.0 * d / max(bx * bx + by * by, 0.5)
+        result.append((p1[0] + bx * scale, p1[1] + by * scale))
+    return result
+
+
+def curve(p0, p1, p2, steps=5):
+    """Points of a quadratic curve from p0 to p2 (both included)."""
+    return [tuple((1 - t) ** 2 * a + 2 * t * (1 - t) * b + t * t * c for a, b, c in zip(p0, p1, p2))
+            for t in (i / steps for i in range(steps + 1))]
 
 
 def box(name, minimum, maximum, color, bevel=0.0):

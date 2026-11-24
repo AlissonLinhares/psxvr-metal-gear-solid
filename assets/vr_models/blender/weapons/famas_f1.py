@@ -1,18 +1,17 @@
 """FA-MAS (FAMAS F1 style bullpup), original geometry traced to the side silhouette of the real
-rifle (the user's reference photo of the real weapon, scaled to the real 757 mm length).
+rifle (the user's reference photo, scaled to the real 757 mm length).
 
 Real reference: overall length 757 mm, 25-round 5.56 mm magazine behind the pistol grip, long
-carry handle from the front sight post to the receiver, cocking lever inside the handle
-window, scalloped handguard, full-hand trigger guard, raised cheek rest, squared butt.
-The bolt does not hold open on an empty magazine.
+carry handle from the front pillar to the receiver, cocking lever inside the handle window,
+scalloped handguard, small trigger guard, rubber cheek
+rest, ribbed butt pad. The bolt does not hold open on an empty magazine.
 
 Run: blender -b --factory-startup --python famas_f1.py -- <output dir> [--preview]
 
-Outlines are written in reference-image pixels (P(x, y)): 1 px = 1.732 mm, muzzle at x 188,
-bore at y 316. The whole rifle is shifted so its trigger sits where the nxr M4A1 trigger was
-(the rifle hand poses fit).
+Outlines are written in reference-photo pixels (P(x, y)): 1 px = 0.665 mm, muzzle at x 22,
+bore at y 258. The rifle is placed so grip, trigger and magazine sit where the hand poses are.
 Parts: Body, Handguard, Barrel, CarryHandle, Charging_Handle (moves back), Magazine,
-Trigger, Selector. Markers: Muzzle, SlideGrab, MagWell, Support.
+Trigger, Selector. Markers: Muzzle, SlideGrab, MagWell, Support, SightEye.
 """
 import math
 import os
@@ -25,13 +24,14 @@ out_dir = kit.out_dir_from_args(os.path.join(os.path.dirname(os.path.abspath(__f
 kit.reset()
 root = kit.empty("FAMAS", size=0.1)
 
-PX = 0.757 / (625 - 188)       # metres per reference pixel
-SHIFT = -0.095                  # trigger onto the M4A1 trigger position
+PX = 0.757 / (1160 - 22)       # metres per reference pixel
+X0 = 0.3305                    # forward position of pixel x 0: grip front strap / trigger under the hand
 BORE = 0.020
+BORE_Y = 258
 
 
 def P(x, y):
-    return (0.427 - (x - 188) * PX + SHIFT, BORE - (y - 316) * PX)
+    return (X0 - x * PX, BORE + (BORE_Y - y) * PX)
 
 
 def PS(points):
@@ -43,113 +43,185 @@ def V(x, y, side=0.0):
     return (side, py, pz)
 
 
-HALF = 0.026
+def slab(name, points, half, color="polymer", bevel=0.0015, x=0.0, holes=(), resolution=2):
+    """prism() (pixel outline) whose finished outline is exactly `points`."""
+    return kit.prism(name, kit.inset(PS(points), bevel), half, color, bevel=bevel, x=x, resolution=resolution,
+                     holes=[kit.inset(PS(hole), -bevel) for hole in holes])
+
+
+def rod(name, x, y, side0, side1, radius, color="steel", segments=20, cap=None):
+    """Cylinder across the rifle (along X)."""
+    return kit.cylinder(name, V(x, y, side0), V(x, y, side1), radius, color, segments=segments, cap_radius=cap)
+
+
+def tube(name, x0, x1, y, radius, color="steel", segments=24, side=0.0, cap=None, y1=None):
+    """Cylinder along the rifle."""
+    return kit.cylinder(name, V(x0, y, side), V(x1, y if y1 is None else y1, side), radius, color, segments=segments, cap_radius=cap)
+
+
+curve = kit.curve
+SIDES = (-1, 1)
+RECEIVER, STOCK, HANDLE = 0.0215, 0.0235, 0.0125
 
 # ---------------------------------------------------------------- receiver + stock
-body = kit.prism("Body", PS([(398, 300), (470, 300), (482, 292), (555, 290), (560, 284), (612, 284), (622, 290),
-                             (624, 358), (612, 362), (535, 357), (492, 353), (466, 350), (458, 343), (420, 340),
-                             (398, 339)]), HALF, "polymer", bevel=0.006, resolution=3)
-kit.cut(body, kit.box("Well", (-0.0115, P(497, 0)[0], -0.20), (0.0115, P(531, 0)[0], P(0, 346)[1]), "polymer"))
-for side in (-1, 1):
-    # Moulded side panels and the receiver groove.
-    kit.cut(body, kit.box("Panel", (side * HALF - 0.003, P(600, 0)[0], P(0, 352)[1]), (side * HALF + 0.01, P(545, 0)[0], P(0, 300)[1]), "polymer"))
-    kit.cut(body, kit.box("Groove", (side * HALF - 0.0015, P(470, 0)[0], P(0, 322)[1]), (side * HALF + 0.01, P(400, 0)[0], P(0, 319)[1]), "polymer"))
-butt = kit.box("ButtPad", (-HALF + 0.002, P(628, 0)[0], P(0, 360)[1]), (HALF - 0.002, P(622, 0)[0], P(0, 288)[1]), "rubber", bevel=0.003)
-ports = [kit.box("Port", (s * HALF - 0.0012, P(535, 0)[0], P(0, 312)[1]), (s * HALF + 0.0012, P(500, 0)[0], P(0, 298)[1]), "polymer", bevel=0.001) for s in (-1, 1)]
-pins = [kit.cylinder("Pin", V(x, y, -HALF - 0.001), V(x, y, HALF + 0.001), 0.0035, "steel", segments=10) for x, y in ((478, 300), (570, 300), (458, 346))]
-# Pistol grip: raked back, finger ridges on the front strap, palm swell at the back, flared
-# base; a thinner core with rounded side panels makes the palm swell.
-# Front strap set back so the grip is about 5 cm front to back where the hand closes (like the
-# MP5's), not 8 cm.
-grip_outline = PS([(414, 339), (452, 340), (459, 346), (462, 356), (464, 370), (463, 384), (458, 394), (450, 398),
-                   (441, 398), (437, 392), (438, 386), (436, 381), (436, 375), (434, 370), (433, 364), (430, 359),
-                   (426, 352), (420, 346)])
-grip = kit.prism("Grip", grip_outline, 0.0135, "polymer", bevel=0.005, resolution=3)
-swell = kit.prism("PalmSwell", PS([(445, 348), (458, 348), (462, 362), (461, 384), (452, 392), (445, 388), (442, 370)]),
-                  0.0158, "polymer", bevel=0.006, resolution=3)
-grip = kit.join("Grip", grip, swell)
-for k in range(6):
-    y = 354 + k * 6
-    for s in (-1, 1):
-        grip = kit.join("Grip", grip, kit.box("Texture", (s * 0.0159 - 0.0006, P(458, 0)[0], P(0, y + 2)[1]), (s * 0.0159 + 0.0006, P(446, 0)[0], P(0, y)[1]), "rubber"))
-guard_pts = [V(352, 336), V(362, 358), V(378, 385), V(395, 394), V(440, 395), V(452, 391)]
-guard = kit.tube("TriggerGuard", guard_pts, 0.0048, "polymer")
-selector_base = kit.box("SelectorBase", (-0.012, P(548, 0)[0], P(0, 364)[1]), (0.012, P(535, 0)[0], P(0, 356)[1]), "polymer", bevel=0.002)
-swivel = kit.torus("Swivel", V(610, 365), (1, 0, 0), 0.008, 0.0016, "steel", segments=14, ring=4)
-mark = kit.text("Marking", "F1", (HALF + 0.0004, P(520, 0)[0], P(0, 330)[1]), 0.012, 0.0003, "aluminium",
-                rotation=(math.radians(90), 0, math.radians(90)))
-body = kit.join("Body", body, butt, *ports, *pins, grip, guard, selector_base, swivel, mark)
+body_parts = []
 
-# ---------------------------------------------------------------- handguard with finger scallops
-handguard = kit.prism("Handguard", PS([(272, 300), (400, 300), (400, 339), (276, 338), (270, 330)]), 0.024, "polymer", bevel=0.007, resolution=3)
-for x in (292, 312, 332, 352, 372):
-    kit.cut(handguard, kit.cylinder("Scallop", V(x, 344, -0.03), V(x, 344, 0.03), 0.0085, "polymer", segments=16))
-for i in range(6):
-    x = 285 + i * 18
-    for s in (-1, 1):
-        kit.cut(handguard, kit.box("Vent", (s * 0.024 - 0.004, P(x + 8, 0)[0], P(0, 318)[1]), (s * 0.024 + 0.004, P(x, 0)[0], P(0, 306)[1]), "polymer"))
+
+def well_cut(obj):
+    """Open the magazine well in one closed part (before the parts are joined)."""
+    kit.cut(obj, kit.box("Well", V(908, 400, -0.0118), V(812, 272, 0.0118), "polymer"))
+    return obj
+
+
+receiver = [(244, 246), (756, 246), (775, 262), (800, 262), (800, 345), (796, 368), (790, 381), (778, 383), (784, 368), (781, 347)]
+receiver += curve((768, 312), (745, 300), (715, 301)) + [(690, 305), (672, 318), (520, 318), (520, 284), (262, 284), (244, 264)]
+body_parts.append(slab("Body", receiver, RECEIVER, bevel=0.0030))
+# Bolt housing under the carry handle.
+body_parts.append(slab("Housing", [(276, 216), (703, 216), (703, 250), (276, 250)], 0.0180, bevel=0.0035))
+# Stock: cheek line, raised butt, bottom rising towards the magazine.
+stock = [(757, 209), (950, 212), (958, 221), (1002, 221), (1020, 195), (1140, 191), (1148, 198), (1148, 378), (1112, 379), (1078, 362), (960, 327), (922, 312), (800, 312), (770, 300), (757, 284)]
+body_parts.append(well_cut(slab("Stock", stock, STOCK, bevel=0.0040, resolution=3)))
+body_parts.append(slab("CheekRest", [(773, 209), (778, 203), (942, 203), (949, 212), (949, 216), (773, 216)], STOCK - 0.0010, "rubber", bevel=0.0015))
+body_parts.append(slab("ButtPad", [(1146, 196), (1156, 204), (1161, 250), (1150, 376), (1146, 378)], STOCK - 0.0005, "rubber", bevel=0.0015))
+for k in range(9):
+    y = 215 + k * 17
+    edge = 1157.5 + (3.0 if y < 250 else 3.0 - (y - 250) * 0.085)
+    body_parts.append(kit.box("PadRib", V(edge, y + 4, -0.019), V(edge - 6, y, 0.019), "rubber", bevel=0.0004))
+for side in SIDES:
+    # Moulded stock panels: lower step, upper step, seam in front of the butt pad.
+    body_parts.append(slab("StockStep", [(990, 329), (1135, 348), (1135, 372), (1113, 374), (1079, 357)], 0.0012, bevel=0.0007, x=side * (STOCK + 0.0002)))
+    body_parts.append(slab("StockRaise", [(1012, 226), (1028, 203), (1132, 199), (1132, 222), (1060, 226)], 0.0010, bevel=0.0006, x=side * (STOCK + 0.0002)))
+    body_parts.append(slab("StockPanel", [(795, 224), (948, 226), (952, 238), (940, 252), (918, 262), (795, 262)], 0.0010, bevel=0.0006, x=side * (STOCK + 0.0002)))
+    body_parts.append(slab("SlitFrame", [(1114, 258), (1136, 254), (1132, 322), (1110, 326)], 0.0010, bevel=0.0005, x=side * (STOCK + 0.0002)))
+    body_parts.append(slab("Slit", [(1120, 266), (1130, 264), (1126, 312), (1116, 314)], 0.0012, "bore", bevel=0.0002, x=side * (STOCK + 0.0003)))
+    # Ejection port cover over the magazine.
+    body_parts.append(slab("PortCover", [(822, 268), (902, 268), (902, 296), (822, 296)], 0.0010, "steel" if side > 0 else "polymer", bevel=0.0005, x=side * (STOCK + 0.0002)))
+    # Take-down pins with collars: handle pin, big rear pin, stock pin.
+    for x, y, r, s in ((720, 213, 0.0085, 0.0155), (798, 299, 0.0115, STOCK), (1026, 214, 0.0035, STOCK)):
+        body_parts.append(rod("PinCollar", x, y, side * (s - 0.004), side * (s + 0.0018), r, "polymer", 28, cap=r * 0.93))
+        body_parts.append(rod("PinHead", x, y, side * s, side * (s + 0.0024), r * 0.62, "steel", 24))
+        if r > 0.004: body_parts.append(rod("PinHole", x, y, side * s, side * (s + 0.0026), r * 0.28, "bore", 6))
+    # Receiver seams and the step along the handguard.
+    body_parts.append(slab("SeamBar", [(250, 250), (735, 252), (735, 257), (250, 256)], 0.0006, bevel=0.0003, x=side * (RECEIVER + 0.0002)))
+    body_parts.append(slab("SidePlate", [(586, 266), (722, 268), (738, 288), (700, 292), (676, 308), (586, 308)], 0.0008, bevel=0.0005, x=side * (RECEIVER + 0.0002)))
+body_parts.append(slab("SelectorBase", [(968, 322), (1018, 334), (1018, 351), (968, 347)], 0.0120, bevel=0.0010))
+# Magazine catch / collar behind and in front of the well.
+body_parts.append(well_cut(slab("MagCatch", [(845, 305), (876, 305), (876, 317), (845, 317)], STOCK + 0.0012, "steel", bevel=0.0006)))
+body_parts.append(slab("WellLip", [(806, 308), (812, 318), (812, 324), (800, 324), (800, 308)], 0.0150, bevel=0.0008))
+# Pistol grip: raked back, finger grooves in front, palm swell, flared base.
+grip = [(612, 318), (678, 312), (692, 340), (710, 378), (718, 410), (716, 432), (706, 449), (690, 462), (664, 464), (655, 455)]
+grip += curve((652, 447), (662, 440), (652, 431), 3) + curve((645, 424), (655, 416), (643, 407), 3) + curve((637, 399), (648, 391), (636, 382), 3) + [(630, 366), (622, 345), (611, 330)]
+body_parts.append(slab("Grip", grip, 0.0140, bevel=0.0045, resolution=3))
+body_parts.append(slab("PalmSwell", [(664, 345), (688, 345), (706, 385), (711, 415), (704, 436), (684, 446), (672, 430), (666, 390)], 0.0160, bevel=0.0060, resolution=3))
+for k in range(8):
+    y = 358 + k * 10
+    shift = (y - 358) * 0.22
+    for side in SIDES:
+        body_parts.append(kit.box("GripRib", V(686 + shift * 0.9, y + 3.5, side * 0.0160 - 0.0005), V(676 + shift, y, side * 0.0160 + 0.0005), "rubber", bevel=0.0003))
+# Trigger housing and the small steel guard loop.
+body_parts.append(slab("TriggerHousing", [(524, 312), (620, 312), (612, 324), (532, 324)], 0.0130, bevel=0.0010))
+guard = [(518, 320), (514, 336), (520, 354), (534, 365), (560, 369), (586, 367), (600, 356), (607, 338), (614, 324)]
+body_parts.append(kit.tube("TriggerGuard", [V(x, y) for x, y in guard], 0.0026, "steel"))
+body_parts.append(slab("Safety", [(546, 320), (556, 320), (556, 340), (546, 334)], 0.0038, "steel", bevel=0.0007))
+# Side of the bolt housing: long moulded panel and its seam (no bipod, the player asked for the bare rifle).
+for side in SIDES:
+    body_parts.append(slab("HousingPanel", [(286, 223), (690, 223), (690, 240), (286, 240)], 0.0010, bevel=0.0006, x=side * 0.0182))
+body = kit.join("Body", *body_parts)
+
+# ---------------------------------------------------------------- handguard
+# A narrower core carries the rail; the outer shell has the scalloped lower edge.
+shell = [(243, 279), (520, 266), (580, 264), (580, 270), (528, 288), (512, 316), (500, 318)]
+for x in (458, 412, 366, 320, 276):
+    shell += [(x + 26, 316)] + curve((x + 14, 300), (x + 8, 291), (x + 2, 300), 3) + [(x - 8, 316)]
+shell += [(258, 310), (243, 291)]
+handguard = slab("Handguard", shell, 0.0228, bevel=0.0022)
+parts = [slab("HandguardCore", [(248, 270), (520, 262), (520, 316), (270, 316), (250, 294)], 0.0192, bevel=0.0025)]
+parts.append(slab("Rail", [(313, 314), (445, 314), (441, 321), (317, 321)], 0.0080, "steel", bevel=0.0006))
+for k in range(9):
+    x = 319 + k * 14
+    parts.append(kit.box("RailTooth", V(x + 8, 327, -0.0105), V(x, 320, 0.0105), "steel", bevel=0.0006))
+for side in SIDES:
+    parts.append(rod("HandguardPin", 418, 294, side * 0.0190, side * 0.0246, 0.0076, "steel", 28, cap=0.0066))
+    parts.append(slab("ShellLine", [(256, 284), (500, 273), (500, 276), (256, 287)], 0.0005, bevel=0.0002, x=side * 0.0229))
+handguard = kit.join("Handguard", handguard, *parts)
 
 # ---------------------------------------------------------------- barrel and flash hider
-MUZ = P(188, 316)
-barrel = kit.cylinder("Barrel", V(275, 316), V(220, 316), 0.0090, "steel", segments=18)
-hider = kit.cylinder("FlashHider", V(222, 316), V(188, 316), 0.0110, "steel", segments=18)
-rings = [kit.cylinder("GrenadeRing", V(x, 316), V(x - 2, 316), 0.0118, "steel", segments=18) for x in (218, 212, 206)]
-kit.cut(hider, kit.cylinder("Bore", V(205, 316), V(180, 316), 0.0050, "bore"))
+barrel_parts = [tube("Barrel", 260, 140, BORE_Y, 0.0064)]
+for k in range(13):
+    x = 152 + k * 7
+    barrel_parts.append(kit.torus("BarrelRib", V(x, BORE_Y), (0, 1, 0), 0.0064, 0.0013, "steel", segments=20, ring=6))
+barrel_parts += [tube("Collar", 150, 124, BORE_Y, 0.0118, segments=28), tube("CollarRing", 144, 136, BORE_Y, 0.0136, segments=28),
+                 rod("CollarLug", 137, 240, -0.0030, 0.0030, 0.0024, segments=12)]
+barrel_parts += [tube("Sleeve", 126, 72, BORE_Y, 0.0092), tube("SleeveRingA", 116, 108, BORE_Y, 0.0108), tube("SleeveRingB", 102, 94, BORE_Y, 0.0108), tube("SleeveRingC", 88, 80, BORE_Y, 0.0108)]
+hider = tube("FlashHider", 76, 22, BORE_Y, 0.0104, segments=24)
+bore_cut = kit.cylinder("Bore", V(60, BORE_Y), V(10, BORE_Y), 0.0062, "bore", segments=20)
+slots = []
 for i in range(6):
-    a = i * math.pi / 3
-    c = kit.box("Slot", (math.cos(a) * 0.012 - 0.002, MUZ[0] + 0.004, BORE + math.sin(a) * 0.012 - 0.002),
-                (math.cos(a) * 0.012 + 0.002, MUZ[0] + 0.024, BORE + math.sin(a) * 0.012 + 0.002), "steel")
-    kit.cut(hider, c)
-barrel = kit.join("Barrel", barrel, hider, *rings,
-                  kit.cylinder("BoreDark", V(197, 316), V(196, 316), 0.0049, "bore"))
+    a = i * math.pi / 3 + math.pi / 6
+    y, z = math.cos(a), math.sin(a)
+    c0, c1 = V(64, BORE_Y), V(34, BORE_Y)
+    slots.append(kit.cylinder("Slot", (y * 0.0105, c0[1], c0[2] + z * 0.0105), (y * 0.0105, c1[1], c1[2] + z * 0.0105), 0.0027, "bore", segments=10))
+kit.cut(hider, bore_cut, *slots)
+barrel = kit.join("Barrel", *barrel_parts, hider, kit.cylinder("BoreDark", V(59, BORE_Y), V(58, BORE_Y), 0.0061, "bore", segments=20))
 
-# ---------------------------------------------------------------- carry handle
-carry = kit.prism("CarryHandle", PS([(268, 300), (268, 268), (276, 262), (470, 262), (477, 268), (478, 302), (467, 302),
-                                     (465, 275), (284, 275), (282, 300)]), 0.011, "polymer", bevel=0.003)
-ears = [kit.prism("FrontEar", PS([(268, 262), (284, 262), (282, 252), (272, 252)]), 0.0022, "polymer", bevel=0.0008, x=s * 0.008) for s in (-1, 1)]
-post = kit.box("FrontPost", (-0.0012, P(279, 0)[0], P(0, 262)[1]), (0.0012, P(274, 0)[0], P(0, 254)[1]), "steel")
-drum = kit.cylinder("RearDrum", V(462, 256, -0.009), V(462, 256, 0.009), 0.0085, "steel", segments=16)
-rear_ears = [kit.box("RearEar", (s * 0.009 - 0.002, P(470, 0)[0], P(0, 262)[1]), (s * 0.009 + 0.002, P(454, 0)[0], P(0, 248)[1]), "polymer", bevel=0.001) for s in (-1, 1)]
-carry = kit.join("CarryHandle", carry, *ears, post, drum, *rear_ears)
+# ---------------------------------------------------------------- carry handle (a channel with the sights inside)
+FLOOR = 143                    # channel floor
+SIGHT_Y = 136                  # sight line, parallel to the bore
+outer = [(229, 168), (231, 152), (240, FLOOR), (754, FLOOR), (757, 160), (757, 250), (262, 250), (246, 266), (236, 258), (229, 246)]
+window = curve((279, 178), (280, 158), (300, 157), 4) + curve((672, 152), (690, 151), (694, 168), 4) + [(702, 212), (702, 222), (279, 222)]
+carry = slab("CarryHandle", outer, HANDLE, bevel=0.0012, holes=[window])
+wall = [(229, 168)] + curve((229, 150), (231, 131), (258, 131), 5) + [(720, 116)] + curve((742, 115), (753, 120), (755, 140), 4) + [(755, 160), (700, 152), (300, 157), (280, 168)]
+carry_parts = [slab("HandleWall", wall, 0.0034, bevel=0.0009, x=side * (HANDLE - 0.0034)) for side in SIDES]
+for side in SIDES:
+    for x, y, r in ((240, 173, 0.0058), (603, 131, 0.0030)):
+        carry_parts.append(rod("HandlePin", x, y, side * (HANDLE - 0.0010), side * (HANDLE + 0.0012), r, "steel", 20, cap=r * 0.9))
+    carry_parts.append(slab("PillarPad", [(234, 190), (270, 190), (270, 238), (250, 246), (234, 240)], 0.0030, bevel=0.0010, x=side * (HANDLE + 0.0012)))
+    carry_parts.append(slab("RearPad", [(704, 176), (751, 170), (751, 244), (704, 244)], 0.0024, bevel=0.0010, x=side * (HANDLE + 0.0006)))
+# Front post and rear aperture, inside the channel.
+carry_parts.append(kit.box("FrontPost", V(272, FLOOR + 1, -0.0009), V(266, SIGHT_Y, 0.0009), "steel"))
+carry_parts.append(kit.box("FrontDot", V(272.6, SIGHT_Y + 2.6, -0.0006), V(272, SIGHT_Y + 0.4, 0.0006), "dot"))
+aperture_centre = V(700, SIGHT_Y)
+carry_parts.append(kit.torus("RearAperture", aperture_centre, (0, 1, 0), 0.0034, 0.0010, "steel", segments=20, ring=6))
+carry_parts.append(kit.box("RearBase", V(704, FLOOR + 1, -0.0040), V(696, FLOOR - 1.0, 0.0040), "steel"))
+carry = kit.join("CarryHandle", carry, *carry_parts)
 
 # ---------------------------------------------------------------- moving parts
-charging = kit.prism("Charging_Handle", PS([(359, 301), (360, 284), (364, 278), (374, 278), (376, 285), (369, 288), (367, 301)]),
-                     0.0045, "steel", bevel=0.0012)
-kit.set_origin(charging, V(363, 300))
+# Cocking lever: curved blade on a sliding block (kept where the hand pose hooks it).
+lever = curve((451, 165), (462, 158), (470, 160), 3) + curve((479, 166), (484, 186), (482, 206), 4) + [(490, 208), (490, 219), (436, 219), (436, 210), (446, 206), (468, 206)]
+lever += curve((472, 192), (470, 178), (460, 172), 4)
+charging = slab("Charging_Handle", lever, 0.0042, "steel", bevel=0.0008)
+charging = kit.join("Charging_Handle", charging, slab("LeverBlock", [(428, 211), (498, 211), (498, 220), (428, 220)], 0.0060, "steel", bevel=0.0008))
+kit.set_origin(charging, V(462, 218))
 
-# Trigger: curved blade hanging from the housing, with a wider grooved face for the finger.
-trigger = kit.prism("Trigger", PS([(392, 337), (400, 337), (401, 341), (403, 347), (403, 352), (400, 357), (396, 358),
-                                   (398, 353), (398, 348), (396, 343), (393, 341)]), 0.0034, "steel", bevel=0.0012)
-for k in range(3):
-    trigger = kit.join("Trigger", trigger, kit.box("Groove", (-0.0036, P(403, 0)[0], P(0, 347 + k * 3 + 1)[1]), (0.0036, P(401, 0)[0], P(0, 347 + k * 3)[1]), "rubber"))
-kit.set_origin(trigger, V(396, 337))
-housing = kit.prism("TriggerHousing", PS([(388, 330), (410, 330), (410, 340), (388, 340)]), 0.0105, "polymer", bevel=0.002)
-kit.cut(housing, kit.box("TriggerSlot", (-0.005, P(402, 0)[0], P(0, 345)[1]), (0.005, P(391, 0)[0], P(0, 333)[1]), "polymer"))
-safety_tab = kit.box("Safety", (-0.0035, P(388, 0)[0], P(0, 348)[1]), (0.0035, P(384, 0)[0], P(0, 339)[1]), "steel", bevel=0.001)
+blade = [(556, 316), (578, 316)] + curve((580, 326), (574, 336), (575, 344), 4) + [(571, 352), (566, 350)] + curve((566, 340), (567, 330), (558, 324), 4)
+trigger = slab("Trigger", blade, 0.0034, "steel", bevel=0.0007)
+kit.set_origin(trigger, V(564, 317))
 
-body = kit.join("Body", body, housing, safety_tab)
+selector = kit.join("Selector", slab("Selector", [(974, 344), (1000, 344), (1012, 352), (1012, 362), (980, 366), (974, 358)], 0.0090, "steel", bevel=0.0010),
+                    slab("SelectorRib", [(984, 340), (992, 340), (992, 369), (984, 369)], 0.0075, "steel", bevel=0.0006))
+kit.set_origin(selector, V(993, 350))
 
-selector = kit.prism("Selector", PS([(548, 364), (535, 364), (535, 368), (548, 370)]), 0.009, "steel", bevel=0.001)
-kit.set_origin(selector, V(541, 366))
-
-magazine = kit.prism("Magazine", PS([(496, 345), (530, 345), (532, 380), (531, 412), (499, 413), (497, 380)]), 0.0110, "steel", bevel=0.0015)
-for k in range(4):
-    y = 360 + k * 12
-    magazine = kit.join("Magazine", magazine, kit.box("Rib", (-0.0118, P(527, 0)[0], P(0, y + 2)[1]), (0.0118, P(500, 0)[0], P(0, y)[1]), "steel"))
-base = kit.prism("MagBase", PS([(494, 411), (534, 410), (534, 417), (494, 418)]), 0.0130, "polymer", bevel=0.002)
-rnd = kit.cylinder("Round", V(527, 347), V(508, 347), 0.0048, "brass", segments=12)
-tip = kit.cylinder("Tip", V(508, 347), V(500, 347), 0.0048, "brass", segments=12, cap_radius=0.0012)
-magazine = kit.join("Magazine", magazine, base, rnd, tip)
-kit.set_origin(magazine, V(514, 345))
+mag = [(815, 290), (903, 290), (903, 350), (899, 506), (812, 488), (814, 340)]
+magazine = slab("Magazine", mag, 0.0108, "steel", bevel=0.0012)
+mag_parts = [slab("MagCollar", [(812, 322), (916, 317), (914, 334), (904, 350), (813, 350)], 0.0118, "slide", bevel=0.0008)]
+for side in SIDES:
+    for x0 in (828, 852, 876):
+        mag_parts.append(slab("MagRib", [(x0, 356), (x0 + 10, 356), (x0 + 8, 480), (x0 - 2, 478)], 0.0008, "steel", bevel=0.0004, x=side * 0.0110))
+mag_parts.append(slab("MagBase", [(810, 483), (901, 502), (900, 512), (810, 493)], 0.0122, "slide", bevel=0.0010))
+mag_parts.append(tube("Round", 896, 846, 289, 0.0047, "brass", 14))
+mag_parts.append(tube("Tip", 846, 822, 289, 0.0047, "brass", 14, cap=0.0012))
+magazine = kit.join("Magazine", magazine, *mag_parts)
+kit.set_origin(magazine, V(858, 312))
 
 for part in (body, handguard, barrel, carry, charging, trigger, selector, magazine):
     kit.parent(part, root)
-kit.empty("Muzzle", V(188, 316), root)
-kit.empty("SlideGrab", V(367, 286), root)
-kit.empty("MagWell", V(514, 418), root)
-kit.empty("Support", V(332, 339), root)
+kit.empty("Muzzle", V(22, BORE_Y), root)
+kit.empty("SlideGrab", V(462, 180), root)
+kit.empty("MagWell", V(856, 512), root)
+kit.empty("Support", V(372, 318), root)
+kit.empty("SightEye", V(760, SIGHT_Y), root)
 
 kit.finish("vr_gun_famas", out_dir, previews=[
-    ("left", dict(target=(0, -0.04, 0.0), distance=1.15, azimuth=180, elevation=4)),
-    ("right", dict(target=(0, -0.04, 0.0), distance=1.15, azimuth=-30, elevation=18)),
+    ("left", dict(target=(0, -0.06, 0.0), distance=1.15, azimuth=180, elevation=4)),
+    ("right", dict(target=(0, -0.06, 0.0), distance=1.15, azimuth=-30, elevation=18)),
 ])

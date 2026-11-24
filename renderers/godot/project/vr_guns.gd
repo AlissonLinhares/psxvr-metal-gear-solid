@@ -49,7 +49,7 @@ const MODELS := {
 		"magazine": "Magazine", "well": Vector3(0.0, -0.15, 0.233), "mag_anim": "mag",
 		"support": Vector3(0.0, -0.02, -0.083),
 		"recoil_rise": 3.5, "recoil_kick": 0.025,
-		"muzzle": Vector3(0.0, 0.02, -0.332)},
+		"muzzle": Vector3(0.0, 0.02, -0.316)},
 	# Launchers (assets/vr_models/blender/weapons/nikita.py, stinger.py): no slide; the round is the "Magazine"
 	# part and seating it chambers it. Nikita: the missile goes in at the rear of the tube.
 	# Stinger: each missile comes in its own launch tube, fitted onto the gripstock.
@@ -82,14 +82,14 @@ const MODELS := {
 		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
 		"secondary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.015, -0.33)), "secondary_anim": "secondary",
 		"two_handed": true, "locks_open": false,
-		"slide": "Charging_Handle", "slide_frame": Transform3D(Basis.IDENTITY, Vector3(-0.045, 0.04, -0.385)), "slide_travel": 0.08,
+		"slide": "Charging_Handle", "slide_frame": Transform3D(Basis.IDENTITY, Vector3(-0.045, 0.056, -0.381)), "slide_travel": 0.08,
 		"slide_pose": Transform3D.IDENTITY, "slide_anim": "charging_handle",
-		"slide_grab": Vector3(-0.045, 0.04, -0.385),
-		"magazine": "Magazine", "well": Vector3(0.0, -0.095, -0.053), "mag_anim": "mag",
-		"support": Vector3(0.0, -0.006, -0.33),
+		"slide_grab": Vector3(-0.045, 0.056, -0.381),
+		"magazine": "Magazine", "well": Vector3(0.0, -0.135, -0.092), "mag_anim": "mag",
+		"support": Vector3(0.0, 0.0, -0.33),
 		"recoil_rise": 6.0, "recoil_kick": 0.035,
-		"scope_eye": Vector3(0.0, 0.108, 0.15),
-		"muzzle": Vector3(0.0, 0.028, -0.69)},
+		"scope_eye": Vector3(0.0, 0.1, 0.223),
+		"muzzle": Vector3(0.0, 0.028, -0.767)},
 }
 
 ## VERY EASY replaces the FA-MAS with an MP5 SD (native weapon/famas.c: is_mp5 when
@@ -103,13 +103,13 @@ const VERY_EASY_MODELS := {
 		"secondary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.02, -0.20)), "secondary_anim": "secondary",
 		"two_handed": true, "locks_open": false,
 		# HK cocking handle at the front left of the cocking tube.
-		"slide": "Charging_Handle", "slide_frame": Transform3D(Basis.IDENTITY, Vector3(-0.03, 0.059, -0.302)), "slide_travel": 0.06,
+		"slide": "Charging_Handle", "slide_frame": Transform3D(Basis.IDENTITY, Vector3(-0.026, 0.069, -0.169)), "slide_travel": 0.06,
 		"slide_pose": Transform3D.IDENTITY, "slide_anim": "charging_handle",
-		"slide_grab": Vector3(-0.03, 0.059, -0.302),
+		"slide_grab": Vector3(-0.026, 0.069, -0.169),
 		"magazine": "Magazine", "well": Vector3(0.0, -0.205, -0.092), "mag_anim": "mag",
 		"support": Vector3(0.0, 0.0, -0.205),
 		"recoil_rise": 2.5, "recoil_kick": 0.015,
-		"muzzle": Vector3(0.0, 0.034, -0.47)},
+		"muzzle": Vector3(0.0, 0.034, -0.405)},
 }
 
 ## True while the native game runs on VERY EASY.
