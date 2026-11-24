@@ -187,7 +187,8 @@
         "patches/mgs-codec-turbo.patch",
         "patches/mgs-first-person-view.patch",
         "patches/mgs-vr-motion.patch",
-        "patches/mgs-near-zones-buffer.patch"
+        "patches/mgs-near-zones-buffer.patch",
+        "patches/mgs-gcl-option-without-command.patch"
       ]
     },
     {

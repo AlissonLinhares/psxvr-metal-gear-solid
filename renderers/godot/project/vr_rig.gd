@@ -120,8 +120,6 @@ var scale_pending := false
 var height_offset := _number("MGS_VR_HEIGHT_CM", 0.0) * 10.0
 var held_id := 0
 var held_node: Node3D
-var held_axes := {}
-var firing_since := -1.0
 var seated_height := 1.2
 var weapon_handler: VrWeapon
 var ordnance: VrOrdnance
@@ -462,67 +460,18 @@ func _update_follow(gameplay: bool, basis: Basis, anchor: Vector3, local_offset:
 	follow_active = distance > (FOLLOW_STOP if follow_active else FOLLOW_START)
 	if follow_active: body_shift = shift
 
-## The weapon/item Snake holds follows the right controller instead of his hidden hand.
-## Its barrel is the model axis that points along Snake's facing while he fires
-## (first guess: the longest mesh axis, towards the larger extent).
+## The game's model of the weapon/item Snake holds is hidden during gameplay: the hands show
+## our VR models instead. Outside gameplay it gets its own transform back.
 func _place_held(active: bool) -> void:
 	var entry = scene_view.instances.get(held_id) if active and held_id != 0 else null
 	var node: Node3D = entry.node if entry != null else null
 	if held_node != null and held_node != node and is_instance_valid(held_node):
 		held_node.transform = Transform3D.IDENTITY
 	held_node = node
-	# SOCOM and FA-MAS are VR firearms (vr_firearm.gd); the game's own gun is shrunk out of sight.
-	if active and weapon_handler.held:
-		if node != null: node.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.0001), right.global_transform.origin)
-		return
-	if entry == null or not right.get_has_tracking_data(): return
-	var bone = entry.bones.get("part_000")
-	if bone == null: return
-	var skeleton: Skeleton3D = bone[0]
-	var part_pose := skeleton.get_bone_global_pose(bone[1])
-	if part_pose.basis.determinant() == 0.0: return
-	var barrel: Vector3 = held_axes.get(held_id, Vector3.ZERO)
-	if barrel == Vector3.ZERO:
-		barrel = _longest_axis(entry.meshes)
-		held_axes[held_id] = barrel
-	var now := Time.get_ticks_usec() / 1000000.0
-	if pad_bits & PAD_SQUARE:
-		if firing_since < 0.0: firing_since = now
-		if now - firing_since > 0.3 and facing != Vector3.ZERO:
-			barrel = _snap_axis(part_pose.basis.inverse() * facing)
-			held_axes[held_id] = barrel
-	else:
-		firing_since = -1.0
-	var model_up := part_pose.basis.inverse() * up
-	model_up = (model_up - barrel * model_up.dot(barrel)).normalized()
-	if model_up == Vector3.ZERO: return
-	var model_frame := Basis(model_up.cross(-barrel), model_up, -barrel)
-	var hand := right.global_transform
-	var gun := Transform3D(hand.basis * model_frame.inverse(), hand.origin)
-	var skeleton_in_node := node.global_transform.affine_inverse() * skeleton.global_transform
-	node.global_transform = gun * part_pose.affine_inverse() * skeleton_in_node.affine_inverse()
-
-static func _longest_axis(meshes: Array) -> Vector3:
-	var box := AABB()
-	var first := true
-	for mesh in meshes:
-		if str(mesh.name).trim_prefix("mesh_").to_int() != 0: continue
-		var aabb: AABB = mesh.get_aabb()
-		box = aabb if first else box.merge(aabb)
-		first = false
-	if first: return Vector3(0, 0, -1)
-	var axis := box.get_longest_axis_index()
-	var low := -box.position[axis]
-	var high := box.end[axis]
-	var result := Vector3.ZERO
-	result[axis] = 1.0 if high >= low else -1.0
-	return result
-
-static func _snap_axis(direction: Vector3) -> Vector3:
-	var axis := direction.abs().max_axis_index()
-	var result := Vector3.ZERO
-	result[axis] = signf(direction[axis])
-	return result
+	# Every weapon and item has its own VR model now (vr_firearm.gd, vr_ordnance.gd, the
+	# inventory's hand views): the game's held model is always shrunk out of sight, so a
+	# claymore or an item never shows twice (old + new) in the hand.
+	if node != null: node.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.0001), right.global_transform.origin)
 
 func _update_up() -> void:
 	# A level native gameplay view tells us which Godot axis is up; keep the last answer otherwise.

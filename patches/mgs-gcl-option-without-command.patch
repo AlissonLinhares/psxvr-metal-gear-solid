@@ -1,0 +1,16 @@
+diff --git a/source/libgcl/parse.c b/source/libgcl/parse.c
+index b3d1c68a..5cb5fb78 100644
+--- a/source/libgcl/parse.c
++++ b/source/libgcl/parse.c
+@@ -149,6 +149,11 @@ char *GCL_GetOption( char c )
+ {
+     char *p;
+ 
++    /* Native: actors created outside a script command (a claymore placed by the player,
++     * bullet/jirai.c InitJiraiTarget) ask for options with no command line active. The PSX
++     * read the word before commandlines[]; here that is NULL and crashed. No command = no
++     * options. */
++    if ( !commandline_p || commandline_p == commandlines || !commandline_p[ -1 ] ) return NULL;
+     p = commandline_p[ -1 ];
+ 
+     for ( ;; )
