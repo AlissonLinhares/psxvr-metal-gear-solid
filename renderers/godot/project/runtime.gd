@@ -248,6 +248,8 @@ func _ready() -> void:
 	if scene_enabled and VrRig.requested():
 		vr = VrRig.new()
 		vr.inventory_actions = inventory_actions
+		# Backpack cards show the same icons as the game's item / weapon menus.
+		vr.inventory_art = func() -> RefCounted: return inventory.ui.get("_art") if inventory.ui != null else null
 		# The chest radar shows only the radar: a second radar UI fed by the same native state,
 		# drawn alone over black in its own viewport.
 		var radar_error := _create_vr_radar()

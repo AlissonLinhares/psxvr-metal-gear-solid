@@ -3,19 +3,29 @@ extends RefCounted
 ## assets/vr_models/blender/items/items.py, real-world size, palette-textured like the VR guns).
 ## Item ids follow vr_inventory.gd ITEM_NAMES.
 
-## Items the game has its own 3D model for (cigarettes, cardboard boxes) are left out: the
-## inventory shows the game's model, loaded from the player's own disc. Goggles and gas mask
-## use our versions (requested by the user in the review).
+const VrGrips = preload("res://vr_grips.gd")
+
+## Every item uses our own model (the user asked for the new assets only, no game models).
 const FILES := {
-	1: "scope", 5: "nvg", 6: "thermal", 7: "gas_mask",
+	0: "cigs", 1: "scope", 2: "box_a", 3: "box_b", 4: "box_c", 5: "nvg", 6: "thermal", 7: "gas_mask",
 	8: "body_armor", 9: "ketchup", 10: "stealth", 11: "bandana", 12: "camera", 13: "ration",
 	14: "medicine", 15: "diazepam", 16: "pal_key", 17: "card", 18: "time_bomb", 19: "mine_detector",
 	20: "disc", 21: "rope", 22: "handkerchief", 23: "suppressor",
 }
+## Items without their own entry in vr_grips.json yet borrow a similar item's hand pose.
+const GRIP_FALLBACK := {"cigs": "ration", "box_a": "body_armor", "box_b": "body_armor", "box_c": "body_armor"}
 const TABLET := "tablet"
 const BACKPACK := "backpack"
 
 var _materials: Dictionary = {}
+
+## vr_grips.json key for an item's hand pose ("item/<model>"), the fallback item's when the
+## model has no pose of its own yet.
+static func grip_key(id: int) -> String:
+	var file: String = FILES.get(id, "")
+	var key := "item/" + file
+	if VrGrips.has_pose(key, "right") or not GRIP_FALLBACK.has(file): return key
+	return "item/" + String(GRIP_FALLBACK[file])
 
 static func has_model(id: int) -> bool:
 	return FILES.has(id)

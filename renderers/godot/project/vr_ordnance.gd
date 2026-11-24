@@ -249,6 +249,22 @@ func _build() -> void:
 		remote_cover_open = false
 		remote.visible = false
 
+## Static display copy of an ordnance model (backpack thumbnails, holster), remote included.
+func display(id: int, view_layer: int) -> Node3D:
+	if not MODELS.has(id): return null
+	var file: String = MODELS[id].file
+	var document := GLTFDocument.new()
+	var state_gltf := GLTFState.new()
+	if document.append_from_file("res://vr_models/weapons/%s.glb" % file, state_gltf) != OK: return null
+	var copy := document.generate_scene(state_gltf) as Node3D
+	if copy == null: return null
+	var material := _material(file)
+	for mesh in copy.find_children("*", "MeshInstance3D", true, false):
+		mesh.material_override = material
+		mesh.layers = view_layer
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return copy
+
 func _clear() -> void:
 	if model != null: model.queue_free()
 	if remote != null: remote.queue_free()

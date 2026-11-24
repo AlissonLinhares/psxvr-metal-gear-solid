@@ -133,6 +133,8 @@ var gun_weapon := -1
 var inventory_actions: Node
 var radar_rect := Callable()
 var radar_texture: Texture2D
+# Returns the game inventory artwork (icons) once the inventory UI is loaded.
+var inventory_art := Callable()
 var punched := false
 var punch_position := Vector3.ZERO
 var throw_pending := false
@@ -187,6 +189,7 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 	origin.add_child(inventory)
 	inventory.setup(VR_LAYER, scene_view, inventory_actions, flat_texture, head, left, right)
 	inventory.radar_rect = radar_rect
+	inventory.inventory_art = inventory_art
 	inventory.set_palms(left_hand.palm_in_controller, right_hand.palm_in_controller)
 	inventory.set_gloves(left_hand, right_hand)
 	inventory.set_radar_texture(radar_texture if radar_texture != null else flat_texture)

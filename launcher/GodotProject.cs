@@ -9,6 +9,8 @@ namespace ReIntegral
 {
     public static class GodotProject
     {
+        private static readonly string[] RuntimeFolders = { "vr_models" };
+
         public static string Prepare(string source, string dataDirectory, IEnumerable<VisualMod> mods, IProgress<string> progress = null)
         {
             var files = RuntimeFiles(source);
@@ -53,6 +55,18 @@ namespace ReIntegral
                 throw new FileNotFoundException("Godot renderer project is missing: " + source);
             var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
             foreach (string path in Directory.GetFiles(source)) files.Add(Path.GetFileName(path), path);
+            // Runtime asset folders loaded by path (res://vr_models/...): the VR weapon and item
+            // models. Without them the VR inventory, hands and backpack have nothing to show.
+            foreach (string folder in RuntimeFolders)
+            {
+                string root = Path.Combine(source, folder);
+                if (!Directory.Exists(root)) continue;
+                foreach (string path in Directory.GetFiles(root, "*", SearchOption.AllDirectories))
+                {
+                    if (path.EndsWith(".import", StringComparison.OrdinalIgnoreCase)) continue;
+                    files.Add(folder + "/" + path.Substring(root.Length + 1).Replace('\\', '/'), path);
+                }
+            }
             foreach (string generated in new[] { "psx.vert.glsl", "psx.frag.glsl", "legacy-debug-font.bin", "SDL_render_debug_font.h" })
                 files.Add(".generated/" + generated, Path.Combine(source, ".generated", generated));
             return files;

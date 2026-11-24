@@ -28,6 +28,8 @@ in the headset. Nothing below is a full playthrough.
 | Grip holds / trigger uses; weapons right hand, items left hand | built |
 | Chest radar tablet (grab turns the screen on, returns to the chest) | built |
 | Backpack behind head/hips, 6 per page, trigger-drag pages, grip picks | built |
+| Backpack screen (vr_backpack_panel.gd): 3x2 cards with the game menu icon, lit textured VR model thumbnail, name, count/ammo, EQUIPPED tag, hover highlight; trigger tap on the arrows or trigger swipe turns pages, grip takes; weapons first | built, needs headset test |
+| Only our VR models (vr_models/) for items and weapons, no game models; launcher copies vr_models/ into the run copy | built |
 | Hip holsters (items left, weapons right); drop elsewhere returns to backpack | built |
 | Items: mouth (ration, medicine, Diazepam), face (goggles, mask, box, bandana, armour, stealth), trigger equips | built |
 | Grab on real contact with a guard (native targets), fling throw (native), shake neck snap | built |

@@ -53,11 +53,62 @@ func run() -> void:
 	# Backpack in the right hand: a weapon picked with the left goes to the right holster.
 	inventory.holster[1] = -1
 	inventory.hands.right.state = "backpack"
-	var slot: Dictionary = inventory.backpack_slots[0]
+	var slot: Dictionary = inventory.backpack.slots[0]
 	slot.entry = {"side": 1, "id": 0, "quantity": 12}
-	(slot.node as Node3D).visible = true
-	inventory._grab("left", inventory._local_of(slot.node), "right", now)
+	inventory._grab("left", (slot.node as Node3D).position, "right", now)
 	check(inventory.holster[1] == 0, "Weapon picked with the backpack hand's other hand was lost")
+	# Grip on the panel between cards takes nothing and grabs nobody.
+	inventory.hands.left.state = "empty"
+	inventory._grab("left", Vector3(0, 0.152, 0.02), "right", now)
+	check(inventory.hands.left.state == "empty", "Grip on the backpack header did something")
+	# Backpack pages: weapons first, six cards per page, every card a VR model with its game icon.
+	var owned: Array = []
+	for id in 24: owned.append({"side": 0, "id": 23 - id, "quantity": 1})
+	for id in 10: owned.append({"side": 1, "id": id, "quantity": 5})
+	inventory.entries = inventory._sorted(owned)
+	check(inventory.entries[0].side == 1 and inventory.entries[0].id == 0 and inventory.entries[10].side == 0 and inventory.entries[10].id == 0,
+		"Backpack order is not weapons then items by id")
+	inventory.page = 0
+	inventory.hands.left.state = "empty"
+	inventory.hands.left.trigger = false
+	left.position = Vector3(5, 5, 5)
+	for turn in 6:
+		inventory._update_backpack("right", now + turn * 0.02)
+		for index in mini(6, inventory.entries.size() - inventory.page * 6):
+			var card: Dictionary = inventory.backpack.slots[index]
+			check(not card.entry.is_empty(), "Page %d card %d empty" % [inventory.page, index])
+			check(card.view != null and (card.view as Node3D).get_parent() == card.holder, "Page %d card %d has no thumbnail" % [inventory.page, index])
+			if card.view != null:
+				var meshes: Array = (card.view as Node3D).find_children("*", "MeshInstance3D", true, false)
+				check(meshes.size() > 0 and (meshes[0] as MeshInstance3D).material_override is StandardMaterial3D and ((meshes[0] as MeshInstance3D).material_override as StandardMaterial3D).albedo_texture != null,
+					"%s is not a textured VR model" % inventory._name(card.entry.side, card.entry.id))
+		# Trigger tap on the right arrow: next page.
+		left.position = Vector3(inventory.backpack.ARROW_X, inventory.backpack.ARROW_Y, 0.02)
+		inventory.hands.left.trigger = true
+		inventory._update_backpack("right", now + turn * 0.02 + 0.01)
+		inventory.hands.left.trigger = false
+		inventory._update_backpack("right", now + turn * 0.02 + 0.015)
+		left.position = Vector3(5, 5, 5)
+	check(inventory.page == 0, "Six arrow taps over six pages did not come back to page 1 (page %d)" % inventory.page)
+	# Swipe left with the trigger held: next page.
+	left.position = Vector3(0.05, 0, 0.03)
+	inventory.hands.left.trigger = true
+	inventory._update_backpack("right", now + 1.0)
+	left.position = Vector3(-0.06, 0, 0.03)
+	inventory._update_backpack("right", now + 1.02)
+	check(inventory.page == 1, "Swiping left did not turn to the next page")
+	inventory.hands.left.trigger = false
+	inventory._update_backpack("right", now + 1.03)
+	# Hovering a card lights it.
+	left.position = (inventory.backpack.slots[2].node as Node3D).position + Vector3(0, 0, 0.03)
+	inventory._update_backpack("right", now + 1.1)
+	check(inventory.hover_card == 2, "Hovered card not detected")
+	# Game icons: the same sprite indices as the native menus.
+	var Panel = load("res://vr_backpack_panel.gd")
+	check(Panel.icon_index(1, 0, false) == 2 and Panel.icon_index(1, 0, true) == 1 and Panel.icon_index(0, 13, false) == 22 and Panel.icon_index(1, 9, false) == 4,
+		"Backpack icons differ from the game's menus")
+	check(Panel.count_text(0, 13, 3) == "x3" and Panel.count_text(0, 17, 4) == "LV.4" and Panel.count_text(1, 0, 12) == "12", "Card counts wrong")
+	inventory.hands.right.state = "empty"
 	# Fitting uses the whole node chain (scaled sub-nodes count).
 	var view := Node3D.new()
 	var inner := Node3D.new()

@@ -48,11 +48,12 @@ func run() -> void:
 		check(VrGrips.has_pose(key, "right"), key + " has no right-hand pose")
 		if VrOrdnance.MODELS[id].kind == VrOrdnance.GRENADE: check(VrGrips.has_pose(key, "pin"), key + " has no pin pose")
 		if VrOrdnance.MODELS[id].kind == VrOrdnance.C4: check(VrGrips.has_pose(key, "remote"), key + " has no remote pose")
-	var items: Array = VrItems.FILES.values()
-	items.append(VrItems.TABLET)
-	for file in items:
+	var items: Array = []
+	for id in VrItems.FILES: items.append(VrItems.grip_key(id))
+	items.append("item/" + VrItems.TABLET)
+	for key in items:
 		for side in ["right", "left"]:
-			check(VrGrips.has_pose("item/" + file, side), "item/%s has no %s pose" % [file, side])
+			check(VrGrips.has_pose(key, side), "%s has no %s pose" % [key, side])
 	# Finger rotations: unit quaternions on bones the glove has.
 	var poses := 0
 	for key in ["weapon/socom", "weapon/famas", "item/ration", "ordnance/grenade_frag"]:

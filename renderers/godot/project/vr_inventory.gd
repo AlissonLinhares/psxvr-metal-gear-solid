@@ -22,9 +22,10 @@ const ITEM := 0
 const VrGuns = preload("res://vr_guns.gd")
 const VrItems = preload("res://vr_items.gd")
 const VrGrips = preload("res://vr_grips.gd")
+const VrOrdnance = preload("res://vr_ordnance.gd")
+const VrBackpackPanel = preload("res://vr_backpack_panel.gd")
 const WEAPON := 1
 const REACH := 0.16
-const SLOT_REACH := 0.09
 const PAGE_SIZE := 6
 const PAGE_DRAG := 0.09
 const MOUTH_REACH := 0.11
@@ -47,8 +48,6 @@ const WEAPON_NAMES := ["SOCOM", "FA-MAS", "GRENADE", "NIKITA", "STINGER", "CLAYM
 const ITEM_NAMES := ["CIGS", "SCOPE", "C.BOX A", "C.BOX B", "C.BOX C", "N.V.G.", "THERM.G", "GAS MASK",
 	"B.ARMOR", "KETCHUP", "STEALTH", "BANDANA", "CAMERA", "RATION", "MEDICINE", "DIAZEPAM",
 	"PAL KEY", "CARD", "TIME BOMB", "MINE D.", "DISC", "ROPE", "HANDKER.", "SUPPR."]
-const WEAPON_MODELS := ["21b6", "4725", "3b88", "15a9", "57f8", "17a1", "f83d", "7a64", "7a64", "2d3b"]
-const ITEM_MODELS := {0: "2ef8", 2: "e2a9", 3: "e2a9", 4: "e2a9", 5: "e1d2", 6: "e1d2", 7: "4244"}
 
 var layer := 1
 var scene_view: Node3D
@@ -85,9 +84,11 @@ var targets: Array = []
 var radar := Node3D.new()
 var radar_screen := MeshInstance3D.new()
 var radar_material := ShaderMaterial.new()
-var backpack := Node3D.new()
-var backpack_slots: Array = []
-var backpack_label := Label3D.new()
+var backpack := VrBackpackPanel.new()
+var ordnance_models := VrOrdnance.new()
+# Set by the rig: returns the game's inventory artwork (inventory_art.gd) once the UI is loaded.
+var inventory_art := Callable()
+var hover_card := -1
 var holster_boxes: Array = []
 var holster_views: Array = [null, null]
 var hand_views := {}
@@ -164,7 +165,7 @@ func set_gloves(left_glove: Node3D, right_glove: Node3D) -> void:
 ## The glove's grip pose for an item in that hand ({} without one): vr_grips.json "item/<model>".
 func _item_grip(side: String, id: int) -> Dictionary:
 	if not gloves.has(side): return {}
-	var key: String = "item/" + (VrItems.TABLET if id == RADAR_GRIP else String(VrItems.FILES.get(id, "")))
+	var key: String = "item/" + VrItems.TABLET if id == RADAR_GRIP else VrItems.grip_key(id)
 	return VrGrips.pose(key, side)
 
 func set_palms(left_palm: Vector3, right_palm: Vector3) -> void:
@@ -230,105 +231,38 @@ func _build_radar_screen(quad: QuadMesh) -> void:
 
 func _build_backpack() -> void:
 	# Only the inventory screen: no bag model in front of the view.
-	var screen := MeshInstance3D.new()
-	var panel := QuadMesh.new()
-	panel.size = Vector2(0.42, 0.3)
-	var dark := StandardMaterial3D.new()
-	dark.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	dark.albedo_color = Color(0.02, 0.06, 0.04)
-	panel.material = dark
-	screen.mesh = panel
-	screen.layers = layer
-	screen.position = Vector3(0, 0, 0)
-	backpack.add_child(screen)
-	for index in PAGE_SIZE:
-		var slot := Node3D.new()
-		slot.position = Vector3(-0.14 + (index % 3) * 0.14, 0.06 - (index / 3) * 0.13, 0.03)
-		var label := Label3D.new()
-		label.pixel_size = 0.0006
-		label.font_size = 32
-		label.modulate = Color(0.55, 1.0, 0.6)
-		label.position = Vector3(0, -0.055, 0)
-		label.layers = layer
-		label.no_depth_test = true
-		slot.add_child(label)
-		backpack.add_child(slot)
-		backpack_slots.append({"node": slot, "label": label, "view": null, "entry": {}})
-	backpack_label.pixel_size = 0.0007
-	backpack_label.font_size = 32
-	backpack_label.modulate = Color(0.55, 1.0, 0.6)
-	backpack_label.position = Vector3(0, 0.13, 0.01)
-	backpack_label.layers = layer
-	backpack.add_child(backpack_label)
-	backpack.visible = false
+	backpack.setup(layer)
 	add_child(backpack)
 
-## A 3D view of an item or weapon at its in-game size. Models come from the game's own
-## in-hand models; items without one get a small labelled case.
+func _exit_tree() -> void:
+	if is_instance_valid(ordnance_models): ordnance_models.free()
+
+## A 3D view of an item or weapon at its real size: always our own VR models (vr_models/),
+## textured. Nothing from the game's 3D models; a missing file shows an empty, plain case.
 func _make_view(side: int, id: int) -> Node3D:
 	var key := "%d:%d" % [side, id]
 	var root := Node3D.new()
-	var hash := ""
-	if side == WEAPON and id >= 0 and id < WEAPON_MODELS.size(): hash = WEAPON_MODELS[id]
-	elif side == ITEM and ITEM_MODELS.has(id): hash = ITEM_MODELS[id]
+	root.set_meta("key", key)
 	var model: Node3D = null
-	if side == ITEM and VrItems.has_model(id):
-		# VR item model at its real size (vr_items.gd).
-		model = items.item(id, layer)
-		if model != null:
-			root.add_child(model)
-			root.set_meta("key", key)
-			return root
-	if side == WEAPON and VrGuns.has_model(id):
-		# The same VR gun model the hand holds (godot-nxr), magazine included.
-		model = guns.display(id, layer)
-		if model != null:
-			root.add_child(model)
-			root.set_meta("key", key)
-			return root
-	if not hash.is_empty() and scene_view != null:
-		var identity := "mgs/integral-j/disc%d/stage/init/%s.k" % [int(scene_view.current_disc), hash]
-		if not scene_view.catalog.has(identity): identity = "mgs/integral-j/disc1/stage/init/%s.k" % hash
-		if scene_view.catalog.has(identity):
-			var template: Node3D = scene_view.load_template(identity)
-			if template != null: model = template.duplicate() as Node3D
-	if model != null:
-		for mesh in model.find_children("*", "MeshInstance3D", true, false):
-			var flat := StandardMaterial3D.new()
-			flat.albedo_color = Color(0.5, 0.52, 0.5)
-			var material := (mesh as MeshInstance3D).get_active_material(0)
-			if material is ShaderMaterial:
-				var texture = (material as ShaderMaterial).get_shader_parameter("albedo_texture")
-				if texture is Texture2D:
-					flat.albedo_texture = texture
-					flat.albedo_color = Color.WHITE
-			mesh.material_override = flat
-			mesh.layers = layer
-			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mesh.show()
-		root.add_child(model)
-	else:
+	if side == ITEM and VrItems.has_model(id): model = items.item(id, layer)
+	elif side == WEAPON and VrGuns.has_model(id): model = guns.display(id, layer)
+	elif side == WEAPON and VrOrdnance.has_model(id): model = ordnance_models.display(id, layer)
+	if model == null:
+		push_warning("VR inventory: no VR model for %s %d" % ["weapon" if side == WEAPON else "item", id])
 		var case := MeshInstance3D.new()
 		var box := BoxMesh.new()
-		box.size = Vector3(0.07, 0.045, 0.025) if side == ITEM else Vector3(0.05, 0.12, 0.2)
+		box.size = Vector3(0.07, 0.045, 0.025)
 		var material := StandardMaterial3D.new()
-		material.albedo_color = Color(0.35, 0.4, 0.3) if side == ITEM else Color(0.2, 0.2, 0.22)
+		material.albedo_color = Color(0.3, 0.33, 0.3)
 		box.material = material
 		case.mesh = box
 		case.layers = layer
-		root.add_child(case)
-	var label := Label3D.new()
-	label.text = _name(side, id)
-	label.pixel_size = 0.0005
-	label.font_size = 28
-	label.position = Vector3(0, 0.05, 0)
-	label.layers = layer
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	root.add_child(label)
-	root.set_meta("key", key)
+		model = case
+	root.add_child(model)
 	return root
 
 static func _name(side: int, id: int) -> String:
+	if side == WEAPON and id == 1 and VrGuns.very_easy: return "MP5 SD"
 	if side == WEAPON: return WEAPON_NAMES[id] if id >= 0 and id < WEAPON_NAMES.size() else "?"
 	return ITEM_NAMES[id] if id >= 0 and id < ITEM_NAMES.size() else "?"
 
@@ -405,7 +339,8 @@ func update(active: bool, now: float, delta: float, magazine_busy: Callable) -> 
 		# equipped weapon/item is not re-holstered when gameplay resumes.
 		_release_all()
 		return 0
-	entries = _owned()
+	entries = _sorted(_owned())
+	if backpack.art == null and inventory_art.is_valid(): backpack.art = inventory_art.call()
 	if not adopted:
 		_adopt_equipped()
 		adopted = true
@@ -471,7 +406,8 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 	elif hand.state == "empty" and not bool(magazine_busy.call(side)):
 		if grip_pressed: _grab(side, position, backpack_hand, now)
 		# The trigger alone also grabs an enemy (spec: trigger or grip on contact).
-		elif trigger_pressed and not grip: _reach_grab(side, position, now)
+		# (Not while the other hand holds the backpack: the trigger turns its pages.)
+		elif trigger_pressed and not grip and (backpack_hand.is_empty() or backpack_hand == side): _reach_grab(side, position, now)
 	elif hand.state == "assist":
 		if (not grip and not trigger) or hands[other].state != "grab": hand.state = "empty"
 	elif hand.state == "grab":
@@ -551,16 +487,19 @@ func _grab(side: String, position: Vector3, backpack_hand: String, now: float) -
 		return
 	# Entry on the open backpack screen.
 	if not backpack_hand.is_empty() and backpack_hand != side:
-		for slot in backpack_slots:
-			if slot.entry.is_empty() or not (slot.node as Node3D).visible: continue
-			if position.distance_to(_local_of(slot.node)) < SLOT_REACH:
-				if _hand_for(slot.entry.side) == side:
-					_hold(side, slot.entry.side, slot.entry.id, "backpack")
-				else:
-					# The other hand holds the backpack: the entry goes straight to its holster.
-					holster[int(slot.entry.side)] = int(slot.entry.id)
-					(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.3, 0.05, 0.0)
-				return
+		var card := backpack.card_at(_on_backpack(position))
+		var entry: Dictionary = backpack.slots[card].entry if card >= 0 else {}
+		if not entry.is_empty():
+			if _hand_for(entry.side) == side:
+				_hold(side, entry.side, entry.id, "backpack")
+			else:
+				# The other hand holds the backpack: the entry goes straight to its holster.
+				holster[int(entry.side)] = int(entry.id)
+				(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.3, 0.05, 0.0)
+			return
+		# Grip on the panel but not on a card: nothing (no guard grab through the screen).
+		if card < 0 and absf(_on_backpack(position).x) < VrBackpackPanel.WIDTH / 2 and absf(_on_backpack(position).y) < VrBackpackPanel.HEIGHT / 2 and absf(_on_backpack(position).z) < 0.12:
+			return
 	# Grabbing a guard is unarmed only: with a weapon drawn Square fires it.
 	if native_weapon < 0: _reach_grab(side, position, now)
 
@@ -615,36 +554,57 @@ func _release(side: String, position: Vector3) -> void:
 func _local_of(node: Node3D) -> Vector3:
 	return global_transform.affine_inverse() * node.global_transform.origin
 
+## A point (origin-local) in the backpack panel's frame, metres.
+func _on_backpack(position: Vector3) -> Vector3:
+	return backpack.transform.affine_inverse() * position
+
+## Backpack held in one hand; the other hand points at it. Trigger: a tap on an arrow turns
+## the page, or hold it and swipe sideways (left = next page). Grip on a card takes the item.
 func _update_backpack(side: String, now: float) -> void:
 	var other := "left" if side == "right" else "right"
 	var other_hand: Dictionary = hands[other]
+	var controller: XRController3D = controllers[other]
 	var pages := maxi(1, ceili(float(entries.size()) / PAGE_SIZE))
 	page = clampi(page, 0, pages - 1)
-	if other_hand.trigger:
-		var at: Vector3 = backpack.transform.affine_inverse() * _hand_position(other)
-		if not other_hand.has("drag_x"): other_hand["drag_x"] = at.x
-		var moved: float = at.x - float(other_hand.drag_x)
-		if absf(moved) > PAGE_DRAG:
-			page = posmod(page + (1 if moved < 0.0 else -1), pages)
+	var at := _on_backpack(_hand_position(other))
+	var trigger_was: bool = other_hand.get("page_trigger", false)
+	other_hand["page_trigger"] = other_hand.trigger
+	var free: bool = other_hand.state == "empty"
+	if free and other_hand.trigger and pages > 1:
+		if not trigger_was:
 			other_hand["drag_x"] = at.x
-			(controllers[other] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.2, 0.03, 0.0)
-	else:
+			var arrow := backpack.arrow_at(at)
+			if arrow != 0:
+				_turn_page(arrow, pages, other)
+				other_hand["drag_x"] = INF
+		elif float(other_hand.get("drag_x", INF)) != INF:
+			var moved: float = at.x - float(other_hand.drag_x)
+			if absf(moved) > PAGE_DRAG:
+				_turn_page(-1 if moved > 0.0 else 1, pages, other)
+				other_hand["drag_x"] = at.x
+	elif not other_hand.trigger:
 		other_hand.erase("drag_x")
-	backpack_label.text = "%d / %d" % [page + 1, pages]
-	for index in PAGE_SIZE:
-		var slot: Dictionary = backpack_slots[index]
-		var at := page * PAGE_SIZE + index
-		var entry: Dictionary = entries[at] if at < entries.size() else {}
-		slot.entry = entry
-		(slot.node as Node3D).visible = not entry.is_empty()
-		if entry.is_empty(): continue
-		var view: Node3D = _set_view(slot.node, slot.view, entry.side, entry.id)
-		slot.view = view
-		if view != null:
-			_fit(view, 0.1)
-			view.rotation.y = now * 0.8
-		var count: String = "" if entry.side == WEAPON and entry.quantity == 0 else " %d" % entry.quantity
-		(slot.label as Label3D).text = _name(entry.side, entry.id) + count
+	# Hover: the card under the free hand lights up, with a light tick on entering it.
+	var card := backpack.card_at(at) if free else -1
+	if card >= 0 and (backpack.slots[card].entry as Dictionary).is_empty(): card = -1
+	if card != hover_card and card >= 0: controller.trigger_haptic_pulse(&"haptic", 0.0, 0.12, 0.02, 0.0)
+	hover_card = card
+	var delta := now - float(backpack.get_meta("last_now", now))
+	backpack.set_meta("last_now", now)
+	backpack.show_page(entries, page, pages, [_equipped(ITEM), _equipped(WEAPON)], hover_card, now, clampf(delta, 0.0, 0.1),
+		_make_view, func(object_side: int, id: int) -> String: return _name(object_side, id))
+
+func _turn_page(direction: int, pages: int, side: String) -> void:
+	page = posmod(page + direction, pages)
+	backpack.flash_arrow(direction)
+	(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.25, 0.04, 0.0)
+
+## Backpack order: weapons first, then items, each in id order (stable pages).
+static func _sorted(owned: Array) -> Array:
+	var sorted := owned.duplicate()
+	sorted.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a.side) > int(b.side) if int(a.side) != int(b.side) else int(a.id) < int(b.id))
+	return sorted
 
 ## Holding a guard: Square stays pressed. Swinging him (either hand) adds quick Square taps,
 ## so three or four swings snap his neck; letting go right after a swing throws him.
