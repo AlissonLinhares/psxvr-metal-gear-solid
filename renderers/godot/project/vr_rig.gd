@@ -38,6 +38,7 @@ const VrHand = preload("res://vr_hand.gd")
 const VrWeapon = preload("res://vr_firearm.gd")
 const VrOrdnance = preload("res://vr_ordnance.gd")
 const VrInventory = preload("res://vr_inventory.gd")
+const VrGrips = preload("res://vr_grips.gd")
 const VrGuns = preload("res://vr_guns.gd")
 const DEAD_ZONE := 0.15
 const MAX_HEAD_OFFSET := 0.45
@@ -187,6 +188,7 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 	inventory.setup(VR_LAYER, scene_view, inventory_actions, flat_texture, head, left, right)
 	inventory.radar_rect = radar_rect
 	inventory.set_palms(left_hand.palm_in_controller, right_hand.palm_in_controller)
+	inventory.set_gloves(left_hand, right_hand)
 	inventory.set_radar_texture(radar_texture if radar_texture != null else flat_texture)
 	_build_screen(screen, flat_texture, 2.4)
 	origin.add_child(screen)
@@ -555,6 +557,11 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 	gameplay_input = gameplay
 	left_hand.set_curl(left.get_float(&"trigger"), left.get_float(&"grip"))
 	right_hand.set_curl(right.get_float(&"trigger"), right.get_float(&"grip"))
+	# Gun, items and ordnance hold the gloves on their grip poses (vr_grips.json, reloaded
+	# when it changes); a glove nobody holds this frame goes back to the controller curl.
+	VrGrips.refresh(now)
+	left_hand.begin_frame()
+	right_hand.begin_frame()
 	if _pressed(left, &"ax_button"): bits |= PAD_CROSS
 	if _pressed(left, &"by_button"): bits |= PAD_SELECT
 	# The menu button belongs to SteamVR / the runtime dashboard: Start is the left stick click.
@@ -598,6 +605,8 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 	var hand_bits := inventory.update(gameplay, now, delta, claims)
 	ordnance.update(gameplay and inventory.holding_weapon(), weapon_handler.weapon, inventory.hand_empty("left"), now, delta)
 	hand_bits = ordnance.filter(hand_bits, now)
+	left_hand.end_frame()
+	right_hand.end_frame()
 	if hand_bits & VrInventory.PadBits.THROW: throw_pending = true
 	bits |= hand_bits & 0xffff
 	var recenter_button := _pressed(right, &"primary_click")

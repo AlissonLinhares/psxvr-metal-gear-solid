@@ -21,6 +21,7 @@ extends Node3D
 const ITEM := 0
 const VrGuns = preload("res://vr_guns.gd")
 const VrItems = preload("res://vr_items.gd")
+const VrGrips = preload("res://vr_grips.gd")
 const WEAPON := 1
 const REACH := 0.16
 const SLOT_REACH := 0.09
@@ -62,6 +63,8 @@ var holster := [-1, -1]
 var worn: Dictionary = {}
 var jobs: Array = []
 const KEEP := -2
+# _item_grip id for the radar tablet.
+const RADAR_GRIP := -100
 var requests := {"weapon": KEEP, "item": KEEP, "use": KEEP}
 var native_weapon := -1
 var native_item := -1
@@ -152,6 +155,17 @@ func _face() -> Vector3:
 	return _body_point(Vector3(0, -0.02, -0.08))
 
 var palms := {"left": Vector3.ZERO, "right": Vector3.ZERO}
+# The VR gloves (vr_hand.gd): items and the radar sit in them on their vr_grips.json poses.
+var gloves := {}
+
+func set_gloves(left_glove: Node3D, right_glove: Node3D) -> void:
+	gloves = {"left": left_glove, "right": right_glove}
+
+## The glove's grip pose for an item in that hand ({} without one): vr_grips.json "item/<model>".
+func _item_grip(side: String, id: int) -> Dictionary:
+	if not gloves.has(side): return {}
+	var key: String = "item/" + (VrItems.TABLET if id == RADAR_GRIP else String(VrItems.FILES.get(id, "")))
+	return VrGrips.pose(key, side)
 
 func set_palms(left_palm: Vector3, right_palm: Vector3) -> void:
 	palms = {"left": left_palm, "right": right_palm}
@@ -695,10 +709,18 @@ func _place_hand_view(side: String) -> void:
 	var show: bool = hand.state == "object" and not (hand.side == WEAPON)
 	hand_views[side] = _set_view(controller, hand_views[side], ITEM, hand.id if show else -1)
 	if hand_views[side] != null:
-		# In the palm of the glove, not in front of the controller.
-		(hand_views[side] as Node3D).position = (palms[side] as Vector3) + Vector3(0, 0.02, -0.03) * world_scale
-		_fit(hand_views[side], 0.11)
-		(hand_views[side] as Node3D).scale *= world_scale
+		var grip := _item_grip(side, hand.id)
+		if not grip.is_empty():
+			# vr_grips.json: real size, in the glove at its grip pose, fingers posed.
+			var glove: Node3D = gloves[side]
+			glove.hold_fingers_at_rest(VrGrips.fingers(grip, side))
+			(hand_views[side] as Node3D).transform = glove.rest.scaled_local(Vector3.ONE * world_scale) * VrGrips.hand(grip).affine_inverse()
+		else:
+			# In the palm of the glove, not in front of the controller.
+			(hand_views[side] as Node3D).transform = Transform3D.IDENTITY
+			(hand_views[side] as Node3D).position = (palms[side] as Vector3) + Vector3(0, 0.02, -0.03) * world_scale
+			_fit(hand_views[side], 0.11)
+			(hand_views[side] as Node3D).scale *= world_scale
 
 func _place_static(now: float) -> void:
 	# Radar: on the chest unless a hand holds it.
@@ -709,7 +731,13 @@ func _place_static(now: float) -> void:
 		radar.transform = _chest().scaled_local(Vector3.ONE * world_scale)
 	else:
 		var controller: XRController3D = controllers[radar_hand]
-		radar.transform = (controller.transform * Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-35)), (palms[radar_hand] as Vector3) + Vector3(0, 0.03, -0.09) * world_scale)).scaled_local(Vector3.ONE * world_scale)
+		var grip := _item_grip(radar_hand, RADAR_GRIP)
+		if not grip.is_empty():
+			var glove: Node3D = gloves[radar_hand]
+			glove.hold_fingers_at_rest(VrGrips.fingers(grip, radar_hand))
+			radar.transform = controller.transform * glove.rest.scaled_local(Vector3.ONE * world_scale) * VrGrips.hand(grip).affine_inverse()
+		else:
+			radar.transform = (controller.transform * Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-35)), (palms[radar_hand] as Vector3) + Vector3(0, 0.03, -0.09) * world_scale)).scaled_local(Vector3.ONE * world_scale)
 	radar_material.set_shader_parameter("powered", not radar_hand.is_empty())
 	if radar_rect.is_valid():
 		var rect: Rect2 = radar_rect.call()

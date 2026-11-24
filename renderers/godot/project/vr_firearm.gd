@@ -9,6 +9,7 @@ extends Node3D
 ## and its native reload.
 
 const VrGuns = preload("res://vr_guns.gd")
+const VrGrips = preload("res://vr_grips.gd")
 const KEEP := -2
 const REACH := 0.1
 const SEAT_DISTANCE := 0.08
@@ -230,8 +231,15 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 	_place_gun(delta)
 	_pose_hands()
 	if hand_magazine != null:
-		var palm: Vector3 = (left_hand.palm_in_controller if left_hand != null else Vector3.ZERO) * world_scale
-		hand_magazine.global_transform = left.global_transform * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * world_scale), palm) * Transform3D(Basis.IDENTITY, -(settings.well as Vector3))
+		var mag_pose := VrGrips.pose(settings.get("grips", ""), "magazine")
+		if not mag_pose.is_empty() and left_hand != null:
+			# vr_grips.json: the magazine sits in the left glove at its grip pose (gun frame,
+			# seated magazine = identity).
+			left_hand.hold_fingers_at_rest(VrGrips.fingers(mag_pose, "left"))
+			hand_magazine.global_transform = left_hand.rest_global() * VrGrips.hand(mag_pose).affine_inverse()
+		else:
+			var palm: Vector3 = (left_hand.palm_in_controller if left_hand != null else Vector3.ZERO) * world_scale
+			hand_magazine.global_transform = left.global_transform * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * world_scale), palm) * Transform3D(Basis.IDENTITY, -(settings.well as Vector3))
 		# Push it into the well.
 		var in_gun := gun.global_transform.affine_inverse() * hand
 		if seated == null and in_gun.distance_to(settings.well) < SEAT_DISTANCE:
@@ -254,30 +262,45 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 		pouch.visible = _reserve() > 0 and hand_magazine == null
 		pouch.global_transform = _pouch_transform().scaled_local(Vector3.ONE * world_scale)
 
-## nxr HandPose: the gloves snap onto the gun (grip, support, slide) with nxr's finger poses.
+## The gloves snap onto the gun (grip, support, slide). Poses and fingers come from
+## vr_grips.json (vr_grips.gd); without an entry, nxr's HandPose transforms and finger poses.
+## A glove not held here is let go by the rig at the end of the frame.
 func _pose_hands() -> void:
 	if right_hand == null or left_hand == null: return
 	hands_posed = true
-	var primary_anim: String = settings.get("primary_anim", "")
-	if settings.has("trigger_anim") and right.get_float(&"trigger") > 0.6: primary_anim = settings.trigger_anim
-	right_hand.hold_pose(gun.global_transform * (settings.primary_pose as Transform3D), VrGuns.pose_animation(weapon, primary_anim))
-	if support:
-		left_hand.hold_pose(gun.global_transform * (settings.secondary_pose as Transform3D), VrGuns.pose_animation(weapon, settings.get("secondary_anim", "")))
-	elif racking:
-		var slide_frame := (settings.slide_frame as Transform3D).translated(Vector3(0, 0, slide_back))
-		left_hand.hold_pose(gun.global_transform * slide_frame * (settings.slide_pose as Transform3D), VrGuns.pose_animation(weapon, settings.get("slide_anim", "")))
+	var key: String = settings.get("grips", "")
+	var primary := VrGrips.pose(key, "primary")
+	if not primary.is_empty():
+		# The index finger follows the trigger: from the main grip to the trigger pulled pose.
+		var pulled := VrGrips.pose(key, "trigger")
+		var fingers := VrGrips.blend(primary, pulled, "right", right.get_float(&"trigger")) if not pulled.is_empty() else VrGrips.fingers(primary, "right")
+		right_hand.hold_fingers(gun.global_transform * VrGrips.hand(primary), fingers)
 	else:
-		left_hand.release_pose()
+		var primary_anim: String = settings.get("primary_anim", "")
+		if settings.has("trigger_anim") and right.get_float(&"trigger") > 0.6: primary_anim = settings.trigger_anim
+		right_hand.hold_pose(gun.global_transform * (settings.primary_pose as Transform3D), VrGuns.pose_animation(weapon, primary_anim))
+	if support:
+		var secondary := VrGrips.pose(key, "secondary")
+		if not secondary.is_empty():
+			left_hand.hold_fingers(gun.global_transform * VrGrips.hand(secondary), VrGrips.fingers(secondary, "left"))
+		else:
+			left_hand.hold_pose(gun.global_transform * (settings.secondary_pose as Transform3D), VrGuns.pose_animation(weapon, settings.get("secondary_anim", "")))
+	elif racking:
+		# The hand rides the slide / charging handle back (along the gun's Z).
+		var slide := VrGrips.pose(key, "slide")
+		if not slide.is_empty():
+			left_hand.hold_fingers(gun.global_transform * Transform3D(Basis.IDENTITY, Vector3(0, 0, slide_back)) * VrGrips.hand(slide), VrGrips.fingers(slide, "left"))
+		else:
+			var slide_frame := (settings.slide_frame as Transform3D).translated(Vector3(0, 0, slide_back))
+			left_hand.hold_pose(gun.global_transform * slide_frame * (settings.slide_pose as Transform3D), VrGuns.pose_animation(weapon, settings.get("slide_anim", "")))
 
 func _left_palm() -> Vector3:
 	var palm: Vector3 = left_hand.palm_in_controller if left_hand != null else Vector3.ZERO
 	return left.global_transform * (palm * world_scale)
 
+## The rig lets go of gloves nobody holds (vr_hand.gd end_frame).
 func _release_hands() -> void:
-	if not hands_posed: return
 	hands_posed = false
-	if right_hand != null: right_hand.release_pose()
-	if left_hand != null: left_hand.release_pose()
 
 func _build_gun() -> void:
 	settings = VrGuns.config(weapon)

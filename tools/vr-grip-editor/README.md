@@ -1,0 +1,46 @@
+# VR grip editor
+
+Local web page to place the VR gloves on every VR weapon, charge and item and pose their
+fingers. It edits `renderers/godot/project/vr_grips.json`, which the game reads through
+`vr_grips.gd`.
+
+```powershell
+python tools/vr-grip-editor/server.py
+```
+
+The page opens at http://127.0.0.1:8765/ (three.js and three-mesh-bvh load from jsDelivr,
+so the browser needs internet). The server only listens on 127.0.0.1.
+
+## What it does
+
+- Lists every grip: guns (main grip, trigger pulled, support hand, slide / charging handle,
+  magazine in the left hand), grenades (hand and pin), C4 (charge and detonator), claymore,
+  items (right and left hand) and the radar tablet.
+- Gizmo on the glove (`W` move, `E` rotate, `Q` local / object axes) and exact numbers.
+- Per finger: curl slider, per joint bend / spread / twist, `encaixar` (rest the finger on the
+  object: joints that go through it open, joints that float close until they touch).
+- `Encaixar dedos`, `Tirar palma de dentro`, `Encostar palma`, `Ajustar posição`
+  (search the hand position with the least clipping and most contact), `Posicionar`
+  (object centre in the palm with chosen axes), `Espelhar outra mão`.
+- Clipping check per glove vertex and per object vertex (ray parity, 1.5 mm tolerance),
+  for one pose or all of them; red dots show where the glove goes through.
+- `4 lados` shows right, left, front and top views.
+
+## Frames (same as the game)
+
+- The object sits at the origin in its own frame (metres, Godot axes).
+- A pose is the glove's hand node in that frame (`p`, quaternion `q`); the glove model sits
+  at `hand_offset` from it. `fingers` are the glove bones' local rotations (no `_R` / `_L`).
+- Guns: `aim` is the controller aim pose in the gun frame. The main grip is locked to the
+  hand's rest on the controller (`primary = aim * rest`), so moving the glove on the gun moves
+  the gun in the real hand; the blue dashed line is where the controller points.
+- Items and charges: the glove stays at its rest on the controller and the object follows it.
+- The index finger blends from `primary` to `trigger` with the trigger travel.
+
+## Saving and live reload
+
+`Salvar` (`Ctrl+S`) writes `vr_grips.json` (previous version in `vr_grips.json.bak`). The
+launcher runs a copy of the Godot project, so the server also writes
+`user://vr_grips.json` (`%APPDATA%\Godot\app_userdata\<project name>\vr_grips.json`); the game
+prefers that file and reloads it about once a second, so edits show up in the headset while
+playing. Delete that copy to go back to the repository file.

@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Editor de pegadas VR</title>
+<style>
+	:root { color-scheme: dark; --bg: #14171a; --panel: #1d2125; --line: #2c3238; --text: #d9dee3; --muted: #8a949e; --accent: #6fbf73; --warn: #e0a040; --bad: #e05a4f; }
+	* { box-sizing: border-box; }
+	body { margin: 0; font: 13px/1.4 system-ui, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); display: grid; grid-template-columns: 210px 1fr 340px; height: 100vh; overflow: hidden; }
+	aside { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 8px; }
+	#side { border-left: 1px solid var(--line); border-right: 0; }
+	h1 { font-size: 14px; margin: 4px 0 8px; }
+	h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 14px 0 6px; }
+	h3 { font-size: 12px; margin: 10px 0 4px; }
+	#list button { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--text); padding: 4px 6px; border-radius: 4px; cursor: pointer; font: inherit; }
+	#list button:hover { background: #262b30; }
+	#list button.active { background: #2f3a31; color: #fff; }
+	#list .group { color: var(--muted); font-size: 11px; text-transform: uppercase; margin: 10px 4px 2px; }
+	#list .mark { float: right; font-size: 11px; }
+	#view { position: relative; }
+	#view canvas { display: block; }
+	#hud { position: absolute; left: 10px; top: 8px; pointer-events: none; color: var(--muted); font-size: 12px; text-shadow: 0 1px 2px #000; }
+	#labels span { position: absolute; color: var(--muted); font-size: 11px; pointer-events: none; }
+	body.quad #view::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat, linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat; }
+	#status { position: absolute; left: 10px; bottom: 8px; color: var(--muted); font-size: 12px; }
+	.row { display: flex; gap: 6px; align-items: center; margin: 4px 0; flex-wrap: wrap; }
+	.row label { color: var(--muted); }
+	button.tool, select, input[type=number] { background: #262b30; border: 1px solid var(--line); color: var(--text); border-radius: 4px; padding: 4px 8px; font: inherit; }
+	button.tool { cursor: pointer; }
+	button.tool:hover { border-color: #46505a; }
+	button.tool.on { background: #2f3a31; border-color: var(--accent); }
+	button.primary { background: #2f5a33; border-color: var(--accent); }
+	input[type=number] { width: 74px; padding: 3px 4px; }
+	#poses button { margin: 2px 2px 2px 0; }
+	.finger { border-top: 1px solid var(--line); padding: 4px 0; }
+	.finger summary { cursor: pointer; display: flex; gap: 8px; align-items: center; }
+	.finger summary span { flex: 0 0 52px; }
+	.joint { display: grid; grid-template-columns: 64px 1fr 1fr 1fr; gap: 4px; align-items: center; font-size: 11px; color: var(--muted); margin: 2px 0 2px 8px; }
+	input[type=range] { width: 100%; }
+	.legend { font-size: 11px; color: var(--muted); display: grid; grid-template-columns: 64px 1fr 1fr 1fr; gap: 4px; margin-left: 8px; }
+	#report { font-size: 11px; width: 100%; border-collapse: collapse; }
+	#report td, #report th { padding: 2px 3px; border-bottom: 1px solid var(--line); text-align: left; }
+	#report tr { cursor: pointer; }
+	.ok { color: var(--accent); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+	.hint { color: var(--muted); font-size: 11px; }
+	kbd { background: #262b30; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-size: 11px; }
+</style>
+<script type="importmap">
+{ "imports": {
+	"three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+	"three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+	"three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js"
+} }
+</script>
+</head>
+<body>
+<aside>
+	<h1>Pegadas VR</h1>
+	<div id="list"></div>
+</aside>
+<main id="view">
+	<div id="hud"></div>
+	<div id="labels" style="display:none"><span style="left:8px;top:22px">Direita</span><span style="left:calc(50% + 8px);top:22px">Esquerda</span><span style="left:8px;top:calc(50% + 6px)">Frente</span><span style="left:calc(50% + 8px);top:calc(50% + 6px)">Cima</span></div>
+	<div id="status">Carregando…</div>
+</main>
+<aside id="side">
+	<div class="row">
+		<button class="tool primary" id="save" title="Grava renderers/godot/project/vr_grips.json (o jogo recarrega sozinho)">Salvar</button>
+		<button class="tool" id="undo" title="Ctrl+Z">Desfazer</button>
+		<button class="tool" id="export">Exportar</button>
+		<label class="tool" style="cursor:pointer">Importar<input type="file" id="import" accept=".json" hidden></label>
+	</div>
+	<h2 id="title">—</h2>
+	<div id="poses"></div>
+	<h2>Mão</h2>
+	<div class="row">
+		<button class="tool on" id="mode-translate" title="W">Mover</button>
+		<button class="tool" id="mode-rotate" title="E">Girar</button>
+		<button class="tool" id="space" title="Q">Eixos: local</button>
+	</div>
+	<div class="row"><label>Posição (cm)</label><input type="number" step="0.1" id="px"><input type="number" step="0.1" id="py"><input type="number" step="0.1" id="pz"></div>
+	<div class="row"><label>Giro (°)</label><input type="number" step="0.5" id="rx"><input type="number" step="0.5" id="ry"><input type="number" step="0.5" id="rz"></div>
+	<div class="row">
+		<button class="tool" id="fit-fingers" title="Mantém o formato dos dedos: abre o que atravessa a peça e fecha o que não encosta">Encaixar dedos</button>
+		<button class="tool" id="fit-palm" title="Afasta a mão até a palma não atravessar a peça">Tirar palma de dentro</button>
+		<button class="tool" id="touch-palm" title="Aproxima a palma até encostar">Encostar palma</button>
+		<button class="tool" id="fit-position" title="Procura, sem girar a mão, a posição com menos atravessamento e mais dedos encostando">Ajustar posição</button>
+	</div>
+	<div class="row">
+		<button class="tool" id="open-hand">Abrir mão</button>
+		<button class="tool" id="fist">Fechar mão</button>
+		<button class="tool" id="mirror" title="Copia a pose da outra mão, espelhada">Espelhar outra mão</button>
+	</div>
+	<div class="row" id="place-row">
+		<label>Peça na palma:</label>
+		<select id="axis-width" title="Eixo da peça que fica atravessado na palma"></select>
+		<select id="axis-normal" title="Eixo da peça que sai da palma"></select>
+		<button class="tool" id="place">Posicionar</button>
+	</div>
+	<div class="row">
+		<label><input type="checkbox" id="show-other" checked> outra mão</label>
+		<label title="Linha azul: para onde o controle aponta"><input type="checkbox" id="show-ghost" checked> controle</label>
+		<label><input type="checkbox" id="xray"> raio-x</label>
+		<button class="tool" id="quad" title="Mostra a peça pelos quatro lados">4 lados</button>
+	</div>
+	<h2>Dedos</h2>
+	<div class="legend"><span></span><span>dobra</span><span>abre</span><span>torce</span></div>
+	<div id="fingers"></div>
+	<h2>Colisão</h2>
+	<div class="row"><button class="tool" id="check">Verificar esta pose</button><button class="tool" id="check-all">Verificar todas</button></div>
+	<div id="check-result" class="hint"></div>
+	<table id="report"></table>
+	<p class="hint">Arraste para girar a câmera, botão direito para deslocar, roda para zoom. <kbd>W</kbd> mover, <kbd>E</kbd> girar, <kbd>Q</kbd> eixos, <kbd>F</kbd> enquadrar, <kbd>Ctrl+S</kbd> salvar.</p>
+</aside>
+<script type="module" src="editor.js"></script>
+</body>
+</html>

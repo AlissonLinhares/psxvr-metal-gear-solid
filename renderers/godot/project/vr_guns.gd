@@ -6,6 +6,10 @@ extends RefCounted
 ##
 ## All points are in the gun model's frame (metres, barrel along -Z, sights +Y), taken from
 ## godot-nxr's demo/firearms scenes (grab points, HandPose nodes, FirearmSlide, mag zones).
+## Hand placement and finger poses come from vr_grips.json ("grips" key, see vr_grips.gd);
+## grab_point / *_pose / *_anim below are the fallback when the file has no entry.
+
+const VrGrips = preload("res://vr_grips.gd")
 
 const MODELS := {
 	# SOCOM: original Mk23-style model built by assets/vr_models/blender/weapons/socom_mk23.py (real
@@ -13,7 +17,7 @@ const MODELS := {
 	# MagRelease / Suppressor / LAM). Its grip sits where the nxr Glock grip was, so the nxr
 	# pistol grab point and hand poses are reused unchanged. Points below come from the
 	# model's marker empties (Muzzle, SlideGrab, MagWell...).
-	0: {"file": "res://vr_models/weapons/vr_gun_socom.glb", "poses": "res://vr_hand_poses_pistol.tres", "palette": true,
+	0: {"file": "res://vr_models/weapons/vr_gun_socom.glb", "grips": "weapon/socom", "poses": "res://vr_hand_poses_pistol.tres", "palette": true,
 		"albedo": "res://vr_models/weapons/vr_gun_socom_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_socom_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_socom_metallic.png",
 		"grab_point": Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0.978188, 0.207724), Vector3(0, -0.207724, 0.978188)), Vector3(0, 0.0174059, -0.0222279)),
 		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, 0.0107525, -0.158911)), "primary_anim": "pgrip",
@@ -33,7 +37,7 @@ const MODELS := {
 	# FA-MAS: original FAMAS F1-style bullpup (assets/vr_models/blender/weapons/famas_f1.py). The trigger and
 	# pistol grip sit where the nxr M4A1 ones were, so the nxr rifle grab point and poses fit.
 	# Cocking lever under the carry handle; the bolt does not hold open when empty.
-	1: {"file": "res://vr_models/weapons/vr_gun_famas.glb", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
+	1: {"file": "res://vr_models/weapons/vr_gun_famas.glb", "grips": "weapon/famas", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
 		"albedo": "res://vr_models/weapons/vr_gun_famas_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_famas_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_famas_metallic.png",
 		"grab_point": Transform3D.IDENTITY,
 		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
@@ -49,7 +53,7 @@ const MODELS := {
 	# Launchers (assets/vr_models/blender/weapons/nikita.py, stinger.py): no slide; the round is the "Magazine"
 	# part and seating it chambers it. Nikita: the missile goes in at the rear of the tube.
 	# Stinger: each missile comes in its own launch tube, fitted onto the gripstock.
-	3: {"file": "res://vr_models/weapons/vr_gun_nikita.glb", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
+	3: {"file": "res://vr_models/weapons/vr_gun_nikita.glb", "grips": "weapon/nikita", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
 		"albedo": "res://vr_models/weapons/vr_gun_nikita_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_nikita_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_nikita_metallic.png",
 		"grab_point": Transform3D.IDENTITY,
 		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
@@ -59,7 +63,7 @@ const MODELS := {
 		"support": Vector3(0.0, -0.04, -0.192),
 		"recoil_rise": 2.0, "recoil_kick": 0.02,
 		"muzzle": Vector3(0.0, 0.085, -0.48)},
-	4: {"file": "res://vr_models/weapons/vr_gun_stinger.glb", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
+	4: {"file": "res://vr_models/weapons/vr_gun_stinger.glb", "grips": "weapon/stinger", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
 		"albedo": "res://vr_models/weapons/vr_gun_stinger_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_stinger_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_stinger_metallic.png",
 		"grab_point": Transform3D.IDENTITY,
 		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
@@ -72,7 +76,7 @@ const MODELS := {
 		"muzzle": Vector3(0.0, 0.075, -0.87)},
 	# PSG1: original PSG1-style sniper rifle (assets/vr_models/blender/weapons/psg1.py). HK cocking lever on the
 	# left of the cocking tube; no hold-open. "scope_eye" is the eyepiece (for a scope view).
-	9: {"file": "res://vr_models/weapons/vr_gun_psg1.glb", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
+	9: {"file": "res://vr_models/weapons/vr_gun_psg1.glb", "grips": "weapon/psg1", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
 		"albedo": "res://vr_models/weapons/vr_gun_psg1_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_psg1_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_psg1_metallic.png",
 		"grab_point": Transform3D.IDENTITY,
 		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
@@ -92,7 +96,7 @@ const MODELS := {
 ## GM_GameLevel < 0). Set `very_easy` from the native game level; config() then returns
 ## these layouts instead. Model: assets/vr_models/blender/weapons/mp5sd.py (original, real dimensions).
 const VERY_EASY_MODELS := {
-	1: {"file": "res://vr_models/weapons/vr_gun_mp5sd.glb", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
+	1: {"file": "res://vr_models/weapons/vr_gun_mp5sd.glb", "grips": "weapon/mp5sd", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
 		"albedo": "res://vr_models/weapons/vr_gun_mp5sd_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_mp5sd_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_mp5sd_metallic.png",
 		"grab_point": Transform3D.IDENTITY,
 		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
@@ -123,6 +127,8 @@ static func config(weapon: int) -> Dictionary:
 ## Gun frame relative to the controller, as nxr's InteractableGrab places it: the primary
 ## grab point lies on the controller.
 static func gun_in_hand(weapon: int) -> Transform3D:
+	var aim = VrGrips.aim(config(weapon).get("grips", ""))
+	if aim is Transform3D: return (aim as Transform3D).affine_inverse()
 	return (config(weapon).grab_point as Transform3D).affine_inverse()
 
 ## nxr finger pose animation by name from the gun's pose library.

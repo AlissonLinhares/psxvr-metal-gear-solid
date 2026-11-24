@@ -14,3 +14,6 @@ __pycache__/
 renderers/godot/project/.godot/
 renderers/godot/project/.generated/
 renderers/godot/project/mods/
+
+# VR grip editor backup (tools/vr-grip-editor)
+renderers/godot/project/vr_grips.json.bak

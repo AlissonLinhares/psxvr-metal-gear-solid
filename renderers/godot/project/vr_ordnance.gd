@@ -11,6 +11,7 @@ extends Node3D
 ##
 ## The game itself still places, throws and detonates; this only drives its buttons.
 
+const VrGrips = preload("res://vr_grips.gd")
 const PAD_CIRCLE := 1 << 5
 const PAD_SQUARE := 1 << 7
 const GRENADE := "grenade"
@@ -81,7 +82,13 @@ func update(active: bool, native_weapon: int, left_free: bool, now: float, delta
 	if model == null: _build()
 	if model == null: return
 	model.visible = true
-	model.global_transform = _in_palm(right, right_hand) * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * world_scale), Vector3.ZERO) * _hold_offset()
+	var grip := VrGrips.pose(_grips_key(), "right")
+	if not grip.is_empty() and right_hand != null:
+		# vr_grips.json: the glove stays on the controller and the charge sits in it.
+		right_hand.hold_fingers_at_rest(VrGrips.fingers(grip, "right"))
+		model.global_transform = right_hand.rest_global() * VrGrips.hand(grip).affine_inverse()
+	else:
+		model.global_transform = _in_palm(right, right_hand) * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * world_scale), Vector3.ZERO) * _hold_offset()
 	match MODELS[weapon].kind:
 		GRENADE: _update_grenade(now)
 		C4: _update_c4(left_free, now)
@@ -119,6 +126,11 @@ func _update_grenade(now: float) -> void:
 			var pulled := hand.distance_to(pull_start)
 			# The pin slides out along its own axis as the hand pulls away.
 			pin.transform = (parts.pin_rest as Transform3D).translated(Vector3(minf(pulled / world_scale, PIN_PULL), 0, 0))
+			# The left glove pinches the ring and follows the pin (vr_grips.json "pin").
+			var pin_grip := VrGrips.pose(_grips_key(), "pin")
+			if not pin_grip.is_empty() and left_hand != null:
+				var travel := (pin.get_parent() as Node3D).global_transform * pin.transform * (parts.pin_rest as Transform3D).affine_inverse() * (pin.get_parent() as Node3D).global_transform.affine_inverse()
+				left_hand.hold_fingers(travel * model.global_transform * VrGrips.hand(pin_grip), VrGrips.fingers(pin_grip, "left"))
 			if pulled > PIN_PULL * world_scale:
 				state = "armed"
 				_fly(pin, (hand - pull_start).normalized() * 0.5)
@@ -145,7 +157,14 @@ func _update_c4(left_free: bool, now: float) -> void:
 	if remote == null: return
 	remote.visible = left_free
 	if not left_free: return
-	remote.global_transform = _in_palm(left, left_hand) * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * world_scale), Vector3.ZERO) * (parts.remote_offset as Transform3D)
+	var remote_grip := VrGrips.pose(_grips_key(), "remote")
+	if not remote_grip.is_empty() and left_hand != null:
+		# vr_grips.json "remote" is in the charge's model frame; the remote node is the Remote
+		# part's frame inside it.
+		left_hand.hold_fingers_at_rest(VrGrips.fingers(remote_grip, "left"))
+		remote.global_transform = left_hand.rest_global() * VrGrips.hand(remote_grip).affine_inverse() * (parts.remote_at as Transform3D)
+	else:
+		remote.global_transform = _in_palm(left, left_hand) * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * world_scale), Vector3.ZERO) * (parts.remote_offset as Transform3D)
 	var left_trigger := left.get_float(&"trigger") > 0.6
 	if left_trigger and not left_trigger_was:
 		if not remote_cover_open:
@@ -170,6 +189,10 @@ func _update_claymore(now: float) -> void:
 	for name in ["LegLeft", "LegRight"]:
 		var leg: Node3D = parts.get(name)
 		if leg != null: leg.transform = (parts[name + "_rest"] as Transform3D) * Transform3D(Basis(Vector3.RIGHT, deg_to_rad(80.0)), Vector3.ZERO)
+
+## vr_grips.json entry of the held charge.
+func _grips_key() -> String:
+	return "ordnance/" + String(MODELS[weapon].file).trim_prefix("vr_") if MODELS.has(weapon) else ""
 
 ## How each kind sits in the palm (model frame: Godot, fuze / top along +Y).
 func _hold_offset() -> Transform3D:
@@ -203,6 +226,13 @@ func _build() -> void:
 	if parts.has("Remote"):
 		var remote_node: Node3D = parts.Remote
 		var at := remote_node.transform
+		# The Remote part in the model frame (its parents included).
+		var remote_at := Transform3D.IDENTITY
+		var current: Node = remote_node.get_parent()
+		while current != null and current != model:
+			remote_at = (current as Node3D).transform * remote_at
+			current = current.get_parent()
+		parts["remote_at"] = remote_at * at
 		remote = Node3D.new()
 		remote.name = "C4Remote"
 		add_child(remote)

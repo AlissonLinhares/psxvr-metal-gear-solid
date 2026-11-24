@@ -7,10 +7,11 @@ extends Node3D
 # hand node rests at nxr's controller offset (set_rest). Poses can snap the hand node onto a
 # held object (hold_pose), exactly like nxr's HandPose RemoteTransform3D.
 const OFFSET := Vector3(0.0, 0.0, 0.160566)
-# nxr_player.tscn: HandRight / LeftInteractor PhysicsHand (left basis un-mirrored, our left
-# glove is already a mirrored mesh).
+# nxr_player.tscn: HandRight PhysicsHand. The left hand is its exact mirror image across the
+# controller's YZ plane (OpenXR controller poses are mirror-symmetric and our left glove is a
+# mirrored mesh), so the palm sits in the same place relative to each real hand.
 const REST_RIGHT := Transform3D(Basis(Vector3(0.96266, -0.132707, 0.235956), Vector3(0.0989945, 0.983804, 0.149432), Vector3(-0.251965, -0.120494, 0.960206)), Vector3(0, -0.048, 0))
-const REST_LEFT := Transform3D(Basis(Vector3(0.96279, -0.131946, 0.235851), Vector3(0.0982031, 0.983868, 0.149535), Vector3(-0.251777, -0.12081, 0.960215)), Vector3(0, -0.048, 0.00305932))
+const REST_LEFT := Transform3D(Basis(Vector3(0.96266, 0.132707, -0.235956), Vector3(-0.0989945, 0.983804, 0.149432), Vector3(0.251965, -0.120494, 0.960206)), Vector3(0, -0.048, 0))
 
 var skeleton: Skeleton3D
 var bones: Dictionary = {}
@@ -25,6 +26,10 @@ var world_scale := 1.0
 # visible palm, not the controller's aim-pose origin in front of the fingers.
 var palm_in_controller := Vector3.ZERO
 var holding := false
+# Grip poses from vr_grips.json (hold_fingers): the finger set on the glove now.
+var posed_fingers: Dictionary = {}
+# Set by every hold this frame; end_frame() lets go of a hand nobody held (see vr_rig.gd).
+var claimed := false
 
 func load_hand(side: String, layer: int) -> String:
 	var path := "res://vr_hand_%s.gltf" % side
@@ -75,9 +80,11 @@ func load_hand(side: String, layer: int) -> String:
 ## finger pose animation (nxr poses library). Call every frame while held.
 func hold_pose(pose: Transform3D, animation: Animation) -> void:
 	global_transform = pose
-	if holding and animation == posed: return
+	claimed = true
+	if holding and animation == posed and posed_fingers.is_empty(): return
 	holding = true
 	posed = animation
+	posed_fingers = {}
 	skeleton.reset_bone_poses()
 	# nxr's poses are authored for the right glove; the left glove just closes its fingers.
 	if animation == null or hand_side != "right":
@@ -92,6 +99,37 @@ func hold_pose(pose: Transform3D, animation: Animation) -> void:
 			Animation.TYPE_POSITION_3D: skeleton.set_bone_pose_position(bone, animation.position_track_interpolate(track, 0.0))
 			Animation.TYPE_ROTATION_3D: skeleton.set_bone_pose_rotation(bone, animation.rotation_track_interpolate(track, 0.0))
 
+## Snap the hand onto a pose with finger rotations from vr_grips.gd (bone name -> Quaternion).
+## Call every frame while held.
+func hold_fingers(pose: Transform3D, fingers: Dictionary) -> void:
+	global_transform = pose
+	claimed = true
+	if holding and is_same(fingers, posed_fingers): return
+	holding = true
+	posed = null
+	posed_fingers = fingers
+	skeleton.reset_bone_poses()
+	for bone_name in fingers:
+		var bone := skeleton.find_bone(bone_name)
+		if bone >= 0: skeleton.set_bone_pose_rotation(bone, fingers[bone_name])
+
+## The hand stays where the controller holds it (an item sits in it); only the fingers pose.
+func hold_fingers_at_rest(fingers: Dictionary) -> void:
+	hold_fingers(rest_global(), fingers)
+
+## The hand node's rest pose in global space (on the controller, world scale applied).
+func rest_global() -> Transform3D:
+	var parent := get_parent_node_3d()
+	var local := rest.scaled_local(Vector3.ONE * world_scale)
+	return parent.global_transform * local if parent != null else local
+
+func begin_frame() -> void:
+	claimed = false
+
+## Nothing held this hand this frame: back to the controller curl.
+func end_frame() -> void:
+	if holding and not claimed: release_pose()
+
 ## Back on the controller with the trigger/grip finger curl.
 func set_world_scale(value: float) -> void:
 	if is_equal_approx(value, world_scale): return
@@ -103,6 +141,7 @@ func release_pose() -> void:
 	if not holding: return
 	holding = false
 	posed = null
+	posed_fingers = {}
 	skeleton.reset_bone_poses()
 	_apply()
 
