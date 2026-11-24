@@ -40,7 +40,8 @@ so the browser needs internet). The server only listens on 127.0.0.1.
   hand's rest on the controller (`primary = aim * rest`), so moving the glove on the gun moves
   the gun in the real hand; the blue dashed line is where the controller points.
 - Items and charges: the glove stays at its rest on the controller and the object follows it.
-- The index finger blends from `primary` to `trigger` with the trigger travel.
+- The index finger blends from `primary` to `trigger` with the trigger travel. The trigger pose
+  copies everything else from the main grip; in the editor only its index finger is editable.
 
 ## Saving and live reload
 

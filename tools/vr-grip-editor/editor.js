@@ -481,7 +481,21 @@ function lockWeaponHands() {
 		if (grip.kind !== 'weapon' || !grip.aim) continue;
 		const hand = fromMatrix(toMatrix(grip.aim).multiply(toMatrix(data.rest.right)));
 		for (const name of ['primary', 'trigger']) if (grip.poses[name]) { grip.poses[name].p = hand.p; grip.poses[name].q = hand.q; }
+		syncTriggerFingers(grip);
 	}
+}
+
+// The trigger pose is the main grip with only the index finger changed: every other bone is
+// copied from the main grip.
+function syncTriggerFingers(grip = entry()) {
+	if (grip.kind !== 'weapon' || !grip.poses.primary || !grip.poses.trigger) return;
+	const from = grip.poses.primary.fingers || {}, to = grip.poses.trigger.fingers = grip.poses.trigger.fingers || {};
+	for (const bone in from) if (!bone.startsWith('Index_')) to[bone] = [...from[bone]];
+}
+
+// Fingers the current pose may change (only the index on the trigger pose).
+function editableFingers() {
+	return entry().kind === 'weapon' && current.pose === 'trigger' ? ['Index'] : Object.keys(FINGERS);
 }
 
 function target() { return pose(); }
@@ -537,6 +551,15 @@ function writeFingers(side = pose().hand, p = pose()) {
 		glove.bones[name].quaternion.copy(q);
 		p.fingers[name] = qArray(q);
 	}
+	syncTriggerFingers();
+	if (p === pose() && current.pose === 'trigger' && entry().kind === 'weapon') {
+		// Non-index bones stay the main grip's.
+		for (const name in p.fingers) {
+			if (name.startsWith('Index_') || !glove.bones[name]) continue;
+			glove.bones[name].quaternion.copy(quat(p.fingers[name]));
+			if (fingerState[side][name]) fingerState[side][name] = { base: quat(p.fingers[name]), flex: 0, splay: 0, twist: 0 };
+		}
+	}
 	glove.node.updateMatrixWorld(true);
 }
 
@@ -554,7 +577,8 @@ function setCurl(side, finger, t) {
 function buildFingerPanel() {
 	const side = pose().hand, box = $('fingers');
 	box.innerHTML = '';
-	for (const finger in FINGERS) {
+	if (editableFingers().length < 5) box.innerHTML = '<p class="hint">Gatilho puxado: igual à empunhadura, só o indicador muda.</p>';
+	for (const finger of editableFingers()) {
 		const details = document.createElement('details');
 		details.className = 'finger';
 		const summary = document.createElement('summary');
@@ -817,7 +841,7 @@ function fitPosition(glove = gloves[pose().hand], range = 0.02, step = 0.005) {
 }
 
 function fitAllFingers(side = pose().hand) {
-	for (const finger in FINGERS) fitFinger(side, finger);
+	for (const finger of editableFingers()) fitFinger(side, finger);
 	writeFingers(side);
 }
 
@@ -1040,8 +1064,8 @@ $('space').onclick = toggleSpace;
 $('fit-fingers').onclick = () => { pushUndo(); fitAllFingers(); setDirty(); buildFingerPanel(); showClip(check(gloves[pose().hand])); };
 $('fit-palm').onclick = () => { pushUndo(); resolvePalm(); afterHandEdit(); showClip(check(gloves[pose().hand])); };
 $('touch-palm').onclick = () => { pushUndo(); touchPalm(); afterHandEdit(); showClip(check(gloves[pose().hand])); };
-$('open-hand').onclick = () => { pushUndo(); for (const finger in FINGERS) setCurl(pose().hand, finger, 0); writeFingers(); setDirty(); buildFingerPanel(); };
-$('fist').onclick = () => { pushUndo(); for (const finger in FINGERS) setCurl(pose().hand, finger, 1); writeFingers(); setDirty(); buildFingerPanel(); };
+$('open-hand').onclick = () => { pushUndo(); for (const finger of editableFingers()) setCurl(pose().hand, finger, 0); writeFingers(); setDirty(); buildFingerPanel(); };
+$('fist').onclick = () => { pushUndo(); for (const finger of editableFingers()) setCurl(pose().hand, finger, 1); writeFingers(); setDirty(); buildFingerPanel(); };
 $('mirror').onclick = () => { pushUndo(); mirrorFromOther(); };
 $('place').onclick = () => { pushUndo(); placeInPalm($('axis-width').value, $('axis-normal').value); afterHandEdit(); };
 $('fit-position').onclick = () => { pushUndo(); status('Procurando posição…'); setTimeout(() => { fitPosition(); afterHandEdit(); showClip(check(gloves[pose().hand])); status('Posição ajustada.'); }, 10); };
