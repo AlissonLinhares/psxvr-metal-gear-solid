@@ -272,12 +272,7 @@ mag_body = kit.prism("MagBody", PS([mag_point(0.0, -MAG_DEPTH / 2), mag_point(0.
                                      mag_point(MAG_LEN, -MAG_DEPTH / 2)]), MAG_HALF, "steel", bevel=0.0010)
 mag_base = slab("MagBase", [(-0.0195, -0.1100), (0.0285, -0.1100), (0.0290, -0.1150), (0.0270, -0.1180), (-0.0195, -0.1190)],
                 MAG_HALF + 0.0030, "polymer", bevel=0.0015)
-# Top round (.45 ACP, 11.5 mm case, ~32 mm long) lying in the feed lips.
-top_a = P(*mag_point(-0.004, -MAG_DEPTH / 2 + 0.003))
-top_b = P(*mag_point(-0.004, MAG_DEPTH / 2 - 0.008))
-case = kit.cylinder("Round", (0, *top_a), (0, *top_b), 0.0057, "brass", segments=14)
-bullet = kit.cylinder("Bullet", (0, *top_b), (0, top_b[0] + 0.008, top_b[1]), 0.0057, "steel", segments=14, cap_radius=0.0035)
-magazine = kit.join("Magazine", mag_body, mag_base, case, bullet)
+magazine = kit.join("Magazine", mag_body, mag_base)
 kit.set_origin(magazine, (0, *P(*mag_point(0.0, 0.0))))
 
 # ---------------------------------------------------------------- attachments

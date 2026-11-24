@@ -10,7 +10,12 @@ extends RefCounted
 ## grab_point / *_pose / *_anim below are the fallback when the file has no entry.
 
 const VrGrips = preload("res://vr_grips.gd")
+const VrRounds = preload("res://vr_rounds.gd")
 
+## Action (vr_firearm.gd animates it): "calibre" (vr_rounds.gd), "chamber" = centre of the
+## chambered cartridge, "eject" = ejection port, "magazine_round" = top round in the magazine.
+## Guns with a "bolt" part show it in the port: it cycles on every shot and follows the
+## charging handle, which stays still while firing. Without one the slide itself cycles.
 const MODELS := {
 	# SOCOM: original Mk23-style model built by assets/vr_models/blender/weapons/socom_mk23.py (real
 	# dimensions, separate Slide / Magazine / Trigger / Hammer / SlideStop / Safety / Decocker /
@@ -32,7 +37,12 @@ const MODELS := {
 		"support": Vector3(0.0, -0.06, 0.02),
 		# The suppressor is a separate item in the game: hidden until it is fitted.
 		"hidden": ["Suppressor"],
-		"recoil_rise": 14.0, "recoil_kick": 0.022,
+		"calibre": "45", "chamber": Vector3(0.0, 0.039, -0.0078), "eject": Vector3(0.014, 0.046, 0.032),
+		"magazine_round": Vector3(0.0, 0.0229, 0.0478), "magazine_round_pitch": -17.0,
+		# Aiming laser (LaserOrigin of the module), on while the finger is on the trigger.
+		"laser": Vector3(0.0062, -0.0018, -0.1076),
+		"trigger_angle": 15.0, "hammer": "Hammer", "hammer_angle": 32.0,
+		"recoil_rise": 7.0, "recoil_kick": 0.011,
 		"muzzle": Vector3(0.0, 0.039, -0.1225), "muzzle_suppressed": Vector3(0.0, 0.039, -0.2885)},
 	# FA-MAS: original FAMAS F1-style bullpup (assets/vr_models/blender/weapons/famas_f1.py). The trigger and
 	# pistol grip sit where the nxr M4A1 ones were, so the nxr rifle grab point and poses fit.
@@ -48,7 +58,9 @@ const MODELS := {
 		"slide_grab": Vector3(0.0, 0.072, -0.022),
 		"magazine": "Magazine", "well": Vector3(0.0, -0.15, 0.233), "mag_anim": "mag",
 		"support": Vector3(0.0, -0.02, -0.083),
-		"recoil_rise": 3.5, "recoil_kick": 0.025,
+		"calibre": "556", "cycle_scale": 0.65, "bolt": "Bolt", "bolt_travel": 0.05, "chamber": Vector3(0.0135, 0.0040, 0.1878), "eject": Vector3(0.0235, 0.0054, 0.243),
+		"magazine_round": Vector3(0.0, -0.0006, 0.2409), "magazine_round_pitch": 0.0, "trigger_angle": 14.0,
+		"recoil_rise": 1.75, "recoil_kick": 0.0125,
 		"muzzle": Vector3(0.0, 0.02, -0.316)},
 	# Launchers (assets/vr_models/blender/weapons/nikita.py, stinger.py): no slide; the round is the "Magazine"
 	# part and seating it chambers it. Nikita: the missile goes in at the rear of the tube.
@@ -61,7 +73,7 @@ const MODELS := {
 		"two_handed": true, "chambers_on_seat": true, "locks_open": false,
 		"magazine": "Magazine", "well": Vector3(0.0, 0.085, 0.40), "mag_anim": "mag",
 		"support": Vector3(0.0, -0.04, -0.192),
-		"recoil_rise": 2.0, "recoil_kick": 0.02,
+		"recoil_rise": 1.0, "recoil_kick": 0.01, "trigger_angle": 14.0,
 		"muzzle": Vector3(0.0, 0.085, -0.48)},
 	4: {"file": "res://vr_models/weapons/vr_gun_stinger.glb", "grips": "weapon/stinger", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
 		"albedo": "res://vr_models/weapons/vr_gun_stinger_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_stinger_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_stinger_metallic.png",
@@ -71,7 +83,7 @@ const MODELS := {
 		"two_handed": true, "chambers_on_seat": true, "locks_open": false,
 		"magazine": "Magazine", "well": Vector3(0.0, 0.0, -0.25), "mag_anim": "mag",
 		"support": Vector3(0.0, -0.058, -0.25),
-		"recoil_rise": 1.5, "recoil_kick": 0.015,
+		"recoil_rise": 0.75, "recoil_kick": 0.0075, "trigger_angle": 14.0,
 		"sight_eye": Vector3(-0.08, 0.137, 0.168),
 		"muzzle": Vector3(0.0, 0.075, -0.447)},
 	# PSG1: original PSG1-style sniper rifle (assets/vr_models/blender/weapons/psg1.py). HK cocking lever on the
@@ -87,7 +99,9 @@ const MODELS := {
 		"slide_grab": Vector3(-0.045, 0.056, -0.381),
 		"magazine": "Magazine", "well": Vector3(0.0, -0.135, -0.092), "mag_anim": "mag",
 		"support": Vector3(0.0, 0.0, -0.33),
-		"recoil_rise": 6.0, "recoil_kick": 0.035,
+		"calibre": "762", "bolt": "Bolt", "bolt_travel": 0.075, "chamber": Vector3(0.003, 0.0482, -0.146), "eject": Vector3(0.018, 0.0482, -0.0723),
+		"magazine_round": Vector3(0.0, 0.0094, -0.0857), "magazine_round_pitch": 0.0, "trigger_angle": 10.0,
+		"recoil_rise": 3.0, "recoil_kick": 0.0175,
 		"scope_eye": Vector3(0.0, 0.1, 0.223),
 		"muzzle": Vector3(0.0, 0.028, -0.767)},
 }
@@ -108,7 +122,9 @@ const VERY_EASY_MODELS := {
 		"slide_grab": Vector3(-0.026, 0.069, -0.169),
 		"magazine": "Magazine", "well": Vector3(0.0, -0.205, -0.092), "mag_anim": "mag",
 		"support": Vector3(0.0, 0.0, -0.205),
-		"recoil_rise": 2.5, "recoil_kick": 0.015,
+		"calibre": "9", "cycle_scale": 0.65, "bolt": "Bolt", "bolt_travel": 0.04, "chamber": Vector3(0.003, 0.0497, -0.0622), "eject": Vector3(0.017, 0.0497, -0.0274),
+		"magazine_round": Vector3(0.0, 0.0213, -0.0517), "magazine_round_pitch": 0.0, "trigger_angle": 14.0,
+		"recoil_rise": 1.25, "recoil_kick": 0.0075,
 		"muzzle": Vector3(0.0, 0.034, -0.405)},
 }
 
@@ -121,7 +137,7 @@ static func has_model(weapon: int) -> bool:
 	return MODELS.has(weapon)
 
 static var _scaled: Dictionary = {}
-const SCALED_POINTS := ["muzzle", "muzzle_suppressed", "well", "support", "slide_grab", "sight_eye", "scope_eye"]
+const SCALED_POINTS := ["muzzle", "muzzle_suppressed", "well", "support", "slide_grab", "sight_eye", "scope_eye", "chamber", "eject", "magazine_round", "laser"]
 
 static func config(weapon: int) -> Dictionary:
 	var base: Dictionary = VERY_EASY_MODELS[weapon] if very_easy and VERY_EASY_MODELS.has(weapon) else MODELS.get(weapon, {})
@@ -134,7 +150,8 @@ static func config(weapon: int) -> Dictionary:
 	var scaled := base.duplicate()
 	for name in SCALED_POINTS:
 		if scaled.has(name): scaled[name] = (scaled[name] as Vector3) * scale
-	if scaled.has("slide_travel"): scaled.slide_travel = float(scaled.slide_travel) * scale
+	for name in ["slide_travel", "bolt_travel"]:
+		if scaled.has(name): scaled[name] = float(scaled[name]) * scale
 	if scaled.has("slide_frame"): scaled.slide_frame = Transform3D((scaled.slide_frame as Transform3D).basis, (scaled.slide_frame as Transform3D).origin * scale)
 	scaled.model_xform = (base.get("model_xform", Transform3D.IDENTITY) as Transform3D).scaled(Vector3.ONE * scale)
 	_scaled[key] = scaled
@@ -170,6 +187,7 @@ func build(weapon: int, layer: int) -> Dictionary:
 	if model == null: return {}
 	var material := _material(weapon)
 	var slide: Node3D = null
+	var moving := {}
 	var magazine_node: MeshInstance3D = null
 	for mesh in model.find_children("*", "MeshInstance3D", true, false):
 		mesh.material_override = material
@@ -177,6 +195,9 @@ func build(weapon: int, layer: int) -> Dictionary:
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if mesh.name == settings.get("slide", ""): slide = mesh
 		if mesh.name == settings.magazine: magazine_node = mesh
+		if mesh.name == "Trigger": moving["trigger"] = mesh
+		if mesh.name == settings.get("bolt", ""): moving["bolt"] = mesh
+		if mesh.name == settings.get("hammer", ""): moving["hammer"] = mesh
 		if mesh.name in settings.get("hidden", []): mesh.visible = false
 	var model_xform: Transform3D = settings.get("model_xform", Transform3D.IDENTITY)
 	model.transform = model_xform
@@ -193,7 +214,14 @@ func build(weapon: int, layer: int) -> Dictionary:
 	if slide != null:
 		var parent_in_gun := model_xform * _relative(slide.get_parent(), model)
 		slide_axis = parent_in_gun.basis.inverse() * Vector3(0, 0, 1)
-	return {"model": model, "slide": slide, "slide_rest": slide.transform if slide != null else Transform3D.IDENTITY,
+	var rests := {}
+	for name in moving: rests[name] = (moving[name] as Node3D).transform
+	# The gun's axes in each moving part's parent frame (one metre of the gun's Z, its X axis).
+	var axes := {}
+	for name in moving:
+		var part_parent := (model_xform * _relative((moving[name] as Node3D).get_parent(), model)).basis
+		axes[name] = {"back": part_parent.inverse() * Vector3(0, 0, 1), "right": (part_parent.inverse() * Vector3(1, 0, 0)).normalized()}
+	return {"moving": moving, "rests": rests, "axes": axes, "settings": settings, "model": model, "slide": slide, "slide_rest": slide.transform if slide != null else Transform3D.IDENTITY,
 		"slide_axis": slide_axis, "magazine_mesh": magazine_mesh, "magazine_transform": magazine_transform, "material": material}
 
 ## A separate magazine object; its seated pose is the identity in gun space.
@@ -212,7 +240,20 @@ func magazine(parts: Dictionary, layer: int) -> Node3D:
 	view.layers = layer
 	view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(view)
+	# Top round, shown while the magazine holds any (set_rounds).
+	var settings: Dictionary = parts.get("settings", {})
+	if settings.has("calibre"):
+		var top := VrRounds.view(settings.calibre, false, layer)
+		top.name = "TopRound"
+		top.transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(float(settings.magazine_round_pitch))).scaled(Vector3.ONE * scale_of(settings)), settings.magazine_round)
+		root.add_child(top)
 	return root
+
+## Shows or hides the top round of a magazine object.
+static func set_rounds(magazine_node: Node3D, rounds: int) -> void:
+	if magazine_node == null: return
+	var top := magazine_node.get_node_or_null("TopRound") as Node3D
+	if top != null: top.visible = rounds > 0
 
 ## Static display copy (holster, backpack).
 func display(weapon: int, layer: int) -> Node3D:

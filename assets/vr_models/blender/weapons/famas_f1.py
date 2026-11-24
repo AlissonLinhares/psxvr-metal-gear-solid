@@ -80,7 +80,9 @@ body_parts.append(slab("Body", receiver, RECEIVER, bevel=0.0030))
 body_parts.append(slab("Housing", [(276, 216), (703, 216), (703, 250), (276, 250)], 0.0180, bevel=0.0035))
 # Stock: cheek line, raised butt, bottom rising towards the magazine.
 stock = [(757, 209), (950, 212), (958, 221), (1002, 221), (1020, 195), (1140, 191), (1148, 198), (1148, 378), (1112, 379), (1078, 362), (960, 327), (922, 312), (800, 312), (770, 300), (757, 284)]
-body_parts.append(well_cut(slab("Stock", stock, STOCK, bevel=0.0040, resolution=3)))
+stock_slab = well_cut(slab("Stock", stock, STOCK, bevel=0.0040, resolution=3))
+kit.cut(stock_slab, kit.box("PortCut", V(901, 292, -0.0045), V(823, 270, 0.0300), "polymer"))
+body_parts.append(stock_slab)
 body_parts.append(slab("CheekRest", [(773, 209), (778, 203), (942, 203), (949, 212), (949, 216), (773, 216)], STOCK - 0.0010, "rubber", bevel=0.0015))
 body_parts.append(slab("ButtPad", [(1146, 196), (1156, 204), (1161, 250), (1150, 376), (1146, 378)], STOCK - 0.0005, "rubber", bevel=0.0015))
 for k in range(9):
@@ -95,7 +97,11 @@ for side in SIDES:
     body_parts.append(slab("SlitFrame", [(1114, 258), (1136, 254), (1132, 322), (1110, 326)], 0.0010, bevel=0.0005, x=side * (STOCK + 0.0002)))
     body_parts.append(slab("Slit", [(1120, 266), (1130, 264), (1126, 312), (1116, 314)], 0.0012, "bore", bevel=0.0002, x=side * (STOCK + 0.0003)))
     # Ejection port cover over the magazine.
-    body_parts.append(slab("PortCover", [(822, 268), (902, 268), (902, 296), (822, 296)], 0.0010, "steel" if side > 0 else "polymer", bevel=0.0005, x=side * (STOCK + 0.0002)))
+    if side < 0:
+        body_parts.append(slab("PortCover", [(822, 268), (902, 268), (902, 296), (822, 296)], 0.0010, bevel=0.0005, x=side * (STOCK + 0.0002)))
+    else:       # open ejection port: a raised frame around the cut
+        for x0, x1, y0, y1 in ((819, 905, 266, 270), (819, 905, 292, 296), (819, 823, 266, 296), (901, 905, 266, 296)):
+            body_parts.append(slab("PortFrame", [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 0.0010, bevel=0.0003, x=STOCK + 0.0002))
     # Take-down pins with collars: handle pin, big rear pin, stock pin.
     for x, y, r, s in ((720, 213, 0.0085, 0.0155), (798, 299, 0.0115, STOCK), (1026, 214, 0.0035, STOCK)):
         body_parts.append(rod("PinCollar", x, y, side * (s - 0.004), side * (s + 0.0018), r, "polymer", 28, cap=r * 0.93))
@@ -193,6 +199,12 @@ charging = slab("Charging_Handle", lever, 0.0042, "steel", bevel=0.0008)
 charging = kit.join("Charging_Handle", charging, slab("LeverBlock", [(428, 211), (498, 211), (498, 220), (428, 220)], 0.0060, "steel", bevel=0.0008))
 kit.set_origin(charging, V(462, 218))
 
+# Bolt behind the ejection port (moves back 50 mm).
+bolt = kit.join("Bolt", slab("Bolt", [(824, 271), (900, 271), (900, 290), (824, 290)], 0.0118, "steel", bevel=0.0012, x=0.0078),
+                *[slab("BoltGroove", [(832 + k * 9, 273), (835 + k * 9, 273), (835 + k * 9, 288), (832 + k * 9, 288)], 0.0006, "slide", bevel=0.0002, x=0.0196) for k in range(7)],
+                slab("Extractor", [(825, 277), (850, 277), (850, 283), (825, 283)], 0.0008, "aluminium", bevel=0.0003, x=0.0198))
+kit.set_origin(bolt, V(824, 280, 0.0))
+
 blade = [(556, 316), (578, 316)] + curve((580, 326), (574, 336), (575, 344), 4) + [(571, 352), (566, 350)] + curve((566, 340), (567, 330), (558, 324), 4)
 trigger = slab("Trigger", blade, 0.0034, "steel", bevel=0.0007)
 kit.set_origin(trigger, V(564, 317))
@@ -208,12 +220,10 @@ for side in SIDES:
     for x0 in (828, 852, 876):
         mag_parts.append(slab("MagRib", [(x0, 356), (x0 + 10, 356), (x0 + 8, 480), (x0 - 2, 478)], 0.0008, "steel", bevel=0.0004, x=side * 0.0110))
 mag_parts.append(slab("MagBase", [(810, 483), (901, 502), (900, 512), (810, 493)], 0.0122, "slide", bevel=0.0010))
-mag_parts.append(tube("Round", 896, 846, 289, 0.0047, "brass", 14))
-mag_parts.append(tube("Tip", 846, 822, 289, 0.0047, "brass", 14, cap=0.0012))
 magazine = kit.join("Magazine", magazine, *mag_parts)
 kit.set_origin(magazine, V(858, 312))
 
-for part in (body, handguard, barrel, carry, charging, trigger, selector, magazine):
+for part in (body, handguard, barrel, carry, charging, bolt, trigger, selector, magazine):
     kit.parent(part, root)
 kit.empty("Muzzle", V(22, BORE_Y), root)
 kit.empty("SlideGrab", V(462, 180), root)

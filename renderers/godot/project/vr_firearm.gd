@@ -10,6 +10,8 @@ extends Node3D
 
 const VrGuns = preload("res://vr_guns.gd")
 const VrGrips = preload("res://vr_grips.gd")
+const VrRounds = preload("res://vr_rounds.gd")
+const VrLaser = preload("res://vr_laser.gd")
 const KEEP := -2
 const REACH := 0.1
 const SEAT_DISTANCE := 0.08
@@ -18,6 +20,17 @@ const RACK_THRESHOLD := 0.8
 const FLOOR_LIFETIME := 45.0
 const TRACER_SPEED := 300.0
 const TRACER_LIFE := 0.35
+## One automatic cycle of the action (s): bolt or slide back, then forward again.
+const CYCLE_BACK := 0.03
+const CYCLE_FORWARD := 0.06
+## How far back (part of the travel) the action throws the cartridge out.
+const EJECT_AT := RACK_THRESHOLD
+## The native game fires past this trigger pull (vr_inventory.gd); the hammer falls there.
+const TRIGGER_BREAK := 0.6
+## The laser comes on when the finger touches the trigger; controllers without a touch sensor
+## turn it on with the first of the pull. It stays a moment so it does not flicker.
+const LASER_PULL := 0.02
+const LASER_LINGER := 0.1
 
 var layer := 1
 var guns := VrGuns.new()
@@ -36,6 +49,19 @@ var seated: Node3D
 var seated_rounds := 0
 var chambered := false
 var slide_back := 0.0
+## Action: 0 = closed, 1 = fully back (bolt, or the slide on guns without a bolt part).
+var action := 0.0
+var cycle := -1.0
+var cases_due := 0
+## The hand holds the action open: nothing fires until it closes.
+var out_of_battery := false
+var cocked := true
+var trigger_pull := 0.0
+var trigger_was := 0.0
+var round_view: MeshInstance3D
+var laser: VrLaser
+var laser_until := 0.0
+var rounds := VrRounds.new()
 var slide_locked := false
 var racking := false
 var rack_start := 0.0
@@ -81,6 +107,8 @@ func set_native(next_weapon: int, next_magazine: int, next_max: int, next_ammo: 
 		chambered = next_magazine > 0
 		seated_rounds = maxi(next_magazine - 1, 0)
 		slide_locked = false
+		cocked = true
+		_reset_action()
 		# Launchers have no native magazine: a fresh draw has an empty tube until the hand
 		# loads one, and the native side is told so.
 		if next_max <= 0 and VrGuns.has_model(weapon):
@@ -151,7 +179,7 @@ func _reserve() -> int:
 ## What the native gun may fire: nothing until a round is chambered (rack the slide), then
 ## the chambered round plus the seated magazine.
 func _desired() -> int:
-	if not chambered: return 0
+	if not chambered or out_of_battery: return 0
 	return 1 + (seated_rounds if seated != null else 0)
 
 func _sync() -> void:
@@ -167,20 +195,25 @@ func _shot() -> void:
 	right.trigger_haptic_pulse(&"haptic", 0.0, 0.9, 0.05, 0.0)
 	if support: left.trigger_haptic_pulse(&"haptic", 0.0, 0.5, 0.05, 0.0)
 	_fire_tracer()
+	cocked = true
+	if settings.has("calibre"): cases_due += 1
+	cycle = 0.0
 	if seated != null and seated_rounds > 0:
 		seated_rounds -= 1
 		chambered = true
-		slide_back = settings.get("slide_travel", 0.0)
 	else:
 		# Last round: guns with a hold-open (settings "locks_open", default true) lock the slide
 		# back until a magazine is in and it is racked; the others close on an empty chamber.
 		chambered = false
-		slide_locked = settings.get("locks_open", true)
-		slide_back = settings.get("slide_travel", 0.0)
+		slide_locked = settings.get("locks_open", true) and not settings.has("bolt") and settings.has("slide")
+		if slide_locked:
+			slide_back = settings.get("slide_travel", 0.0)
+			action = 1.0
 
 func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 	_update_tracers(now)
 	_update_floor(now, delta)
+	rounds.update(now, delta, world_scale)
 	held = active and weapon >= 0 and VrGuns.has_model(weapon) and right.get_has_tracking_data()
 	if not held:
 		_drop_gun()
@@ -226,9 +259,17 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 			_to_floor(hand_magazine, hand_rounds, now)
 			hand_magazine = null
 			hand_rounds = 0
-	if racking: _update_rack(hand)
-	elif not slide_locked: slide_back = move_toward(slide_back, 0.0, delta * 1.2)
+	if racking: _update_rack(hand, now)
+	elif not slide_locked and cycle < 0.0: slide_back = move_toward(slide_back, 0.0, delta * 1.2)
+	_update_trigger()
+	_update_cycle(delta)
+	var open := racking and action > 0.25
+	if open != out_of_battery:
+		out_of_battery = open
+		_sync()
 	_place_gun(delta)
+	_place_action(now)
+	_update_laser(now)
 	_pose_hands()
 	if hand_magazine != null:
 		var mag_pose := VrGrips.pose(settings.get("grips", ""), "magazine")
@@ -271,13 +312,13 @@ func _pose_hands() -> void:
 	var key: String = settings.get("grips", "")
 	var primary := VrGrips.pose(key, "primary")
 	if not primary.is_empty():
-		# The index finger follows the trigger: from the main grip to the trigger pulled pose.
+		# The index finger follows the trigger, like the trigger part itself (_place_action).
 		var pulled := VrGrips.pose(key, "trigger")
-		var fingers := VrGrips.blend(primary, pulled, "right", right.get_float(&"trigger")) if not pulled.is_empty() else VrGrips.fingers(primary, "right")
+		var fingers := VrGrips.blend(primary, pulled, "right", trigger_pull) if not pulled.is_empty() else VrGrips.fingers(primary, "right")
 		right_hand.hold_fingers(gun.global_transform * VrGrips.hand(primary), fingers)
 	else:
 		var primary_anim: String = settings.get("primary_anim", "")
-		if settings.has("trigger_anim") and right.get_float(&"trigger") > 0.6: primary_anim = settings.trigger_anim
+		if settings.has("trigger_anim") and trigger_pull > TRIGGER_BREAK: primary_anim = settings.trigger_anim
 		right_hand.hold_pose(gun.global_transform * (settings.primary_pose as Transform3D), VrGuns.pose_animation(weapon, primary_anim))
 	if support:
 		var secondary := VrGrips.pose(key, "secondary")
@@ -315,6 +356,14 @@ func _build_gun() -> void:
 		gun.add_child(seated)
 	pouch = guns.magazine(parts, layer)
 	add_child(pouch)
+	if settings.has("laser"):
+		laser = VrLaser.new()
+		gun.add_child(laser)
+		laser.position = settings.laser
+		laser.build(layer)
+	if settings.has("calibre"):
+		round_view = VrRounds.view(settings.calibre, false, layer)
+		gun.add_child(round_view)
 	# The native magazine starts as the game loaded it; mirror it.
 	_sync()
 
@@ -327,8 +376,13 @@ func _drop_gun() -> void:
 	hand_magazine = null
 	hand_rounds = 0
 	seated = null
+	round_view = null
+	laser = null
+	laser_until = 0.0
 	support = false
 	racking = false
+	rack_armed = false
+	_reset_action()
 
 func _place_gun(delta: float) -> void:
 	var frame := right.global_transform * VrGuns.gun_in_hand(weapon)
@@ -342,17 +396,118 @@ func _place_gun(delta: float) -> void:
 			var up := (right.global_transform.basis.y + left.global_transform.basis.y).normalized()
 			frame = Transform3D(Basis.looking_at((target - grip).normalized(), up), frame.origin)
 	recoil = move_toward(recoil, 0.0, delta * 6.0)
-	var kick := Transform3D(Basis(Vector3.RIGHT, recoil * deg_to_rad(float(settings.get("recoil_rise", 7.0)))), Vector3(0, 0, recoil * float(settings.get("recoil_kick", 0.025))))
+	var kick := Transform3D(Basis(Vector3.RIGHT, recoil * deg_to_rad(float(settings.get("recoil_rise", 3.5)))), Vector3(0, 0, recoil * float(settings.get("recoil_kick", 0.0125))))
 	# Scaled with the world (XROrigin world scale), like the hands.
 	gun.global_transform = (frame * kick).scaled_local(Vector3.ONE * world_scale)
 	if parts.get("slide") != null:
 		(parts.slide as Node3D).transform = (parts.slide_rest as Transform3D).translated((parts.slide_axis as Vector3) * slide_back)
 
-func _update_rack(hand: Vector3) -> void:
+func _reset_action() -> void:
+	cycle = -1.0
+	cases_due = 0
+	out_of_battery = false
+	trigger_pull = 0.0
+	trigger_was = 0.0
+	if not slide_locked:
+		slide_back = 0.0
+		action = 0.0
+
+## Trigger travel as the controller reports it; an empty chamber only drops the hammer.
+func _update_trigger() -> void:
+	trigger_pull = clampf(right.get_float(&"trigger"), 0.0, 1.0)
+	if trigger_pull >= TRIGGER_BREAK and trigger_was < TRIGGER_BREAK and not chambered and cocked and not slide_locked and action < 0.1 and settings.has("calibre"):
+		cocked = false
+		right.trigger_haptic_pulse(&"haptic", 0.0, 0.25, 0.02, 0.0)
+	trigger_was = trigger_pull
+
+## Finger on the trigger: touch sensor, or the start of the pull.
+func _finger_on_trigger() -> bool:
+	return right.is_button_pressed(&"trigger_touch") or right.get_float(&"trigger") > LASER_PULL
+
+func _update_laser(now: float) -> void:
+	if laser == null: return
+	if _finger_on_trigger(): laser_until = now + LASER_LINGER
+	var on := now < laser_until
+	if on != laser.visible: laser.show_beam(on)
+	if on: laser.aim(world_scale)
+
+## The automatic cycle after a shot, or the action following the hand / the released slide.
+func _update_cycle(delta: float) -> void:
+	var travel: float = settings.get("slide_travel", 0.0)
+	if cycle >= 0.0 and (racking or slide_locked): cycle = -1.0
+	if cycle >= 0.0:
+		cycle += delta / float(settings.get("cycle_scale", 1.0))
+		action = clampf(cycle / CYCLE_BACK, 0.0, 1.0) if cycle < CYCLE_BACK else clampf(1.0 - (cycle - CYCLE_BACK) / CYCLE_FORWARD, 0.0, 1.0)
+		if cycle >= CYCLE_BACK + CYCLE_FORWARD:
+			cycle = -1.0
+			action = 0.0
+		# Charging handles stay still while firing; a slide is the action itself.
+		if not settings.has("bolt"): slide_back = action * travel
+	elif travel > 0.0:
+		action = clampf(slide_back / travel, 0.0, 1.0)
+	else:
+		action = 0.0
+
+## Trigger, hammer, bolt and the cartridge riding in the action.
+func _place_action(now: float) -> void:
+	var moving: Dictionary = parts.get("moving", {})
+	var rests: Dictionary = parts.get("rests", {})
+	var axes: Dictionary = parts.get("axes", {})
+	if moving.has("trigger"):
+		_turn(moving.trigger, rests.trigger, axes.trigger.right, -trigger_pull * float(settings.get("trigger_angle", 14.0)))
+	if moving.has("hammer"):
+		var back := maxf(1.0 if cocked else 0.0, minf(action * 2.0, 1.0))
+		_turn(moving.hammer, rests.hammer, axes.hammer.right, back * float(settings.get("hammer_angle", 30.0)))
+	var travel: float = settings.get("bolt_travel", settings.get("slide_travel", 0.0))
+	if moving.has("bolt"):
+		(moving.bolt as Node3D).transform = (rests.bolt as Transform3D).translated((axes.bolt.back as Vector3) * action * travel)
+	# Spent cases leave once the action is back (or the cycle was cut short).
+	if cases_due > 0 and (cycle < 0.0 or cycle >= CYCLE_BACK * EJECT_AT):
+		for index in cases_due: _eject_round(true, now)
+		cases_due = 0
+	VrGuns.set_rounds(seated, seated_rounds)
+	VrGuns.set_rounds(hand_magazine, hand_rounds)
+	if round_view == null: return
+	# Fired case going back, then the next round riding forward; by hand, the chambered round
+	# comes back with the action and the next one rides forward from the magazine.
+	var feeding := rack_armed and seated != null and seated_rounds > 0
+	var spent := cases_due > 0
+	# The case clears the port before the next round shows.
+	var clearing := cycle >= 0.0 and not spent and cycle < CYCLE_BACK + 0.012
+	round_view.visible = spent or ((chambered or feeding) and not clearing)
+	round_view.mesh = VrRounds.mesh(settings.calibre, spent)
+	var scale := VrGuns.scale_of(settings)
+	round_view.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * scale), (settings.chamber as Vector3) + Vector3(0, 0, action * travel))
+
+static func _turn(part: Node3D, rest: Transform3D, axis: Vector3, degrees: float) -> void:
+	part.transform = Transform3D(Basis(axis, deg_to_rad(degrees)) * rest.basis, rest.origin)
+
+## A case or a live round out of the ejection port: right, up and a little back.
+func _eject_round(spent: bool, now: float) -> void:
+	if gun == null or not settings.has("calibre"): return
+	var frame := gun.global_transform
+	var axes := frame.basis.orthonormalized()
+	var strength := 1.0 if spent else 0.55
+	var push := axes.x * randf_range(1.6, 2.2) + axes.y * randf_range(1.0, 1.5) + axes.z * randf_range(0.2, 0.7)
+	var origin_xform := (get_parent() as Node3D).global_transform
+	var size := frame.basis.get_scale().x * VrGuns.scale_of(settings)
+	var at := Transform3D(axes.scaled(Vector3.ONE * size), frame * (settings.eject as Vector3))
+	rounds.eject(world_parent if world_parent != null else self, settings.calibre, spent, layer, at, push * strength * world_scale, origin_xform.origin, origin_xform.basis.y.normalized(), now)
+
+func _update_rack(hand: Vector3, now: float = 0.0) -> void:
 	var travel: float = settings.get("slide_travel", 0.04)
 	var pulled := clampf((gun.global_transform.affine_inverse() * hand).z - rack_start, 0.0, travel)
 	slide_back = pulled
-	if pulled >= travel * RACK_THRESHOLD: rack_armed = true
+	if pulled >= travel * RACK_THRESHOLD and not rack_armed:
+		rack_armed = true
+		cocked = true
+		# Pulled all the way: a round still in the chamber is thrown out (it goes back to the
+		# reserve), the next one comes from the magazine as the action closes.
+		if chambered and settings.has("calibre"):
+			chambered = false
+			_eject_round(false, now)
+			left.trigger_haptic_pulse(&"haptic", 0.0, 0.5, 0.04, 0.0)
+			_sync()
 	# Let the slide go forward again past the start: chamber a round.
 	if rack_armed and pulled < travel * 0.2: _finish_rack()
 
@@ -360,6 +515,7 @@ func _finish_rack() -> void:
 	racking = false
 	if not rack_armed: return
 	rack_armed = false
+	out_of_battery = false
 	slide_locked = false
 	if seated != null and seated_rounds > 0 and not chambered:
 		seated_rounds -= 1
@@ -369,14 +525,15 @@ func _finish_rack() -> void:
 
 func _eject(now: float) -> void:
 	var dropped := seated
-	var rounds := seated_rounds
+	var left_over := seated_rounds
 	seated = null
 	seated_rounds = 0
 	var at := dropped.global_transform
 	dropped.get_parent().remove_child(dropped)
 	add_child(dropped)
 	dropped.global_transform = at
-	_to_floor(dropped, rounds, now)
+	VrGuns.set_rounds(dropped, left_over)
+	_to_floor(dropped, left_over, now)
 	right.trigger_haptic_pulse(&"haptic", 0.0, 0.4, 0.05, 0.0)
 	_sync()
 

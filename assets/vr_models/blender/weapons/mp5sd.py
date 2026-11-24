@@ -63,9 +63,16 @@ RECEIVER, LOWER, STOCK = 0.0160, 0.0170, 0.0190
 SIGHT_Y = 277
 
 # ---------------------------------------------------------------- receiver (stamped) + trigger group
-parts = [slab("ReceiverTop", [(516, 338), (516, 318), (531, 304), (862, 303), (862, 338)], 0.0120, "slide", bevel=0.0045, resolution=3)]
+def port_cut(obj):
+    """Open the ejection port (right side) in one closed part, before the parts are joined."""
+    kit.cut(obj, kit.box("PortCut", V(735, 356, -0.0060), V(803, 322, 0.0300), "slide"))
+    return obj
+
+
+parts = [port_cut(slab("ReceiverTop", [(516, 338), (516, 318), (531, 304), (862, 303), (862, 338)], 0.0120, "slide", bevel=0.0045, resolution=3))]
 box = slab("ReceiverBox", [(516, 332), (864, 332), (864, 426), (852, 420), (846, 404), (540, 404), (516, 396)], RECEIVER, "slide", bevel=0.0024)
 well = slab("MagHousing", [(772, 398), (852, 400), (846, 462), (792, 483), (776, 476)], 0.0150, "slide", bevel=0.0016)
+port_cut(box)
 for obj in (box, well):
     kit.cut(obj, kit.box("Well", V(782, 500, -0.0104), V(844, 380, 0.0104), "slide"))
 parts += [box, well]
@@ -74,17 +81,16 @@ for side in SIDES:
     for x0, x1, y0, y1 in ((548, 800, 365, 370), (548, 800, 379, 384)):
         parts.append(slab("Rib", [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 0.0008, "slide", bevel=0.0004, x=side * RECEIVER))
     parts.append(slab("SideStep", [(808, 345), (850, 345), (858, 352), (858, 398), (808, 398)], 0.0008, "slide", bevel=0.0005, x=side * RECEIVER))
-    parts.append(slab("WeldRail", [(588, 318), (950, 316), (950, 332), (588, 333)], 0.0016, "slide", bevel=0.0007, x=side * 0.0122))
+    parts.append(port_cut(slab("WeldRail", [(588, 318), (950, 316), (950, 332), (588, 333)], 0.0016, "slide", bevel=0.0007, x=side * 0.0122)))
     for x0, x1 in ((690, 732), (822, 866)):
         parts.append(slab("ClawPad", [(x0, 321), (x1, 320), (x1, 334), (x0, 335)], 0.0016, "slide", bevel=0.0007, x=side * 0.0146))
     parts.append(slab("WellPanel", [(788, 412), (832, 412), (838, 455), (796, 470), (784, 462)], 0.0007, "slide", bevel=0.0004, x=side * 0.0151))
     parts.append(rod("Rivet", 836, 371, side * (RECEIVER - 0.001), side * (RECEIVER + 0.0008), 0.0042, "slide", 20))
 for x0, x1 in ((690, 726), (560, 575), (820, 838)):
     parts.append(slab("TopLug", [(x0, 298), (x1, 298), (x1, 308), (x0, 308)], 0.0060, "slide", bevel=0.0006))
-# Ejection port (right) with the bolt behind it.
-parts.append(slab("PortFrame", [(730, 318), (808, 318), (808, 360), (730, 360)], 0.0010, "slide", bevel=0.0006, x=RECEIVER - 0.0004))
-parts.append(slab("Port", [(736, 323), (802, 323), (802, 354), (736, 354)], 0.0012, "bore", bevel=0.0002, x=RECEIVER - 0.0001))
-parts.append(slab("Bolt", [(740, 338), (802, 338), (802, 353), (740, 353)], 0.0013, "steel", bevel=0.0004, x=RECEIVER))
+# Frame around the ejection port (right); the bolt is its own part.
+for x0, x1, y0, y1 in ((731, 807, 356, 360), (731, 735, 334, 360), (803, 807, 334, 360)):
+    parts.append(slab("PortFrame", [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 0.0010, "slide", bevel=0.0003, x=RECEIVER - 0.0002))
 
 group = [(510, 403), (762, 406), (760, 428), (748, 462), (736, 487), (622, 487), (560, 484), (548, 462), (540, 446), (510, 440)]
 parts.append(slab("TriggerGroup", group, LOWER, bevel=0.0024))
@@ -198,6 +204,12 @@ tip_knob = kit.cylinder("KnobTip", V(1024, 303, -0.0260), V(1023, 300, -0.0300),
 charging = kit.join("Charging_Handle", charging, knob, tip_knob)
 kit.set_origin(charging, V(1028, 317, -0.0095))
 
+# Bolt behind the ejection port (moves back 40 mm).
+bolt = kit.join("Bolt", slab("Bolt", [(737, 325), (801, 325), (801, 353), (737, 353)], 0.0070, "steel", bevel=0.0016, x=0.0032),
+                *[slab("BoltGroove", [(742 + k * 8, 331), (745 + k * 8, 331), (745 + k * 8, 347), (742 + k * 8, 347)], 0.0005, "slide", bevel=0.0002, x=0.0102) for k in range(4)],
+                slab("Extractor", [(778, 336), (800, 336), (800, 342), (778, 342)], 0.0007, "aluminium", bevel=0.0003, x=0.0103))
+kit.set_origin(bolt, V(801, 339, 0.0))
+
 blade = [(650, 484), (669, 484)] + curve((664, 500), (660, 522), (674, 540), 5) + curve((668, 541), (654, 528), (653, 500), 5)
 trigger = slab("Trigger", blade, 0.0036, "steel", bevel=0.0007)
 kit.set_origin(trigger, V(660, 486))
@@ -225,11 +237,10 @@ for side in SIDES:
         mag_parts.append(slab("MagStrip", strip, 0.0007, "slide", bevel=0.0003, x=side * 0.0099))
 base = [(893, 752), (940, 724), (947, 733), (946, 737), (900, 764), (896, 763)]
 mag_parts.append(slab("MagBase", base, 0.0112, "slide", bevel=0.0009))
-mag_parts += [tube("Round", 794, 818, 390, 0.0046, "brass", 14), tube("Tip", 818, 832, 390, 0.0046, "brass", 14, cap=0.0022)]
 magazine = kit.join("Magazine", magazine, *mag_parts)
 kit.set_origin(magazine, V(812, 400))
 
-for part in (receiver, stock, suppressor, charging, trigger, selector, magazine):
+for part in (receiver, stock, suppressor, charging, bolt, trigger, selector, magazine):
     kit.parent(part, root)
 kit.empty("Muzzle", V(MUZZLE_X, BORE_Y), root)
 kit.empty("SlideGrab", V(1025, 303, -0.0260), root)

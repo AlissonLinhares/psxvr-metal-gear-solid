@@ -78,6 +78,111 @@ func run() -> void:
 	check(gun.chambered, "Launcher fired with no drop in the total")
 	gun.set_native(3, 0, 0, 4)
 	check(not gun.chambered and gun.take_request() == 0, "Launch did not empty the tube")
+	_action(gun)
+	_cartridges()
+	_laser(gun, right)
 	origin.free()
 	print("MGS_VR_FIREARM_TEST failures=%d" % failures)
 	quit(1 if failures else 0)
+
+## Trigger, bolt / slide cycle, ejected cases and hand racking on every gun with cartridges.
+func _action(gun) -> void:
+	var guns := [[0, 13, false], [1, 26, false], [9, 6, false], [1, 31, true]]
+	for entry in guns:
+		gun.guns.very_easy = entry[2]
+		gun.set_native(-1, 0, 0, 0)
+		gun.awaiting = gun.KEEP
+		gun.set_native(entry[0], entry[1], entry[1], 120)
+		gun._build_gun()
+		gun.take_request()
+		var name := "%s%s" % [entry[0], " MP5" if entry[2] else ""]
+		check(gun.parts.moving.has("trigger"), "Gun %s has no moving trigger" % name)
+		check(gun.settings.has("bolt") == gun.parts.moving.has("bolt"), "Gun %s bolt part missing" % name)
+		check(gun.round_view != null and gun.seated.get_node("TopRound").visible, "Gun %s cartridges missing" % name)
+		# Trigger: proportional, pulled towards the hand (+Z).
+		var trigger: Node3D = gun.parts.moving.trigger
+		var tip := Vector3(0, -0.02, 0)
+		var low := (trigger.transform * tip).z
+		gun.trigger_pull = 0.5
+		gun._place_action(0.0)
+		var half := (trigger.transform * tip).z
+		gun.trigger_pull = 1.0
+		gun._place_action(0.0)
+		var full := (trigger.transform * tip).z
+		check(half > low + 0.001 and full > half + 0.001 and absf((full - low) / (half - low) - 2.0) < 0.1, "Gun %s trigger not proportional: %f %f %f" % [name, low, half, full])
+		# One shot: the action goes fully back, throws one case, closes again.
+		var moved: Node3D = gun.parts.moving.get("bolt", gun.parts.slide)
+		var rest := moved.position.z
+		var farthest := 0.0
+		gun.set_native(entry[0], entry[1] - 1, entry[1], 119)
+		for step in 24:
+			gun._update_cycle(0.005)
+			gun._place_gun(0.005)
+			gun._place_action(0.0)
+			farthest = maxf(farthest, moved.position.z - rest)
+		var travel: float = gun.settings.get("bolt_travel", gun.settings.slide_travel)
+		check(farthest > travel * 0.95, "Gun %s action moved %f of %f" % [name, farthest, travel])
+		check(absf(moved.position.z - rest) < 0.0005 and gun.rounds.flying.size() == 1, "Gun %s did not close or eject one case" % name)
+		check(gun.settings.has("bolt") == is_equal_approx(gun.slide_back, 0.0) or not gun.settings.has("bolt"), "Gun %s charging handle moved while firing" % name)
+		# By hand: the chambered round is thrown out, the next one is fed, none is lost.
+		var before: int = gun.seated_rounds
+		gun.racking = true
+		gun.rack_start = 0.0
+		gun._update_rack(gun.gun.global_transform * Vector3(0, 0, gun.settings.slide_travel), 0.0)
+		gun._update_cycle(0.01)
+		gun._place_action(0.0)
+		check(not gun.chambered and gun.round_view.visible and gun.rounds.flying.size() == 2, "Gun %s racking did not throw the live round" % name)
+		gun._update_rack(gun.gun.global_transform * Vector3.ZERO, 0.0)
+		check(gun.chambered and gun.seated_rounds == before - 1 and not gun.racking, "Gun %s racking did not feed the next round" % name)
+		gun.rounds.update(0.0, 0.01, 1.0)
+		gun.rounds.clear()
+		gun._drop_gun()
+	gun.guns.very_easy = false
+
+## Closed, outward-facing cartridge meshes of real length.
+func _cartridges() -> void:
+	var rounds = load("res://vr_rounds.gd")
+	for calibre in rounds.CALIBRES:
+		for spent in [false, true]:
+			var mesh: ArrayMesh = rounds.mesh(calibre, spent)
+			var wanted: float = rounds.CALIBRES[calibre]["case_length" if spent else "length"]
+			check(absf(mesh.get_aabb().size.z - wanted) < 0.0004, "Cartridge %s length %f" % [calibre, mesh.get_aabb().size.z])
+			var arrays := mesh.surface_get_arrays(0)
+			var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var n: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+			var wrong := 0
+			for i in range(0, v.size(), 3):
+				var face := (v[i + 2] - v[i]).cross(v[i + 1] - v[i])
+				if face.length_squared() > 1e-16 and face.dot(n[i]) < 0.0: wrong += 1
+			check(wrong == 0, "Cartridge %s has %d inside-out faces" % [calibre, wrong])
+
+## SOCOM laser: from the module along the barrel, on with the finger on the trigger only.
+func _laser(gun, right: XRController3D) -> void:
+	var tracker := XRControllerTracker.new()
+	tracker.type = XRServer.TRACKER_CONTROLLER
+	tracker.name = "right_hand"
+	XRServer.add_tracker(tracker)
+	right.tracker = &"right_hand"
+	gun.set_native(-1, 0, 0, 0)
+	gun.awaiting = gun.KEEP
+	gun.set_native(0, 13, 13, 60)
+	gun._build_gun()
+	check(gun.laser != null and not gun.laser.visible, "SOCOM laser missing or on from the start")
+	gun._update_laser(1.0)
+	check(not gun.laser.visible, "Laser on without a finger on the trigger")
+	tracker.set_input("trigger_touch", true)
+	gun._update_laser(1.01)
+	check(gun.laser.visible, "Touching the trigger did not turn the laser on")
+	check(gun.laser.global_transform.basis.z.angle_to(gun.gun.global_transform.basis.z) < 0.001, "Laser not parallel to the barrel")
+	tracker.set_input("trigger_touch", false)
+	gun._update_laser(1.5)
+	check(not gun.laser.visible, "Laser stayed on after letting go")
+	tracker.set_input("trigger", 0.1)
+	gun._update_laser(2.0)
+	check(gun.laser.visible, "Pulling the trigger without a touch sensor did not turn the laser on")
+	gun._drop_gun()
+	gun.set_native(1, 26, 26, 60)
+	gun._build_gun()
+	check(gun.laser == null, "FA-MAS has a laser")
+	gun._drop_gun()
+	XRServer.remove_tracker(tracker)
