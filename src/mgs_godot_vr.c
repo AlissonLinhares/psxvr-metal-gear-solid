@@ -11,9 +11,11 @@
 /*
  * Wire layout (protocol command MGS_GODOT_VR):
  *   native -> Godot: schema, view flags, native eye (x, y, z), Snake facing (x, z) * 4096,
- *                   floor height, body position (x, z), held weapon/item scene instance
+ *                   floor height, body position (x, z), held weapon/item scene instance,
+ *                   weapon, magazine, magazine size, total ammo, grabbable guards (count + 4 centres), stance
  *   Godot -> native: schema, pose flags, head forward (3), move reference (2), stick (2),
- *                   room-scale body shift (2), right-hand aim (3) and muzzle (3)
+ *                   room-scale body shift (2), right-hand aim (3) and muzzle (3), grab facing (2), punch fist (3),
+ *                   requests: weapon, item, use item, magazine count (-2 = none)
  * Both directions use native world axes; Godot converts to and from its own space.
  */
 typedef struct {
@@ -23,6 +25,11 @@ typedef struct {
     int32_t floor;
     int32_t body[2];
     uint32_t held_instance;
+    int32_t weapon, magazine, magazine_max, ammo;
+    int32_t target_count;
+    int32_t targets[MGS_VR_TARGETS * 3];
+    uint32_t stance; /* 0 standing, 1 crouching, 2 crawling */
+    int32_t item;    /* equipped item (GM_Item) */
 } VrState;
 
 typedef struct {
@@ -33,9 +40,12 @@ typedef struct {
     float shift[2];
     float aim[3];
     float hand[3];
+    float face[2];
+    float punch[3];
+    int32_t requests[4];
 } VrReply;
 
-_Static_assert(sizeof(VrState) == 44 && sizeof(VrReply) == 68, "VR wire layout");
+_Static_assert(sizeof(VrState) == 120 && sizeof(VrReply) == 104, "VR wire layout");
 
 /* Scene captures can repeat before the next exchange (loading); keep one request in flight. */
 static int pending;
@@ -59,6 +69,9 @@ static void ReceivePose(const void *data)
     memcpy(pose.shift, reply.shift, sizeof(pose.shift));
     memcpy(pose.aim, reply.aim, sizeof(pose.aim));
     memcpy(pose.hand, reply.hand, sizeof(pose.hand));
+    memcpy(pose.face, reply.face, sizeof(pose.face));
+    memcpy(pose.punch, reply.punch, sizeof(pose.punch));
+    memcpy(pose.requests, reply.requests, sizeof(pose.requests));
     MgsVrSetPose(&pose);
 }
 
@@ -97,6 +110,15 @@ void MgsGodotPublishVr(void)
     state.floor = body[1];
     state.body[1] = body[2];
     state.held_instance = MgsVrTakeHeldInstance();
+    state.weapon = GM_Weapon;
+    state.magazine = GM_Magazine;
+    state.magazine_max = GM_MagazineMax;
+    state.ammo = GM_Weapon >= 0 ? GM_Weapons[GM_Weapon] : 0;
+    state.target_count = MgsVrGetTargets(state.targets);
+    state.stance = (GM_PlayerStatus & PLAYER_GROUND) ? 2 : (GM_PlayerStatus & PLAYER_SQUAT) ? 1 : 0;
+    state.item = GM_Item;
+    if (GM_GameLevel < 0)
+        flags |= MGS_VR_VIEW_VERY_EASY;
     state.flags = flags;
     MgsGodotRequest(MGS_GODOT_VR, &state, sizeof(state), sizeof(VrReply), ReceivePose);
 }

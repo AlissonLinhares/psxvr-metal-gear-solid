@@ -21,12 +21,18 @@ enum {
     MGS_VR_POSE_VALID = 1u,     /* a headset pose is available this frame */
     MGS_VR_STICK_ACTIVE = 2u,   /* the VR thumbstick is outside its dead zone */
     MGS_VR_WALL_HOLD = 4u,      /* the wall button is held: press against the touched wall */
-    MGS_VR_AIM_VALID = 8u       /* the right controller is tracked: aim weapons with it */
+    MGS_VR_AIM_VALID = 8u,      /* the right controller is tracked: aim weapons with it */
+    MGS_VR_MAG_EJECT = 16u,     /* event: the magazine was dropped (B) */
+    MGS_VR_MAG_INSERT = 32u,    /* event: a new magazine was inserted and the slide racked */
+    MGS_VR_PUNCHED = 64u,       /* event: an empty-hand punch was thrown */
+    MGS_VR_FACE_VALID = 128u,   /* face[]: turn Snake towards the reaching hand (grabs) */
+    MGS_VR_THROW = 256u         /* event: the held guard was flung: throw him */
 };
 
 enum {
     MGS_VR_VIEW_GAMEPLAY = 1u,  /* the first-person gameplay view is driving the camera */
-    MGS_VR_VIEW_CUTSCENE = 2u   /* a demo (cutscene) owns the camera; any button skips in VR */
+    MGS_VR_VIEW_CUTSCENE = 2u,  /* a demo (cutscene) owns the camera; any button skips in VR */
+    MGS_VR_VIEW_VERY_EASY = 4u  /* VERY EASY game level: the FA-MAS is the MP5 SD */
 };
 
 typedef struct {
@@ -37,6 +43,9 @@ typedef struct {
     float shift[2];     /* room-scale: move Snake by (x, z) native units, with collision */
     float aim[3];       /* right controller forward, native world axes, unit length */
     float hand[3];      /* right controller muzzle position, native world units */
+    float face[2];      /* direction to face (x, z) while grabbing, native world axes */
+    float punch[3];     /* fist position of the last punch, native world units */
+    int requests[4];    /* weapon, item, item to use, magazine count; MGS_VR_KEEP = none */
 } MgsVrPose;
 
 void MgsVrConfigure(int enabled);
@@ -55,8 +64,24 @@ void MgsVrGetBody(int body[3]);
 /* Scene instance (Godot identity) of the weapon/item Snake holds, shown in the VR hand. */
 void MgsVrSetHeldInstance(unsigned identity);
 unsigned MgsVrTakeHeldInstance(void);
+/* One-shot magazine events (MGS_VR_MAG_*) received since the last call. */
+unsigned MgsVrTakeEvents(void);
 /* Right-hand aim yaw in native angle units. */
 int MgsVrAimDirection(int *yaw);
+#define MGS_VR_KEEP (-2)
+enum { MGS_VR_REQ_WEAPON, MGS_VR_REQ_ITEM, MGS_VR_REQ_USE, MGS_VR_REQ_MAGAZINE };
+/* Equip / use / magazine requests from the VR hands (no native menu). MGS_VR_KEEP = none. */
+void MgsVrTakeRequests(int requests[4]);
+/* Throw request from a fling while choking; valid for a few frames. */
+int MgsVrTakeThrow(void);
+/* Fist position of the punch event (native world units). */
+void MgsVrPunchPosition(int position[3]);
+/* Guards that can be grabbed near Snake (centres, native units), for hand contact in VR. */
+#define MGS_VR_TARGETS 4
+void MgsVrSetTargets(const int *centres, int count);
+int MgsVrGetTargets(int centres[MGS_VR_TARGETS * 3]);
+/* Yaw towards the reaching hand while it grabs (MGS_VR_FACE_VALID). */
+int MgsVrFaceDirection(int *yaw);
 /* Full 3D aim ray of the right hand during first-person gameplay: direction and muzzle. */
 int MgsVrAimRay(float direction[3], int position[3]);
 
@@ -69,6 +94,12 @@ int MgsVrMoveDirection(int *yaw);
  * returns 1 when VR is off (original behaviour) or the wall button is held.
  */
 int MgsVrWallAllowed(void);
+/*
+ * VR launchers (Nikita, Stinger) have no native magazine: the hand loads a missile into the
+ * tube. While VR is on, the launcher fires only with a loaded tube (set from the hand).
+ */
+void MgsVrSetLauncherLoaded(int loaded);
+int MgsVrLauncherBlocked(void);
 int MgsVrWallHeld(void);
 /* Game pad slot (0 or 1) that receives the VR stick; 1 while ports are swapped. */
 void MgsVrSetPadSlot(int slot);

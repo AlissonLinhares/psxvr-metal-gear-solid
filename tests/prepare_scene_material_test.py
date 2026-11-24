@@ -34,6 +34,9 @@ def main() -> None:
     start = trans.index("typedef struct _SCRATCH")
     end = trans.index("#define SPAD", start)
     links = [trans[start:end]]
+    # Native guard for indirect colour pointers (used by DG_ShadePacksIndirect / DG_ShadeChanl).
+    guard = shade.rindex("#ifdef MGS_NATIVE", 0, shade.index("Indirect vertices take their colour"))
+    links.append(shade[guard:shade.index("STATIC POLY_GT4 *DG_ShadePacksIndirect", guard)])
     for source, names in (
         (trans, ("DG_WriteObjVerticesIndirect", "DG_TransChanl")),
         (shade, ("DG_ShadePacksIndirect", "DG_ShadeChanl")),

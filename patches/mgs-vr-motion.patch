@@ -1,5 +1,5 @@
 diff --git a/source/chara/snake/sna_init.c b/source/chara/snake/sna_init.c
-index 61985ea..e4de6f4 100644
+index 61985eac..d2caeacb 100644
 --- a/source/chara/snake/sna_init.c
 +++ b/source/chara/snake/sna_init.c
 @@ -10,6 +10,9 @@
@@ -27,7 +27,40 @@ index 61985ea..e4de6f4 100644
      if (snake_not_moving && out_y >= 0) // if not moving, set snake turn angle
      {
          work->control.turn.vy = out_y;
-@@ -7100,6 +7111,22 @@ static inline void sna_init_main_logic_helper_800596FC(SnaInitWork *work)
+@@ -5963,7 +5974,13 @@ void sub_80057BF0(SnaInitWork *work, int time)
+ 
+     sna_8004F034(work, var_s4);
+ 
+-    if ( (GM_Magazine == 0) && (GM_MagazineMax != 0) && (GM_Weapons[work->field_91C_weapon_idx] > 0) )
++    /* VR: no automatic reload; the player swaps the magazine by hand. */
++    if ( (GM_Magazine == 0) && (GM_MagazineMax != 0) && (GM_Weapons[work->field_91C_weapon_idx] > 0)
++#ifdef MGS_NATIVE
++         /* VR guns with a VR model (SOCOM, FA-MAS) are reloaded by hand; others keep this. */
++         && !(MgsVrEnabled() && (work->field_91C_weapon_idx == WP_Socom || work->field_91C_weapon_idx == WP_Famas))
++#endif
++       )
+     {
+         work->field_90C_pWeaponFn = &sna_80057A90;
+         work->field_910 = 0;
+@@ -6892,6 +6909,17 @@ void sna_anim_choke_helper_8005951C(SnaInitWork *work, int time)
+ 
+     sinceLastChoke = ++work->field_904_frames_last_choke;
+ 
++#ifdef MGS_NATIVE
++    /* VR: flinging the hand while holding a guard throws him. */
++    if (MgsVrTakeThrow())
++    {
++        sna_sub_8004E41C(work, 2);
++        sna_clear_flags1_8004E308(work, SNA_FLAG1_UNK3);
++        sna_start_anim_8004E1F4(work, sna_anim_throw_800589C8);
++        return;
++    }
++#endif
++
+     if (((work->field_8E8_pTarget->vital < 1 || sinceLastChoke >= 90) ||
+          work->field_8E8_pTarget->captured == 0))
+     {
+@@ -7100,6 +7128,22 @@ static inline void sna_init_main_logic_helper_800596FC(SnaInitWork *work)
          dword_800ABBD0 = dword_800ABBA8;
      }
  
@@ -50,7 +83,7 @@ index 61985ea..e4de6f4 100644
      if (dir < 0)
      {
          return;
-@@ -7143,6 +7170,14 @@ static inline void sna_init_main_logic_helper_800596FC(SnaInitWork *work)
+@@ -7143,6 +7187,14 @@ static inline void sna_init_main_logic_helper_800596FC(SnaInitWork *work)
  
      diff = GV_DiffDirS(dir, dword_800ABBD0);
  
@@ -66,18 +99,20 @@ index 61985ea..e4de6f4 100644
      {
          dword_800ABBC4 = 1;
 diff --git a/source/game/camera.c b/source/game/camera.c
-index bf11f95..d6c05ee 100644
+index bf11f953..73977064 100644
 --- a/source/game/camera.c
 +++ b/source/game/camera.c
-@@ -923,6 +923,7 @@ void GM_PanCamera(SVECTOR *pan)
+@@ -923,6 +923,9 @@ void GM_PanCamera(SVECTOR *pan)
  
  #ifdef MGS_NATIVE
  #include "mgs_first_person.h"
 +#include "mgs_vr.h"
++#include "sound/g_sound.h"
++#include "chara/snake/afterse.h"
  
  /*
   * Forced first-person gameplay view (see include/mgs_first_person.h).
-@@ -936,6 +937,76 @@ void GM_PanCamera(SVECTOR *pan)
+@@ -936,6 +939,179 @@ void GM_PanCamera(SVECTOR *pan)
  static int first_person_pad_yaw;
  static int first_person_pad_latched;
  
@@ -138,14 +173,117 @@ index bf11f95..d6c05ee 100644
 +    }
 +}
 +
++/*
++ * VR magazines: B drops the magazine (the rounds in it stay in the total, as on a
++ * native reload); inserting a new one and racking the slide fills it from the total.
++ */
++static void FirstPersonApplyMagazineEvents(void)
++{
++    unsigned events = MgsVrTakeEvents();
++
++    if (!events || !GM_PlayerControl)
++        return;
++    /*
++     * A punch while Snake touches a wall in front of him knocks on it, without pressing
++     * against it first (the original needed the wall press).
++     */
++    if (events & MGS_VR_PUNCHED)
++    {
++        /* Line from Snake's chest to just past the fist: a wall in between is knocked on. */
++        SVECTOR from, to;
++        int     fist[3], dx, dz, atr;
++
++        MgsVrPunchPosition(fist);
++        from.vx = GM_PlayerControl->mov.vx;
++        from.vy = GM_SnakeCamera.position.vy - 300;
++        from.vz = GM_PlayerControl->mov.vz;
++        dx = fist[0] - from.vx;
++        dz = fist[2] - from.vz;
++        to.vx = FirstPersonClampShort(fist[0] + dx / 4);
++        to.vy = FirstPersonClampShort(fist[1]);
++        to.vz = FirstPersonClampShort(fist[2] + dz / 4);
++        if ((dx || dz) && GM_PlayerControl->map &&
++            HZD_OnlineHazardCheck(GM_PlayerControl->map->hzd, &from, &to,
++                                  HZD_CHK_F_SEGMENT | HZD_CHK_D_SEGMENT, HZD_SEG_NO_COLLIDE))
++        {
++            atr = HZD_GetOnlineHazardAtr();
++            if (((atr >> 8) & 7) < 4)
++                NewAfterSe(GM_GetNoiseSound(atr, 0), 6);
++            else
++                NewAfterSe(SE_WALLKNOCK, 6);
++        }
++    }
++    if (GM_Weapon == WP_None || GM_MagazineMax <= 0)
++        return;
++    if (events & MGS_VR_MAG_EJECT)
++    {
++        GM_Magazine = 0;
++    }
++    if (events & MGS_VR_MAG_INSERT)
++    {
++        int ammo = GM_Weapons[GM_Weapon];
++
++        GM_Magazine = ammo < GM_MagazineMax ? ammo : GM_MagazineMax;
++        GM_SeSet(&GM_PlayerControl->mov, SE_RELOAD);
++    }
++}
++
++/*
++ * VR hands equip and use directly (no inventory menu): the weapon or item that the hand
++ * takes is set as the native one, exactly as the menu would leave it; the magazine count
++ * follows the magazine and chamber of the gun in the hand.
++ */
++static void FirstPersonApplyHandRequests(void)
++{
++    extern void MENU_VrUseItem(int id);
++    extern int  menu_weapon_isWeaponDisabled_8003DF30(int weaponId);
++    extern int  is_disable_item(int item);
++    int requests[4];
++    int equip_off = (GM_GameStatus & STATE_EQUIP_OFF) != 0;
++
++    MgsVrTakeRequests(requests);
++    /* The same locks the inventory menu honours: scripted weapon/item bans and disabled entries. */
++    if (requests[MGS_VR_REQ_WEAPON] != MGS_VR_KEEP && !equip_off && !(GM_PlayerStatus & PLAYER_WEAPON_DISABLE))
++    {
++        int id = requests[MGS_VR_REQ_WEAPON];
++
++        if (id == WP_None || (id >= 0 && id < WP_Max && GM_Weapons[id] >= 0 && !menu_weapon_isWeaponDisabled_8003DF30(id)))
++            GM_Weapon = id;
++    }
++    if (requests[MGS_VR_REQ_ITEM] != MGS_VR_KEEP && !equip_off && !(GM_PlayerStatus & PLAYER_ITEM_DISABLE))
++    {
++        int id = requests[MGS_VR_REQ_ITEM];
++
++        if (id == IT_None || (id >= 0 && id < IT_Max && GM_Items[id] > 0 && !is_disable_item(id)))
++            GM_Item = id;
++    }
++    if (requests[MGS_VR_REQ_USE] != MGS_VR_KEEP && !equip_off && !(GM_PlayerStatus & PLAYER_ITEM_DISABLE))
++        MENU_VrUseItem(requests[MGS_VR_REQ_USE]);
++    if (requests[MGS_VR_REQ_MAGAZINE] != MGS_VR_KEEP && GM_Weapon != WP_None && GM_MagazineMax > 0)
++    {
++        int count = requests[MGS_VR_REQ_MAGAZINE];
++        int total = GM_Weapons[GM_Weapon];
++
++        if (count > GM_MagazineMax) count = GM_MagazineMax;
++        if (count > total) count = total;
++        GM_Magazine = count < 0 ? 0 : count;
++    }
++    /* Launchers: no native magazine, the request says whether the hand loaded the tube. */
++    if (requests[MGS_VR_REQ_MAGAZINE] != MGS_VR_KEEP && (GM_Weapon == WP_Nikita || GM_Weapon == WP_Stinger))
++        MgsVrSetLauncherLoaded(requests[MGS_VR_REQ_MAGAZINE] > 0);
++}
++
 +/* VR: with a weapon drawn and the stick released, Snake faces where the right hand points. */
 +static void FirstPersonAimWithHand(void)
 +{
 +    int yaw;
 +
-+    if (!MgsVrEnabled() || GM_Weapon == WP_None || !GM_PlayerControl || MgsVrWallHeld())
++    if (!MgsVrEnabled() || !GM_PlayerControl || MgsVrWallHeld())
 +        return;
-+    if (GV_PadData[0].dir >= 0 || GV_PadData[1].dir >= 0 || !MgsVrAimDirection(&yaw))
++    if (GV_PadData[0].dir >= 0 || GV_PadData[1].dir >= 0)
++        return;
++    /* Grabbing with an empty hand: face the hand so the native choke finds the guard. */
++    if (!MgsVrFaceDirection(&yaw) && (GM_Weapon == WP_None || !MgsVrAimDirection(&yaw)))
 +        return;
 +    GM_PlayerControl->turn.vy = (short)yaw;
 +    GM_PlayerControl->rot.vy = (short)yaw;
@@ -154,7 +292,21 @@ index bf11f95..d6c05ee 100644
  static int FirstPersonGameplayActive(void)
  {
      if (!MgsFirstPersonEnabled())
-@@ -973,6 +1044,9 @@ static void FirstPersonApplyView(int shake)
+@@ -945,6 +1121,13 @@ static int FirstPersonGameplayActive(void)
+     /* STATE_DEMO already skips the whole camera actor; scripted walks keep the original view. */
+     if (GM_GameStatus & (STATE_DEMO | STATE_PADDEMO | STATE_GAME_OVER))
+         return 0;
++    /*
++     * In-game cinematics: script cut-in cameras (the elevator ride in the Dock, cut-aways) and
++     * moments where the script takes the pad from the player ("pad -r"). They keep the
++     * original camera, which VR shows on the cinema screen like a cutscene.
++     */
++    if (GM_GameStatus & (STATE_CUT_IN | STATE_PADRELEASE))
++        return 0;
+     /* Native subjective views (Triangle view, Nikita, binoculars, scopes) are already first person. */
+     if (GM_Camera.first_person != 0)
+         return 0;
+@@ -973,6 +1156,9 @@ static void FirstPersonApplyView(int shake)
          eye.vz = objs->objs[FIRST_PERSON_HEAD_MODEL].world.t[2];
      }
  
@@ -164,7 +316,7 @@ index bf11f95..d6c05ee 100644
      if (GM_NoisePower >= 255)
      {
          eye.vy += (GV_RandS(512) * GM_NoiseLength) / 128;
-@@ -984,6 +1058,17 @@ static void FirstPersonApplyView(int shake)
+@@ -984,6 +1170,17 @@ static void FirstPersonApplyView(int shake)
      gUnkCameraStruct2_800B7868.position = eye;
      gUnkCameraStruct2_800B7868.rotate = rot;
      gUnkCameraStruct2_800B7868.track = track;
@@ -182,7 +334,7 @@ index bf11f95..d6c05ee 100644
      MakeTarget(&gUnkCameraStruct2_800B7868.position, &gUnkCameraStruct2_800B7868.target, &rot, &track);
  
      /*
-@@ -1005,11 +1090,14 @@ static void FirstPersonUpdate(int shake)
+@@ -1005,11 +1202,31 @@ static void FirstPersonUpdate(int shake)
      {
          first_person_pad_latched = 0;
          MgsFirstPersonSetHiddenObjects(NULL);
@@ -193,12 +345,29 @@ index bf11f95..d6c05ee 100644
      FirstPersonApplyView(shake);
 -    MgsFirstPersonSetHiddenObjects(GM_PlayerBody->objs);
 +    FirstPersonAimWithHand();
++    FirstPersonApplyHandRequests();
++    FirstPersonApplyMagazineEvents();
++    if (MgsVrEnabled())
++    {
++        extern int GM_NativeCaptureTargets(SVECTOR *out, int max, SVECTOR *near, int radius);
++        SVECTOR found[MGS_VR_TARGETS];
++        int     centres[MGS_VR_TARGETS * 3], count, i;
++
++        count = GM_NativeCaptureTargets(found, MGS_VR_TARGETS, &GM_PlayerControl->mov, 2500);
++        for (i = 0; i < count; i++)
++        {
++            centres[i * 3] = found[i].vx;
++            centres[i * 3 + 1] = found[i].vy;
++            centres[i * 3 + 2] = found[i].vz;
++        }
++        MgsVrSetTargets(centres, count);
++    }
 +    MgsFirstPersonSetHiddenBody(GM_PlayerBody->objs,
 +        sizeof(DG_OBJS) + GM_PlayerBody->objs->n_models * sizeof(DG_OBJ));
  }
  #endif
  
-@@ -1071,6 +1159,7 @@ static void Act(GV_ACT *work)
+@@ -1071,6 +1288,7 @@ static void Act(GV_ACT *work)
      {
          /* Cutscenes own the camera and every actor they draw. */
          MgsFirstPersonSetHiddenObjects(NULL);
@@ -207,7 +376,7 @@ index bf11f95..d6c05ee 100644
  #endif
  }
 diff --git a/source/game/control.c b/source/game/control.c
-index 68994c5..bd01a2b 100644
+index 68994c58..bd01a2bb 100644
 --- a/source/game/control.c
 +++ b/source/game/control.c
 @@ -10,6 +10,9 @@
@@ -243,8 +412,42 @@ index 68994c5..bd01a2b 100644
          CheckCollide(ctrl, hzd);
  
          ctrl->mov.vx += ctrl->step.vx;
+diff --git a/source/game/target.c b/source/game/target.c
+index eeeaaeef..a3a12f3e 100644
+--- a/source/game/target.c
++++ b/source/game/target.c
+@@ -65,6 +65,29 @@ static TARGET GM_TargetDatas[ TARGET_MAX ];
+ static int SECTION(".sbss") GM_TargetCount;
+ static int SECTION(".sbss") GM_StaleTargetCount;
+ 
++#ifdef MGS_NATIVE
++/* VR: centres of grabbable targets (guards) within radius of a point, for hand contact. */
++int GM_NativeCaptureTargets(SVECTOR *out, int max, SVECTOR *near, int radius)
++{
++    TARGET *iter = GM_TargetDatas;
++    int     i, count = 0;
++
++    for (i = GM_TargetCount; i > 0 && count < max; iter++, i--)
++    {
++        int dx, dz;
++
++        if (!(iter->class & TARGET_CAPTURE) || (iter->side & PLAYER_SIDE))
++            continue;
++        dx = iter->center.vx - near->vx;
++        dz = iter->center.vz - near->vz;
++        if (dx > radius || dx < -radius || dz > radius || dz < -radius)
++            continue;
++        out[count++] = iter->center;
++    }
++    return count;
++}
++#endif
++
+ static inline int Conflict(int center1, int size1, int center2, int size2)
+ {
+     size1 += size2;
 diff --git a/source/libdg/bound.c b/source/libdg/bound.c
-index 6736654..503426b 100644
+index 67366548..503426b9 100644
 --- a/source/libdg/bound.c
 +++ b/source/libdg/bound.c
 @@ -277,7 +277,7 @@ void DG_BoundChanl( DG_CHANL *chanl, int index )
@@ -256,16 +459,148 @@ index 6736654..503426b 100644
          {
              flag |= DG_FLAG_INVISIBLE;
          }
+diff --git a/source/libdg/shade.c b/source/libdg/shade.c
+index 9e086cc2..b52e834e 100644
+--- a/source/libdg/shade.c
++++ b/source/libdg/shade.c
+@@ -61,6 +61,51 @@ STATIC POLY_GT4 *DG_ShadePacks( unsigned int *nindices, POLY_GT4 *packs, int n_p
+     return packs;
+ }
+ 
++#ifdef MGS_NATIVE
++/*
++ * Indirect vertices take their colour through a pointer that DG_TransChanl writes into the
++ * packet, aimed at the parent part's packets. When the transform pass skipped the object
++ * (parts kept only for the Godot scene, missing parent packets, freshly built packets in a
++ * cutscene) the field still holds last frame's colour, and dereferencing it crashed.
++ * Only pointers into the parent's packets are followed; anything else keeps the own colour.
++ */
++static int         MgsShadeParentKnown;
++static const char *MgsShadeParentStart;
++static const char *MgsShadeParentEnd;
++
++static void MgsShadeParent( DG_OBJ *parent, int idx )
++{
++    DG_OBJ *part;
++    int     n_packs = 0;
++
++    MgsShadeParentKnown = 1;
++    MgsShadeParentStart = parent ? (const char *)parent->packs[ idx ] : NULL;
++    for ( part = parent; part; part = part->extend ) n_packs += part->n_packs;
++    if ( n_packs < 1 ) n_packs = 1;
++    MgsShadeParentEnd = MgsShadeParentStart ? MgsShadeParentStart + n_packs * sizeof( POLY_GT4 ) : NULL;
++}
++
++/* Outside DG_ShadeChanl (direct calls) the pointers are followed as the original code does. */
++static void MgsShadeParentDone( void )
++{
++    MgsShadeParentKnown = 0;
++}
++
++static int MgsShadeColor( const void *field, int own )
++{
++    const char *pointer = *(const char *const *)field;
++
++    if ( !MgsShadeParentKnown )
++        return *(const int *)pointer;
++    if ( !MgsShadeParentStart || pointer < MgsShadeParentStart || pointer + sizeof( int ) > MgsShadeParentEnd )
++        return own;
++    return *(const int *)pointer;
++}
++#define MGS_SHADE_INDIRECT( field, own ) MgsShadeColor( &packs->field, *(int *)( own ) )
++#else
++#define MGS_SHADE_INDIRECT( field, own ) ( **(int **)&packs->field )
++#endif
++
+ STATIC POLY_GT4 *DG_ShadePacksIndirect( unsigned int *nindices, POLY_GT4 *packs, int n_packs, unsigned int *vindices )
+ {
+     void        *colors;
+@@ -100,7 +145,7 @@ STATIC POLY_GT4 *DG_ShadePacksIndirect( unsigned int *nindices, POLY_GT4 *packs,
+         {
+             if ( v0123 & 0x80 )
+             {
+-                color = **(int **)&packs->r0;
++                color = MGS_SHADE_INDIRECT( r0, f0 );
+             }
+             else
+             {
+@@ -111,7 +156,7 @@ STATIC POLY_GT4 *DG_ShadePacksIndirect( unsigned int *nindices, POLY_GT4 *packs,
+ 
+             if ( v0123 & 0x80 )
+             {
+-                color = **(int **)&packs->r1;
++                color = MGS_SHADE_INDIRECT( r1, f1 );
+             }
+             else
+             {
+@@ -122,7 +167,7 @@ STATIC POLY_GT4 *DG_ShadePacksIndirect( unsigned int *nindices, POLY_GT4 *packs,
+ 
+             if ( v0123 & 0x80 )
+             {
+-                color = **(int **)&packs->r3;
++                color = MGS_SHADE_INDIRECT( r3, f3 );
+             }
+             else
+             {
+@@ -133,7 +178,7 @@ STATIC POLY_GT4 *DG_ShadePacksIndirect( unsigned int *nindices, POLY_GT4 *packs,
+ 
+             if ( v0123 & 0x80 )
+             {
+-                color = **(int **)&packs->r2;
++                color = MGS_SHADE_INDIRECT( r2, f2 );
+             }
+             else
+             {
+@@ -254,8 +299,16 @@ void DG_ShadeChanl( DG_CHANL *chanl, int idx )
+             {
+                 DG_MulRotMatrix0( &obj->world, getScratchAddr(0) );
+                 gte_SetLightMatrix( getScratchAddr(0) );
++#ifdef MGS_NATIVE
++                /* Only indirect parts link to a parent; a root part's parent index is not valid. */
++                MgsShadeParent( ( obj->model->flag & DG_MODEL_INDIRECT ) && obj->model->parent >= 0 &&
++                                obj->model->parent < objs->n_models ? &objs->objs[ obj->model->parent ] : NULL, idx );
++#endif
+ 
+                 DG_ShadeObj( obj, idx );
++#ifdef MGS_NATIVE
++                MgsShadeParentDone();
++#endif
+             }
+ 
+             obj++;
+diff --git a/source/libdg/trans.c b/source/libdg/trans.c
+index e71e1af7..8ec93814 100644
+--- a/source/libdg/trans.c
++++ b/source/libdg/trans.c
+@@ -460,6 +460,17 @@ void DG_TransChanl( DG_CHANL *chanl, int idx )
+ 
+             model = obj->model;
+             parent = &objs->objs[model->parent];
++#ifdef MGS_GODOT_SCENE
++            /*
++             * Objects kept only for the Godot scene (not drawn natively, e.g. the weapon held in
++             * VR first person) may lack packets for this buffer or for their parent part; the
++             * native transform would write through a null packet. Godot uses the matrices.
++             */
++            if (obj->bound_mode == 0 && (!obj->packs[idx] || !parent->packs[GV_Clock]))
++            {
++                continue;
++            }
++#endif
+ 
+ 
+             work->parent_packs = parent->packs[GV_Clock];
 diff --git a/source/libgv/pad.c b/source/libgv/pad.c
-index 4c11a6f..fe4f199 100644
+index 4c11a6fd..9fa97ac0 100644
 --- a/source/libgv/pad.c
 +++ b/source/libgv/pad.c
-@@ -124,6 +124,70 @@ static inline int GetPadDir( int pad )
+@@ -124,6 +124,110 @@ static inline int GetPadDir( int pad )
      return 4095 & ( Dirs[ pad >> 12 ] + PadOrg );
  }
  
 +#ifdef MGS_NATIVE
 +#include "mgs_vr.h"
++#include "libhzd/libhzd.h"
 +
 +/*
 + * VR locomotion: the headset's thumbstick drives pad 0 as an analog stick, so
@@ -273,6 +608,45 @@ index 4c11a6f..fe4f199 100644
 + * The direction is relative to PadOrg, which the first-person camera turns to
 + * the head (or controller) direction. A held D-pad direction still wins.
 + */
++/*
++ * VR wall button: while A is held and Snake touches no wall, walk him to the nearest wall
++ * within reach (probing the collision data around him); the wall press then holds him there.
++ */
++static int VrNearestWallStick( unsigned char *lx, unsigned char *ly )
++{
++    CONTROL *control = GM_PlayerControl;
++    SVECTOR  from, to, step;
++    int      length, dir, best = -1, angle;
++
++    if ( !MgsVrWallHeld() || !control || !control->map || control->n_touches > 0 )
++        return 0;
++    from = control->mov;
++    from.vy += 500;
++    for ( length = 300; length <= 1200 && best < 0; length += 300 )
++    {
++        for ( dir = 0; dir < 4096; dir += 512 )
++        {
++            GV_DirVec2( dir, length, &step );
++            to.vx = from.vx + step.vx;
++            to.vy = from.vy;
++            to.vz = from.vz + step.vz;
++            if ( HZD_OnlineHazardCheck( control->map->hzd, &from, &to, HZD_CHK_F_SEGMENT | HZD_CHK_D_SEGMENT, HZD_SEG_NO_COLLIDE ) )
++            {
++                best = dir;
++                break;
++            }
++        }
++    }
++    if ( best < 0 )
++        return 0;
++    /* pad->dir = VecDir2(stick) + PadOrg, so aim the stick at (best - PadOrg). */
++    angle = best - PadOrg;
++    GV_DirVec2( angle, 70, &step );
++    *lx = (unsigned char)( 128 + step.vx );
++    *ly = (unsigned char)( 128 + step.vz );
++    return 1;
++}
++
 +static void VrApplyStick( void )
 +{
 +    static u_short previous_bits;
@@ -281,7 +655,7 @@ index 4c11a6f..fe4f199 100644
 +    u_short        bits;
 +    int            i;
 +
-+    if ( !MgsVrStickBytes( &lx, &ly ) || DG_UnDrawFrameCount > 0 )
++    if ( ( !MgsVrStickBytes( &lx, &ly ) && !VrNearestWallStick( &lx, &ly ) ) || DG_UnDrawFrameCount > 0 )
 +    {
 +        previous_bits = 0;
 +        return;
@@ -331,7 +705,7 @@ index 4c11a6f..fe4f199 100644
  void GV_UpdatePadSystem( void )
  {
      unsigned long ret, button;
-@@ -331,6 +395,9 @@ void GV_UpdatePadSystem( void )
+@@ -331,6 +435,9 @@ void GV_UpdatePadSystem( void )
          pad++;
          button = (button >> 16) & 0xFFFF;
      }
@@ -341,8 +715,40 @@ index 4c11a6f..fe4f199 100644
  }
  
  void GV_OriginPadSystem( int org )
+diff --git a/source/menu/item.c b/source/menu/item.c
+index 933e3d01..e8d8a6ab 100644
+--- a/source/menu/item.c
++++ b/source/menu/item.c
+@@ -953,6 +953,27 @@ void MENU_ItemUse(Menu_Item_Unknown *pPanels)
+     }
+ }
+ 
++#ifdef MGS_NATIVE
++#include <string.h>
++/* VR: use a ration/medicine brought to the mouth, exactly as the menu's use would. */
++void MENU_VrUseItem(int id)
++{
++    struct
++    {
++        Menu_Item_Unknown head;
++        PANEL             panel[1];
++    } use;
++
++    if (id < 0 || id >= IT_Max || GM_Items[id] <= 0)
++        return;
++    memset(&use, 0, sizeof(use));
++    use.head.field_0_main.field_0_array_count = 1;
++    use.panel[0].field_0_id = id;
++    use.panel[0].field_2_num = GM_Items[id];
++    MENU_ItemUse(&use.head);
++}
++#endif
++
+ void item_use_check(Menu_Item_Unknown *pPanels, unsigned short press)
+ {
+     if (press & PAD_CIRCLE) MENU_ItemUse(pPanels);
 diff --git a/source/okajima/bullet.c b/source/okajima/bullet.c
-index a9a874b..cb07db0 100644
+index a9a874b5..96a9ae70 100644
 --- a/source/okajima/bullet.c
 +++ b/source/okajima/bullet.c
 @@ -629,10 +629,59 @@ void *NewBulletEnemy(MATRIX *world, int side, int color, int type, int hittest)
@@ -405,3 +811,67 @@ index a9a874b..cb07db0 100644
  
      work = GV_NewActor(GV_ACTOR_USER, sizeof(Work));
      if ( work )
+@@ -670,6 +719,15 @@ void *NewBullet(MATRIX *world, int side, int color, int type)
+ 
+         work->hittest = 1;
+ 
++#ifdef MGS_NATIVE
++        /* VR: the stereo view reaches far beyond the original camera; so do aimed shots. */
++        if ( world == &aimed )
++        {
++            work->length = 100000;
++            work->speed = 5000;
++        }
++#endif
++
+         if ( GetResources(work, world, color, type, side) < 0 )
+         {
+             GV_DestroyActor(&work->actor);
+diff --git a/source/weapon/aam.c b/source/weapon/aam.c
+index fdaaaf3c..26c547f2 100644
+--- a/source/weapon/aam.c
++++ b/source/weapon/aam.c
+@@ -1,4 +1,7 @@
+ #include "weapon.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ #include <sys/types.h>
+ #include <libgte.h>
+@@ -90,6 +93,11 @@ static void Act(Work *work)
+         work->time = 30;
+ 
+         ammo = GM_Weapons[WP_Stinger];
++#ifdef MGS_NATIVE
++        /* VR: no missile loaded in the tube by the hand. */
++        if (MgsVrLauncherBlocked())
++            ammo = 0;
++#endif
+ 
+         if (ammo > 0)
+         {
+diff --git a/source/weapon/rcm.c b/source/weapon/rcm.c
+index 828fbf05..f8cc8dbe 100644
+--- a/source/weapon/rcm.c
++++ b/source/weapon/rcm.c
+@@ -1,4 +1,7 @@
+ #include "weapon.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ #include <sys/types.h>
+ #include <libgte.h>
+@@ -144,6 +147,11 @@ static void Act(Work *work)
+     UpdateLight(work, p_flags);
+ 
+     ammo_count = GM_Weapons[WP_Nikita];
++#ifdef MGS_NATIVE
++    /* VR: an empty tube clicks like an empty launcher. */
++    if (MgsVrLauncherBlocked())
++        ammo_count = 0;
++#endif
+     // if no ammo and the button is released, play a sound effect
+     if (!ammo_count && (p_flags & 2))
+     {

@@ -114,6 +114,22 @@ static void CheckMissingParent(void)
     assert(shadings == (RETAINED ? 2 : 0));
     assert(memcmp(&child->r1, &color, sizeof(color)) == 0);
 }
+/* Shading without a transform this frame: the colour fields still hold last frame's colour,
+ * not a pointer. The native guard keeps the own colour instead of dereferencing it. */
+static void CheckStaleLinks(void)
+{
+    Reset(2);
+    models[0].parent = -1; /* a root part: no parent to look up */
+    GV_Clock = 0;
+    unsigned color = 0x3c808080;
+    POLY_GT4 *child = &packets[1][0];
+    memcpy(&child->r0, &color, sizeof(color));
+    memcpy(&child->r1, &color, sizeof(color));
+    memcpy(&child->r2, &color, sizeof(color));
+    memcpy(&child->r3, &color, sizeof(color));
+    DG_ShadeChanl(&channel, 0);
+    assert(shadings == 2);
+}
 static void CheckLinks(void (*transform)(DG_CHANL *, int),
     POLY_GT4 *(*shade)(unsigned int *, POLY_GT4 *, int, unsigned int *))
 {
@@ -160,6 +176,9 @@ int main(void)
     CheckLinks(DG_TransChanl, DG_ShadePacksIndirect);
     CheckLinks(FogTransChanl_800D63B0, s12c_800D67F0);
     CheckMissingParent();
+#ifdef MGS_NATIVE
+    CheckStaleLinks();
+#endif
     puts("Retained connected meshes refresh temporary color links before each shading pass");
     return 0;
 }

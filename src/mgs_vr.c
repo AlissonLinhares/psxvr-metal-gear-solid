@@ -15,6 +15,11 @@ static int pad_slot;
 static int shift_pending;
 static int body[3];
 static unsigned held_instance;
+static unsigned events;
+static int throw_frames;
+static int targets[MGS_VR_TARGETS * 3];
+static int target_count;
+static int requests[4] = {MGS_VR_KEEP, MGS_VR_KEEP, MGS_VR_KEEP, MGS_VR_KEEP};
 
 void MgsVrConfigure(int requested)
 {
@@ -59,6 +64,65 @@ void MgsVrSetPose(const MgsVrPose *next)
     if (pose.forward[0] * pose.forward[0] + pose.forward[2] * pose.forward[2] < 1e-6f)
         pose.flags &= ~MGS_VR_POSE_VALID;
     shift_pending = pose.flags != 0 && (pose.shift[0] != 0.0f || pose.shift[1] != 0.0f);
+    events |= pose.flags & (MGS_VR_MAG_EJECT | MGS_VR_MAG_INSERT | MGS_VR_PUNCHED);
+    if (pose.flags & MGS_VR_THROW)
+        throw_frames = 10;
+    for (index = 0; index < 4; ++index)
+        if (pose.requests[index] != MGS_VR_KEEP)
+            requests[index] = pose.requests[index];
+    for (index = 0; index < 3; ++index)
+        if (!Finite(pose.punch[index]))
+            pose.punch[index] = 0.0f;
+}
+
+void MgsVrTakeRequests(int out[4])
+{
+    unsigned index;
+
+    for (index = 0; index < 4; ++index)
+    {
+        out[index] = requests[index];
+        requests[index] = MGS_VR_KEEP;
+    }
+}
+
+int MgsVrTakeThrow(void)
+{
+    if (throw_frames <= 0)
+        return 0;
+    throw_frames = 0;
+    return 1;
+}
+
+void MgsVrPunchPosition(int position[3])
+{
+    unsigned index;
+
+    for (index = 0; index < 3; ++index)
+        position[index] = (int)lrintf(pose.punch[index]);
+}
+
+void MgsVrSetTargets(const int *centres, int count)
+{
+    target_count = count < 0 ? 0 : count > MGS_VR_TARGETS ? MGS_VR_TARGETS : count;
+    if (target_count)
+        memcpy(targets, centres, (size_t)target_count * 3 * sizeof(int));
+}
+
+int MgsVrGetTargets(int centres[MGS_VR_TARGETS * 3])
+{
+    memcpy(centres, targets, sizeof(targets));
+    return target_count;
+}
+
+unsigned MgsVrTakeEvents(void)
+{
+    unsigned taken = events;
+
+    if (throw_frames > 0)
+        --throw_frames;
+    events = 0;
+    return taken;
 }
 
 /* At most about 13 cm per frame: a quick slide that the collision code can follow. */
@@ -185,6 +249,17 @@ int MgsVrAimDirection(int *yaw)
     return 1;
 }
 
+int MgsVrFaceDirection(int *yaw)
+{
+    if (!MgsVrGetPose(NULL) || !(pose.flags & MGS_VR_FACE_VALID))
+        return 0;
+    if (!Finite(pose.face[0]) || !Finite(pose.face[1]) || pose.face[0] * pose.face[0] + pose.face[1] * pose.face[1] < 1e-6f)
+        return 0;
+    if (yaw)
+        *yaw = Angle(pose.face[0], pose.face[1]);
+    return 1;
+}
+
 int MgsVrAimRay(float direction[3], int position[3])
 {
     unsigned index;
@@ -209,6 +284,18 @@ int MgsVrWallHeld(void)
 int MgsVrWallAllowed(void)
 {
     return !enabled || MgsVrWallHeld();
+}
+
+static int launcher_loaded;
+
+void MgsVrSetLauncherLoaded(int loaded)
+{
+    launcher_loaded = loaded ? 1 : 0;
+}
+
+int MgsVrLauncherBlocked(void)
+{
+    return enabled && !launcher_loaded;
 }
 
 void MgsVrSetPadSlot(int slot)

@@ -489,6 +489,21 @@ if(BUILD_TESTING)
         add_test(NAME ${links_target} COMMAND ${links_target})
     endforeach()
     target_compile_definitions(mgs_godot_scene_links_test PRIVATE MGS_GODOT_SCENE)
+    execute_process(COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/prepare_vr_cinema_test.py"
+        --output "${CMAKE_CURRENT_BINARY_DIR}/vr_cinema_helpers.inc"
+        RESULT_VARIABLE vr_cinema_result)
+    if(NOT vr_cinema_result EQUAL 0)
+        message(FATAL_ERROR "Could not prepare VR cinema screen regression")
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        tests/prepare_vr_cinema_test.py tests/prepare_mantis_test.py vendor/mgs/source/game/camera.c)
+    add_executable(mgs_vr_cinema_test tests/mgs_vr_cinema_test.c)
+    target_include_directories(mgs_vr_cinema_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"
+        include vendor/mgs/source vendor/mgs/source/include vendor/psyz/psyz/include)
+    target_compile_definitions(mgs_vr_cinema_test PRIVATE __psyz MGS_NATIVE INTEGRAL)
+    target_compile_options(mgs_vr_cinema_test PRIVATE -UNDEBUG)
+    add_test(NAME mgs_vr_cinema_test COMMAND mgs_vr_cinema_test)
     foreach(fork_fixture IN ITEMS smoke_script xa_decoder)
         execute_process(COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/prepare_${fork_fixture}_test.py"
