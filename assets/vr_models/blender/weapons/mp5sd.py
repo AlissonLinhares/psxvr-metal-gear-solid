@@ -84,9 +84,12 @@ knob = kit.cylinder("Knob", (-0.012, 0.309, 0.058), (-0.034, 0.300, 0.060), 0.00
 charging = kit.join("Charging_Handle", charging, knob)
 kit.set_origin(charging, (-0.012, 0.309, 0.058))
 
-trigger = kit.prism("Trigger", [(-0.012, -0.032), (-0.004, -0.034), (-0.007, -0.055), (-0.016, -0.060), (-0.015, -0.050),
-                                (-0.012, -0.042)], 0.0035, "steel", bevel=0.0010)
-kit.set_origin(trigger, (0, -0.010, -0.032))
+# Trigger set 16 mm back from the guard's front: room for the finger in front of it and a
+# normal reach from the grip.
+TRIGGER_BACK = 0.016
+trigger = kit.prism("Trigger", [(y - TRIGGER_BACK, z) for y, z in ((-0.012, -0.032), (-0.004, -0.034), (-0.007, -0.055), (-0.016, -0.060),
+                                                                   (-0.015, -0.050), (-0.012, -0.042))], 0.0035, "steel", bevel=0.0010)
+kit.set_origin(trigger, (0, -0.010 - TRIGGER_BACK, -0.032))
 selector = kit.prism("Selector", [(-0.040, 0.000), (-0.020, 0.004), (-0.022, 0.012), (-0.040, 0.010)], 0.0012, "steel",
                      bevel=0.0004, x=-(0.0175 + 0.0012))
 kit.set_origin(selector, (-(0.0175 + 0.0012), -0.032, 0.006))
