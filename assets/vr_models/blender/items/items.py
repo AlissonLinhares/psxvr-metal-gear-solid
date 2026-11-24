@@ -278,10 +278,19 @@ def suppressor():
 
 def diazepam():
     """One capsule (two-tone, 2 cm), held between the fingers and brought to the mouth."""
-    a = kit.cylinder("CapA", (0, -0.005, 0), (0, 0.0, 0), 0.0035, "white", segments=14)
-    b = kit.cylinder("CapB", (0, 0.0, 0), (0, 0.005, 0), 0.0035, "warning", segments=14)
-    ends = [kit.sphere("End", (0, y, 0), 0.0035, c, segments=14, rings=7) for y, c in ((-0.005, "white"), (0.005, "warning"))]
-    return [kit.join("Diazepam", a, b, *ends)]
+    R, L = 0.0035, 0.005
+    # Cap slides over the narrower base: a small lip where they meet.
+    dome = [(math.sin(math.radians(a)), math.cos(math.radians(a))) for a in range(0, 91, 10)]
+    cap = [(r * R, L + z * R) for r, z in dome] + [(R, 0.0002), (R - 0.00008, 0.0), (0.0, 0.0)]
+    base = [(r * (R - 0.00015), -L - z * R) for r, z in dome] + [(R - 0.00015, 0.0006), (0.0, 0.0006)]
+    a = kit.lathe("CapB", cap, "warning", segments=36)
+    b = kit.lathe("CapA", base, "white", segments=36)
+    groove = [kit.torus("Groove", (0, 0, 0.0012), (0, 0, 1), R - 0.00002, 0.00009, "warning", segments=36, ring=6)]
+    parts = [a, b, *groove]
+    for obj in parts:
+        obj.data.transform(Matrix.Rotation(math.radians(-90), 4, 'X'))
+    parts += [_box("Imprint", (-0.0006, y, 0.00325), (0.0006, y + 0.0004, 0.00338), "polymer") for y in (-0.0038, -0.0030)]
+    return [kit.join("Diazepam", *parts)]
 
 def bandana():
     """Untied bandana: a long cloth strip lying loose, gently curved and twisted, with tapered,
@@ -413,7 +422,8 @@ def disc():
 def keycard(color, notch=False):
     """Level card: CARD KEY LV1, contact chip and a black magnetic stripe across the front.
     PAL card: printed-circuit look (traces, pads, black chips) with a black bar on the left."""
-    card = _box("Card", (-0.0428, -0.0004, 0.0), (0.0428, 0.0004, 0.054), color, bevel=0.0003)
+    card = _stack("Card", [(0.0425, 0.0267, 0.0030, -0.0004), (0.0428, 0.0270, 0.0032, -0.0002), (0.0428, 0.0270, 0.0032, 0.0002), (0.0425, 0.0267, 0.0030, 0.0004)], color)
+    card.data.transform(Matrix.Translation((0, 0, 0.027)) @ Matrix.Rotation(math.radians(90), 4, 'X'))
     if notch:
         kit.cut(card, _box("Notch", (0.030, -0.01, 0.046), (0.045, 0.01, 0.060), color))
     parts = [card]
@@ -422,7 +432,7 @@ def keycard(color, notch=False):
         parts.append(_box("ChipLine", (-0.034, 0.0006, 0.014 + i * 0.003), (-0.022, 0.0008, 0.0145 + i * 0.003), "polymer"))
     if notch:
         # Black bar along the left edge, front and back.
-        parts.append(_box("EdgeBar", (-0.0428, -0.0007, 0.0), (-0.0368, 0.0007, 0.054), "polymer"))
+        parts.append(_box("EdgeBar", (-0.0428, -0.0007, 0.0030), (-0.0368, 0.0007, 0.0510), "polymer"))
         _circuit(parts, -0.018, 0.040, 0.006, 0.036, 0.00045, seed=7, color="green")
         for x, z, w, h in ((-0.004, 0.018, 0.012, 0.008), (0.014, 0.024, 0.008, 0.008), (0.026, 0.012, 0.010, 0.006), (0.006, 0.008, 0.006, 0.005)):
             parts.append(_box("ICChip", (x - w / 2, 0.0004, z - h / 2), (x + w / 2, 0.0011, z + h / 2), "polymer"))
@@ -433,6 +443,14 @@ def keycard(color, notch=False):
                     parts.append(_box("ICLeg", (xl - 0.0004, 0.0004, zk - 0.0003), (xl + 0.0004, 0.0007, zk + 0.0003), "aluminium"))
         parts.append(kit.text("Label", "PAL KEY", (0.010, 0.0006, 0.047), 0.006, 0.0002, "white", rotation=(math.radians(90), 0, math.radians(180))))
     else:
+        # Chip frame and contact pads, printed lines, a level bar and the signature panel.
+        parts.append(_box("ChipFrame", (-0.0346, 0.0002, 0.0114), (-0.0214, 0.0005, 0.0226), "polymer"))
+        parts += [_box("ChipLineV", (x, 0.0006, 0.0120), (x + 0.0004, 0.0008, 0.0220), "polymer") for x in (-0.0305, -0.0262)]
+        parts += [_box("PrintLine", (x0, 0.0003, z), (x1, 0.0005, z + 0.0012), "polymer") for x0, x1, z in ((-0.012, 0.034, 0.0170), (0.004, 0.034, 0.0135), (-0.004, 0.034, 0.0100))]
+        parts += [_box("LevelBar", (0.0100 + k * 0.0052, 0.0003, 0.0045), (0.0140 + k * 0.0052, 0.0006, 0.0075), "red" if k == 4 else "white" if k < 0 else "aluminium") for k in range(5)]
+        parts.append(_box("Accent", (-0.0395, 0.0003, 0.0030), (0.0060, 0.0005, 0.0046), "blue"))
+        parts.append(_box("Signature", (-0.034, -0.0006, 0.0240), (0.020, -0.0003, 0.0330), "cloth"))
+        parts += [_box("BackLine", (-0.034, -0.0006, 0.0170 - k * 0.0040), (0.030 - k * 0.010, -0.0003, 0.0180 - k * 0.0040), "polymer") for k in range(3)]
         # Magnetic stripe across the top of the front face (and the back, as on real cards).
         parts.append(_box("Stripe", (-0.0428, 0.0003, 0.040), (0.0428, 0.0008, 0.049), "polymer"))
         parts.append(_box("StripeBack", (-0.0428, -0.0008, 0.040), (0.0428, -0.0003, 0.049), "polymer"))
@@ -814,6 +832,28 @@ def tablet():
     parts.append(kit.cylinder("Camera", (0.0, T / 2 - 0.0012, H / 2 - 0.0065), (0.0, T / 2 + 0.0003, H / 2 - 0.0065), 0.0022, "glass", segments=12))
     parts.append(_box("Led", (W / 2 - 0.016, T / 2 - 0.0012, H / 2 - 0.0075), (W / 2 - 0.010, T / 2 + 0.0003, H / 2 - 0.0055), "green"))
     parts.append(_box("PortCover", (-0.018, -0.004, -H / 2 - 0.002), (0.018, 0.004, -H / 2 + 0.002), "rubber", bevel=0.001))
+    # Rubber corner bumpers, a screen frame, screws and a raised back plate with ribs.
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            cx, cz = sx * (W / 2 - 0.0110), sz * (H / 2 - 0.0110)
+            lo_x, hi_x = sorted((cx - sx * 0.0050, sx * (W / 2 + 0.0016)))
+            lo_z, hi_z = sorted((cz - sz * 0.0050, sz * (H / 2 + 0.0016)))
+            parts.append(_box("Bumper", (lo_x, -T / 2 - 0.0012, lo_z), (hi_x, T / 2 - 0.0016, hi_z), "rubber", bevel=0.0035))
+    fy0, fy1 = T / 2 - 0.0020, T / 2 + 0.0004
+    for z0, z1 in ((-sh / 2 - 0.0022, -sh / 2), (sh / 2, sh / 2 + 0.0022)):
+        parts.append(_box("FrameH", (-sw / 2 - 0.0022, fy0, z0), (sw / 2 + 0.0022, fy1, z1), "slide"))
+    for x0, x1 in ((-sw / 2 - 0.0022, -sw / 2), (sw / 2, sw / 2 + 0.0022)):
+        parts.append(_box("FrameV", (x0, fy0, -sh / 2), (x1, fy1, sh / 2), "slide"))
+    parts.append(_box("BackPlate", (-0.066, -T / 2 - 0.0016, -0.052), (0.066, -T / 2 + 0.0010, 0.052), "slide", bevel=0.0012))
+    for k in range(5):
+        for s in (-1, 1):
+            z = s * (0.0270 + k * 0.0048)
+            parts.append(_box("BackRib", (-0.052, -T / 2 - 0.0026, z - 0.0010), (0.052, -T / 2 - 0.0010, z + 0.0010), "rubber", bevel=0.0004))
+    for k in range(4):          # side grips between the buttons and the edge
+        parts.append(_box("SideRib", (-W / 2 - 0.0012, -0.0060, -0.030 + k * 0.0120), (-W / 2 + 0.0006, 0.0060, -0.0250 + k * 0.0120), "rubber", bevel=0.0005))
+    parts += [kit.cylinder("PowerRim", (-W / 2 - 0.0008, 0.0, 0.040), (-W / 2 + 0.0005, 0.0, 0.040), 0.0054, "steel", segments=24), kit.cylinder("AntennaStub", (0.060, -0.002, H / 2 - 0.001), (0.060, -0.002, H / 2 + 0.0050), 0.0040, "rubber", segments=20, cap_radius=0.0034),
+              kit.torus("CameraRim", (0.0, T / 2 + 0.0002, H / 2 - 0.0065), (0, 1, 0), 0.0026, 0.0006, "steel", segments=20, ring=6)]
+    parts += [_box("PortRib", (-0.0150 + k * 0.0060, -0.0030, -H / 2 - 0.0026), (-0.0130 + k * 0.0060, 0.0030, -H / 2 - 0.0016), "polymer") for k in range(6)]
     # Hand strap across the back.
     pts = [(-0.06, -T / 2, 0.0), (-0.045, -T / 2 - 0.018, 0.0), (0.045, -T / 2 - 0.018, 0.0), (0.06, -T / 2, 0.0)]
     parts.append(kit.strap("HandStrap", pts, 0.035, 0.005, "rubber", across=(0, 0, 1)))

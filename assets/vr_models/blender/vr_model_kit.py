@@ -289,6 +289,8 @@ def palette_images(prefix, out_dir):
     images = {}
     for kind in ("albedo", "roughness", "metallic"):
         img = bpy.data.images.new(f"{prefix}_{kind}", SIZE, SIZE, alpha=False)
+        if kind != "albedo":        # before the pixels: changing it afterwards clears them
+            img.colorspace_settings.name = 'Non-Color'
         px = [0.0] * (SIZE * SIZE * 4)
         for index, name in enumerate(ORDER):
             rgb, rough, metal = PALETTE[name]
@@ -306,8 +308,6 @@ def palette_images(prefix, out_dir):
                     px_i = (py * SIZE + col * CELL + x) * 4
                     px[px_i:px_i + 4] = [value[0], value[1], value[2], 1.0]
         img.pixels = px
-        if kind != "albedo":
-            img.colorspace_settings.name = 'Non-Color'
         path = os.path.join(out_dir, f"{prefix}_{kind}.png")
         img.filepath_raw = path
         img.file_format = 'PNG'
