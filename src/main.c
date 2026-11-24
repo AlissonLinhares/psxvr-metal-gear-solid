@@ -35,7 +35,7 @@ typedef struct {
     const char *record_input, *replay_input, *input_identity;
     const char *load_checkpoint, *save_checkpoint;
     const char *text_pack, *voice_pack;
-    int stage_explicit, stage_map, bonus_items, invulnerable, first_person, vr;
+    int stage_explicit, stage_map, bonus_items, invulnerable, first_person, vr, all_weapons;
     unsigned replay_tail_frames, mantis_memory_seed;
     int replay_fast, debug_overlay, auto_card, texture_correction, geometry_precision, depth_buffer;
     int fast_loading;
@@ -316,6 +316,10 @@ static int ParseOption(StartupOptions *options, const char *name, const char *va
         if (strcmp(value, "1") && strcmp(value, "0"))
             return 0;
         options->bonus_items = value[0] == '1';
+    } else if (strcmp(name, "--all-weapons") == 0) {
+        if (strcmp(value, "1") && strcmp(value, "0"))
+            return 0;
+        options->all_weapons = value[0] == '1';
     } else if (strcmp(name, "--invulnerable") == 0) {
         if (strcmp(value, "1") && strcmp(value, "0"))
             return 0;
@@ -419,6 +423,7 @@ static void PrintUsage(FILE *stream)
           "  --texture-correction --geometry-precision --depth-buffer (modern renderer)\n"
           "  --disc-two <Disc 2.cue> --mods-root <path> --bonus-items 0|1\n"
           "  --invulnerable 0|1\n"
+          "  --all-weapons 0|1 (developer: every weapon with full ammunition, refilled per stage)\n"
           "  --first-person 0|1 (gameplay view; cutscenes keep the original camera)\n"
           "  --vr 0|1 (OpenXR head tracking and stick locomotion; Godot renderer; implies first person)\n"
           "  --auto-card 0|1\n"
@@ -481,6 +486,7 @@ int main(int argc, char **argv)
     }
     active_options = &options;
     MgsBonusItemsConfigure(options.bonus_items);
+    MgsAllWeaponsConfigure(options.all_weapons);
     MgsInvulnerabilityConfigure(options.invulnerable);
     MgsFirstPersonConfigure(options.first_person || options.vr);
     MgsVrConfigure(options.vr);

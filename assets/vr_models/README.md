@@ -1,0 +1,71 @@
+# VR models (scripted in Blender)
+
+Weapons, items, the radar tablet and the backpack used by the VR mode. Every model is built
+by a Python script from real-world dimensions (original geometry; nothing ripped from the
+game or other games; the Nikita is an original design) and exported as glTF for Godot.
+
+```
+assets/vr_models/
+  build.ps1                 build all (or some) models, optionally install them into Godot
+  blender/
+    vr_model_kit.py         shared helpers: shapes, palette texture, export, preview renders
+    weapons/                one script per weapon
+      socom_mk23.py famas_f1.py mp5sd.py psg1.py nikita.py stinger.py
+      grenades.py c4.py claymore.py
+    items/items.py          all inventory items + tablet + backpack (one function each)
+  blend/                    the generated .blend files (open them in Blender to look or edit)
+  previews/                 preview renders of each model
+```
+
+In the game the models live in `renderers/godot/project/vr_models/weapons` and
+`renderers/godot/project/vr_models/items`, loaded by `vr_guns.gd`, `vr_ordnance.gd` and
+`vr_items.gd`.
+
+## Build
+
+Blender 5.3 (Steam install on this PC). From the repository root:
+
+```powershell
+powershell -File assets/vr_models/build.ps1 -Install -Preview
+```
+
+`-Models famas_f1,items` builds only some scripts. Output goes to `assets/vr_models/build`
+(ignored); `-Install` copies the `.glb` + palette `.png` files into the Godot project, the
+`.blend` files into `blend/` and the previews into `previews/`.
+
+## Conventions
+
+- Metres. Blender +Y = muzzle / front, +Z = up; the exporter turns that into Godot's frame
+  (forward along -Z, up +Y), the frame `vr_guns.gd` expects.
+- Moving parts are separate objects with their origin on the real pivot: `Slide` /
+  `Charging_Handle`, `Magazine` (also missiles and launch tubes), `Trigger`, `Hammer`,
+  `SlideStop`, `Safety`, `Decocker`, `MagRelease`, `Selector`, `Breech`, `Monitor`,
+  `Joystick`, `Antenna`, `BCU`, grenade `Pin` / `Spoon`, C4 `Remote` / `RemoteButton` /
+  `RemoteCover`, claymore legs, attachments (`Suppressor`, `LAM`).
+- Empties mark game points (`Muzzle`, `SlideGrab`, `MagWell`, `Support`, `ScopeEye`,
+  `RingGrab`, `Screen`...). Each script prints them in Godot coordinates; the values in
+  `vr_guns.gd` come from there.
+- Colours come from one palette texture (`PALETTE` in `vr_model_kit.py`): every part's UVs
+  sit on one colour cell, so one material covers a whole model.
+- Guns keep their trigger and grip where the godot-nxr hand poses expect them (pistol:
+  Glock grip; rifles and launchers: M4A1 trigger), so the existing hand poses fit.
+
+## In the game
+
+| Game id | Model | Script | Interaction |
+|---|---|---|---|
+| Weapon 0 SOCOM | vr_gun_socom | socom_mk23.py | rack the slide, 12+1, slide locks open on empty |
+| Weapon 1 FA-MAS | vr_gun_famas | famas_f1.py | cocking lever, 25+1, no hold-open |
+| Weapon 1 on VERY EASY | vr_gun_mp5sd | mp5sd.py | HK cocking handle, 30+1, no hold-open |
+| Weapon 2/7/8 grenades | vr_grenade_frag/stun/chaff | grenades.py | pull the pin with the other hand, open the hand to throw |
+| Weapon 3 Nikita | vr_gun_nikita | nikita.py | load the missile at the rear |
+| Weapon 4 Stinger | vr_gun_stinger | stinger.py | fit a new launch tube |
+| Weapon 5 Claymore | vr_claymore | claymore.py | trigger plants it |
+| Weapon 6 C4 | vr_c4 | c4.py | trigger sets it; remote in the other hand (cover, button) |
+| Weapon 9 PSG1 | vr_gun_psg1 | psg1.py | HK cocking lever, no hold-open |
+| Items (vr_items.gd FILES) | vr_item_* | items.py | held / worn / used as before |
+| Radar tablet | vr_item_tablet | items.py | the radar shows on its screen |
+
+The cigarettes and cardboard boxes keep the game's own models (loaded from the player's
+disc). The backpack model is built but not shown (the player asked to keep the backpack
+screen-only).

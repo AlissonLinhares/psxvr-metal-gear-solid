@@ -62,6 +62,29 @@ static void CheckOnlyOwnershipChanges(void) {
   }
 }
 
+static void CheckAllWeapons(void) {
+  MgsBonusItemsConfigure(0);
+  MgsAllWeaponsConfigure(0);
+  OriginalInventory(0);
+  assert(MgsAllWeaponsApply("s00a") == 0);
+  assert(GM_Weapons[WP_Socom] == -1);
+  MgsAllWeaponsConfigure(1);
+  assert(MgsAllWeaponsEnabled());
+  assert(MgsAllWeaponsApply("title") == 0);
+  assert(MgsAllWeaponsApply("s00a") == WP_Max + 1);
+  for (int i = 0; i < WP_Max; ++i)
+    assert(GM_Weapons[i] > 0 && GM_Weapons[i] == GM_WeaponsMax[i]);
+  assert(GM_Items[IT_Suppressor] == 1);
+  /* Spent ammunition is topped up at the next stage; a full inventory changes nothing. */
+  GM_Weapons[WP_Famas] = 3;
+  assert(MgsAllWeaponsApply("s01a") == 1 && GM_Weapons[WP_Famas] == GM_WeaponsMax[WP_Famas]);
+  assert(MgsAllWeaponsApply("s02a") == 0);
+  /* Disabled-equipment stages (equipment confiscated) are left alone. */
+  GM_Weapons[WP_Socom] = -2;
+  assert(MgsAllWeaponsApply("s03a") == 0 && GM_Weapons[WP_Socom] == -2);
+  MgsAllWeaponsConfigure(0);
+}
+
 static void CheckContinueAndRealSaveRoundTrip(void) {
   unsigned int save_buffer[2048] = {0};
   MgsBonusItemsConfigure(1);
@@ -159,6 +182,7 @@ int main(void) {
   CheckLoadedInventoryRestrictions();
   CheckDefaultAndNewGame();
   CheckMalformedStageName();
+  CheckAllWeapons();
   puts("Bonus items: original checkpoint/save persistence, equipment restrictions, "
        "five difficulties and unchanged default inventory pass.");
   return 0;

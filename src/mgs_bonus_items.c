@@ -9,6 +9,7 @@
 
 static int enabled;
 static int pending;
+static int all_weapons;
 
 void MgsBonusItemsConfigure(int requested) {
   enabled = requested != 0;
@@ -35,9 +36,48 @@ static int EquipmentDisabled(void) {
   return 0;
 }
 
+void MgsAllWeaponsConfigure(int requested) { all_weapons = requested != 0; }
+
+int MgsAllWeaponsEnabled(void) { return all_weapons; }
+
+/* Ammunition caps used when the stage scripts have not set one yet (normal difficulty values). */
+static const short fallback_max[WP_Max] = {
+    [WP_Socom] = 75,    [WP_Famas] = 300,   [WP_Grenade] = 8,      [WP_Nikita] = 20,
+    [WP_Stinger] = 20,  [WP_Claymore] = 8,  [WP_C4] = 16,          [WP_StunGrenade] = 8,
+    [WP_ChaffGrenade] = 8, [WP_Rifle] = 60,
+};
+
+int MgsAllWeaponsApply(const char *stage) {
+  int changed = 0;
+  if (!all_weapons || !CampaignStage(stage) || EquipmentDisabled())
+    return 0;
+  for (int i = 0; i < WP_Max; ++i) {
+    short *max = &GM_WeaponsMax[i];
+    short *ammo = &GM_Weapons[i];
+    if (*max <= 0) {
+      *max = fallback_max[i];
+      GCL_SaveLinkVar(max);
+    }
+    if (*ammo != *max) {
+      *ammo = *max;
+      GCL_SaveLinkVar(ammo);
+      ++changed;
+    }
+  }
+  short *suppressor = &GM_Items[IT_Suppressor];
+  if (*suppressor == -1 || *suppressor == 0) {
+    *suppressor = 1;
+    GCL_SaveLinkVar(suppressor);
+    ++changed;
+  }
+  printf("[native] Developer option all weapons: stage=%s, refilled=%d.\n", stage, changed);
+  return changed;
+}
+
 int MgsBonusItemsApply(const char *stage) {
   static const int items[] = {IT_Stealth, IT_Bandana};
   int granted = 0;
+  MgsAllWeaponsApply(stage);
   if (!pending || !CampaignStage(stage))
     return 0;
   pending = 0;

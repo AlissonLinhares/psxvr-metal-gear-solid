@@ -11,4 +11,10 @@ void MgsBonusItemsKeepLoadedInventory(void);
 /* Called before the first campaign stage script and its checkpoint snapshot. */
 int MgsBonusItemsApply(const char *stage);
 
+/* Developer option: every weapon (and the SOCOM suppressor) owned with full ammunition,
+   topped up again at each campaign stage load. Disabled-equipment stages are left alone. */
+void MgsAllWeaponsConfigure(int enabled);
+int MgsAllWeaponsEnabled(void);
+int MgsAllWeaponsApply(const char *stage);
+
 #endif

@@ -1,0 +1,230 @@
+extends RefCounted
+## VR gun models and layouts from godot-nxr (see vr_guns_LICENSE.md).
+## SOCOM, FA-MAS and PSG1 use the scripted models from assets/vr_models (original geometry,
+## real dimensions).
+## Other weapons keep the game's own model.
+##
+## All points are in the gun model's frame (metres, barrel along -Z, sights +Y), taken from
+## godot-nxr's demo/firearms scenes (grab points, HandPose nodes, FirearmSlide, mag zones).
+
+const MODELS := {
+	# SOCOM: original Mk23-style model built by assets/vr_models/blender/weapons/socom_mk23.py (real
+	# dimensions, separate Slide / Magazine / Trigger / Hammer / SlideStop / Safety / Decocker /
+	# MagRelease / Suppressor / LAM). Its grip sits where the nxr Glock grip was, so the nxr
+	# pistol grab point and hand poses are reused unchanged. Points below come from the
+	# model's marker empties (Muzzle, SlideGrab, MagWell...).
+	0: {"file": "res://vr_models/weapons/vr_gun_socom.glb", "poses": "res://vr_hand_poses_pistol.tres", "palette": true,
+		"albedo": "res://vr_models/weapons/vr_gun_socom_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_socom_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_socom_metallic.png",
+		"grab_point": Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0.978188, 0.207724), Vector3(0, -0.207724, 0.978188)), Vector3(0, 0.0174059, -0.0222279)),
+		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, 0.0107525, -0.158911)), "primary_anim": "pgrip",
+		"secondary_pose": Transform3D(Basis(Vector3(-2.44633e-08, 0.559656, 0.828725), Vector3(-1, -4.37114e-08, 0), Vector3(3.62247e-08, -0.828725, 0.559656)), Vector3(-0.12942, -0.0386162, -0.103121)), "secondary_anim": "sgrip",
+		"two_handed": false,
+		# Mk23 slide travel is about 5 cm; it is racked at the rear serrations.
+		"slide": "Slide", "slide_frame": Transform3D(Basis.IDENTITY, Vector3(0, 0.0163067, 0.0042981)), "slide_travel": 0.05,
+		"slide_pose": Transform3D(Basis.IDENTITY, Vector3(0, 0, -0.189062)), "slide_anim": "slide",
+		"slide_grab": Vector3(0.0, 0.042, 0.06),
+		# Palm 3.6 cm under the magazine base (as on the nxr Glock).
+		"magazine": "Magazine", "well": Vector3(0.0, -0.121, 0.069), "mag_anim": "mag",
+		"support": Vector3(0.0, -0.06, 0.02),
+		# The suppressor is a separate item in the game: hidden until it is fitted.
+		"hidden": ["Suppressor"],
+		"recoil_rise": 14.0, "recoil_kick": 0.022,
+		"muzzle": Vector3(0.0, 0.041, -0.138), "muzzle_suppressed": Vector3(0.0, 0.041, -0.304)},
+	# FA-MAS: original FAMAS F1-style bullpup (assets/vr_models/blender/weapons/famas_f1.py). The trigger and
+	# pistol grip sit where the nxr M4A1 ones were, so the nxr rifle grab point and poses fit.
+	# Cocking lever under the carry handle; the bolt does not hold open when empty.
+	1: {"file": "res://vr_models/weapons/vr_gun_famas.glb", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
+		"albedo": "res://vr_models/weapons/vr_gun_famas_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_famas_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_famas_metallic.png",
+		"grab_point": Transform3D.IDENTITY,
+		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
+		"secondary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.025, -0.10)), "secondary_anim": "secondary",
+		"two_handed": true, "locks_open": false,
+		"slide": "Charging_Handle", "slide_frame": Transform3D(Basis.IDENTITY, Vector3(0, 0.072, -0.022)), "slide_travel": 0.09,
+		"slide_pose": Transform3D.IDENTITY, "slide_anim": "charging_handle",
+		"slide_grab": Vector3(0.0, 0.072, -0.022),
+		"magazine": "Magazine", "well": Vector3(0.0, -0.15, 0.233), "mag_anim": "mag",
+		"support": Vector3(0.0, -0.02, -0.083),
+		"recoil_rise": 3.5, "recoil_kick": 0.025,
+		"muzzle": Vector3(0.0, 0.02, -0.332)},
+	# Launchers (assets/vr_models/blender/weapons/nikita.py, stinger.py): no slide; the round is the "Magazine"
+	# part and seating it chambers it. Nikita: the missile goes in at the rear of the tube.
+	# Stinger: each missile comes in its own launch tube, fitted onto the gripstock.
+	3: {"file": "res://vr_models/weapons/vr_gun_nikita.glb", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
+		"albedo": "res://vr_models/weapons/vr_gun_nikita_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_nikita_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_nikita_metallic.png",
+		"grab_point": Transform3D.IDENTITY,
+		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
+		"secondary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.05, -0.19)), "secondary_anim": "secondary",
+		"two_handed": true, "chambers_on_seat": true, "locks_open": false,
+		"magazine": "Magazine", "well": Vector3(0.0, 0.085, 0.40), "mag_anim": "mag",
+		"support": Vector3(0.0, -0.04, -0.192),
+		"recoil_rise": 2.0, "recoil_kick": 0.02,
+		"muzzle": Vector3(0.0, 0.085, -0.48)},
+	4: {"file": "res://vr_models/weapons/vr_gun_stinger.glb", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
+		"albedo": "res://vr_models/weapons/vr_gun_stinger_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_stinger_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_stinger_metallic.png",
+		"grab_point": Transform3D.IDENTITY,
+		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
+		"secondary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.01, -0.25)), "secondary_anim": "secondary",
+		"two_handed": true, "chambers_on_seat": true, "locks_open": false,
+		"magazine": "Magazine", "well": Vector3(0.0, 0.0, -0.25), "mag_anim": "mag",
+		"support": Vector3(0.0, 0.02, -0.25),
+		"recoil_rise": 1.5, "recoil_kick": 0.015,
+		"sight_eye": Vector3(-0.105, 0.115, 0.2),
+		"muzzle": Vector3(0.0, 0.075, -0.87)},
+	# PSG1: original PSG1-style sniper rifle (assets/vr_models/blender/weapons/psg1.py). HK cocking lever on the
+	# left of the cocking tube; no hold-open. "scope_eye" is the eyepiece (for a scope view).
+	9: {"file": "res://vr_models/weapons/vr_gun_psg1.glb", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
+		"albedo": "res://vr_models/weapons/vr_gun_psg1_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_psg1_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_psg1_metallic.png",
+		"grab_point": Transform3D.IDENTITY,
+		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
+		"secondary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.015, -0.33)), "secondary_anim": "secondary",
+		"two_handed": true, "locks_open": false,
+		"slide": "Charging_Handle", "slide_frame": Transform3D(Basis.IDENTITY, Vector3(-0.045, 0.04, -0.385)), "slide_travel": 0.08,
+		"slide_pose": Transform3D.IDENTITY, "slide_anim": "charging_handle",
+		"slide_grab": Vector3(-0.045, 0.04, -0.385),
+		"magazine": "Magazine", "well": Vector3(0.0, -0.095, -0.053), "mag_anim": "mag",
+		"support": Vector3(0.0, -0.006, -0.33),
+		"recoil_rise": 6.0, "recoil_kick": 0.035,
+		"scope_eye": Vector3(0.0, 0.108, 0.15),
+		"muzzle": Vector3(0.0, 0.028, -0.69)},
+}
+
+## VERY EASY replaces the FA-MAS with an MP5 SD (native weapon/famas.c: is_mp5 when
+## GM_GameLevel < 0). Set `very_easy` from the native game level; config() then returns
+## these layouts instead. Model: assets/vr_models/blender/weapons/mp5sd.py (original, real dimensions).
+const VERY_EASY_MODELS := {
+	1: {"file": "res://vr_models/weapons/vr_gun_mp5sd.glb", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
+		"albedo": "res://vr_models/weapons/vr_gun_mp5sd_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_mp5sd_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_mp5sd_metallic.png",
+		"grab_point": Transform3D.IDENTITY,
+		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
+		"secondary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.02, -0.20)), "secondary_anim": "secondary",
+		"two_handed": true, "locks_open": false,
+		# HK cocking handle at the front left of the cocking tube.
+		"slide": "Charging_Handle", "slide_frame": Transform3D(Basis.IDENTITY, Vector3(-0.03, 0.059, -0.302)), "slide_travel": 0.06,
+		"slide_pose": Transform3D.IDENTITY, "slide_anim": "charging_handle",
+		"slide_grab": Vector3(-0.03, 0.059, -0.302),
+		"magazine": "Magazine", "well": Vector3(0.0, -0.205, -0.092), "mag_anim": "mag",
+		"support": Vector3(0.0, 0.0, -0.205),
+		"recoil_rise": 2.5, "recoil_kick": 0.015,
+		"muzzle": Vector3(0.0, 0.034, -0.47)},
+}
+
+## True while the native game runs on VERY EASY.
+static var very_easy := false
+
+var _materials: Dictionary = {}
+
+static func has_model(weapon: int) -> bool:
+	return MODELS.has(weapon)
+
+static func config(weapon: int) -> Dictionary:
+	if very_easy and VERY_EASY_MODELS.has(weapon): return VERY_EASY_MODELS[weapon]
+	return MODELS.get(weapon, {})
+
+## Gun frame relative to the controller, as nxr's InteractableGrab places it: the primary
+## grab point lies on the controller.
+static func gun_in_hand(weapon: int) -> Transform3D:
+	return (config(weapon).grab_point as Transform3D).affine_inverse()
+
+## nxr finger pose animation by name from the gun's pose library.
+static func pose_animation(weapon: int, name: String) -> Animation:
+	var settings: Dictionary = config(weapon)
+	if not settings.has("poses") or name.is_empty(): return null
+	var library := load(settings.poses) as AnimationLibrary
+	return library.get_animation(name) if library != null and library.has_animation(name) else null
+
+## The model split into the gun body, its slide / charging handle and its magazine mesh.
+func build(weapon: int, layer: int) -> Dictionary:
+	if not MODELS.has(weapon): return {}
+	var settings: Dictionary = config(weapon)
+	var document := GLTFDocument.new()
+	var state := GLTFState.new()
+	if document.append_from_file(settings.file, state) != OK: return {}
+	var model := document.generate_scene(state) as Node3D
+	if model == null: return {}
+	var material := _material(weapon)
+	var slide: Node3D = null
+	var magazine_node: MeshInstance3D = null
+	for mesh in model.find_children("*", "MeshInstance3D", true, false):
+		mesh.material_override = material
+		mesh.layers = layer
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if mesh.name == settings.get("slide", ""): slide = mesh
+		if mesh.name == settings.magazine: magazine_node = mesh
+		if mesh.name in settings.get("hidden", []): mesh.visible = false
+	var model_xform: Transform3D = settings.get("model_xform", Transform3D.IDENTITY)
+	model.transform = model_xform
+	var magazine_mesh: Mesh = null
+	var magazine_transform := Transform3D.IDENTITY
+	if magazine_node != null:
+		magazine_mesh = magazine_node.mesh
+		magazine_transform = model_xform * _relative(magazine_node, model)
+		magazine_node.get_parent().remove_child(magazine_node)
+		magazine_node.queue_free()
+	# The slide moves along the gun's Z: convert that axis into the slide parent's local frame
+	# (the M4A1 mesh parents are scaled and rotated).
+	var slide_axis := Vector3(0, 0, 1)
+	if slide != null:
+		var parent_in_gun := model_xform * _relative(slide.get_parent(), model)
+		slide_axis = parent_in_gun.basis.inverse() * Vector3(0, 0, 1)
+	return {"model": model, "slide": slide, "slide_rest": slide.transform if slide != null else Transform3D.IDENTITY,
+		"slide_axis": slide_axis, "magazine_mesh": magazine_mesh, "magazine_transform": magazine_transform, "material": material}
+
+## A separate magazine object; its seated pose is the identity in gun space.
+func magazine(parts: Dictionary, layer: int) -> Node3D:
+	var root := Node3D.new()
+	var view := MeshInstance3D.new()
+	if parts.get("magazine_mesh") == null:
+		var box := BoxMesh.new()
+		box.size = Vector3(0.025, 0.11, 0.04)
+		view.mesh = box
+		view.position = Vector3(0, -0.08, 0)
+	else:
+		view.mesh = parts.magazine_mesh
+		view.material_override = parts.material
+		view.transform = parts.magazine_transform
+	view.layers = layer
+	view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(view)
+	return root
+
+## Static display copy (holster, backpack).
+func display(weapon: int, layer: int) -> Node3D:
+	var parts := build(weapon, layer)
+	if parts.is_empty(): return null
+	var root := Node3D.new()
+	root.add_child(parts.model)
+	root.add_child(magazine(parts, layer))
+	return root
+
+static func _relative(node: Node3D, top: Node3D) -> Transform3D:
+	var result := Transform3D.IDENTITY
+	var current: Node = node
+	while current != null and current != top:
+		result = (current as Node3D).transform * result
+		current = current.get_parent()
+	return result
+
+func _material(weapon: int) -> StandardMaterial3D:
+	var settings: Dictionary = config(weapon)
+	if _materials.has(settings.file): return _materials[settings.file]
+	var material := StandardMaterial3D.new()
+	material.albedo_color = settings.get("color", Color.WHITE)
+	# Palette-textured models: each part samples one flat colour cell, keep it crisp.
+	if settings.get("palette", false): material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	material.metallic = 0.6
+	material.roughness = 0.5
+	if settings.has("albedo"): material.albedo_texture = _texture(settings.albedo)
+	if settings.has("roughness"):
+		material.roughness_texture = _texture(settings.roughness)
+		material.roughness = 1.0
+	if settings.has("metallic"):
+		material.metallic_texture = _texture(settings.metallic)
+		material.metallic = 1.0
+	_materials[settings.file] = material
+	return material
+
+static func _texture(path: String) -> Texture2D:
+	var image := Image.load_from_file(ProjectSettings.globalize_path(path))
+	if image == null: return null
+	image.generate_mipmaps()
+	return ImageTexture.create_from_image(image)

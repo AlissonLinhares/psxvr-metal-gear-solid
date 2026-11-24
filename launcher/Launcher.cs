@@ -17,10 +17,12 @@ namespace ReIntegral
         private readonly CheckBox geometryPrecision = new CheckBox(), depthBuffer = new CheckBox();
         private readonly CheckBox bonus = new CheckBox(), invulnerable = new CheckBox();
         private readonly CheckBox autoCard = new CheckBox(), overlay = new CheckBox();
+        private readonly CheckBox allWeapons = new CheckBox();
         private readonly CheckBox fastLoading = new CheckBox(), codecTurbo = new CheckBox();
         private readonly CheckBox vrMode = new CheckBox(), vrRoomScale = new CheckBox();
         private readonly ComboBox vrMovement = new ComboBox(), vrTurn = new ComboBox();
         private readonly NumericUpDown vrHeight = new NumericUpDown { Minimum = -50, Maximum = 50, Increment = 1 };
+        private readonly NumericUpDown vrWorldSize = new NumericUpDown { Minimum = 50, Maximum = 250, Increment = 5, Value = 100 };
         private readonly TextBox stage = new TextBox(), frames = new TextBox(), advanced = new TextBox();
         private readonly Button play = new Button();
         private readonly Label status = new Label();
@@ -175,9 +177,12 @@ namespace ReIntegral
             page.Controls.Add(new Label { Text = "Height adjustment (cm): raise it if your feet sink into the floor", Left = 280, Top = 92, Width = 380, Height = 24 });
             vrHeight.SetBounds(280, 119, 100, 28);
             page.Controls.Add(vrHeight);
+            page.Controls.Add(new Label { Text = "World size (%): raise it if the world looks too small", Left = 280, Top = 160, Width = 380, Height = 24 });
+            vrWorldSize.SetBounds(280, 187, 100, 28);
+            page.Controls.Add(vrWorldSize);
             LabelAt(page, "Right stick click recentres. Menus, Codec and cutscenes appear on a virtual screen.", 232);
-            LabelAt(page, "Fist punches. A wall, B reload, X crouch, Y Codec, left stick click Start.", 262);
-            LabelAt(page, "Grip grabs, right trigger fires (aim with the right hand); hand behind back + grip: windows.", 292);
+            LabelAt(page, "Fist punches. A wall, B drops the magazine, X crouch, Y Codec, left stick click Start.", 262);
+            LabelAt(page, "Grip holds, trigger uses/fires. Backpack behind you, radar on the chest, holsters on the hips.", 292);
             CheckAt(page, vrRoomScale, "Room-scale: Snake follows you when you step physically", 318);
         }
 
@@ -185,6 +190,9 @@ namespace ReIntegral
         {
             var page = Page("Developer options");
             CheckAt(page, overlay, "Show debug overlay", 12);
+            overlay.Width = 290;
+            CheckAt(page, allWeapons, "All weapons, full ammunition (refilled each stage)", 12);
+            allWeapons.SetBounds(320, 12, 340, 26);
             LabelAt(page, "Startup stage (normally title)                 Frame limit (0 = unlimited)", 52);
             stage.SetBounds(16, 80, 260, 26);
             frames.SetBounds(320, 80, 260, 26);
@@ -248,9 +256,10 @@ namespace ReIntegral
             fastLoading.Checked = value.FastLoading; codecTurbo.Checked = value.CodecTurbo;
             vrMode.Checked = value.VrMode; vrRoomScale.Checked = value.VrRoomScale;
             vrHeight.Value = Math.Max(vrHeight.Minimum, Math.Min(vrHeight.Maximum, value.VrHeightCm));
+            vrWorldSize.Value = Math.Max(vrWorldSize.Minimum, Math.Min(vrWorldSize.Maximum, value.VrWorldSize));
             vrMovement.SelectedItem = value.VrMovement == "controller" ? "controller" : "head";
             vrTurn.SelectedItem = value.VrTurn == "snap" ? "snap" : "smooth";
-            overlay.Checked = value.DebugOverlay; mantis.Text = value.MantisMemory;
+            overlay.Checked = value.DebugOverlay; allWeapons.Checked = value.AllWeapons; mantis.Text = value.MantisMemory;
             stage.Text = value.Stage; frames.Text = value.Frames; advanced.Text = value.Advanced;
             mods.LoadMods(value.Mods);
             godotMode.SelectedIndex = value.GodotLegacyRendering ? 1 : 0;
@@ -269,9 +278,9 @@ namespace ReIntegral
                 GeometryPrecision = geometryPrecision.Checked, DepthBuffer = depthBuffer.Checked,
                 BonusItems = bonus.Checked, Invulnerable = invulnerable.Checked, AutoCard = autoCard.Checked,
                 FastLoading = fastLoading.Checked, CodecTurbo = codecTurbo.Checked,
-                VrMode = vrMode.Checked, VrRoomScale = vrRoomScale.Checked, VrHeightCm = (int)vrHeight.Value, VrMovement = (string)vrMovement.SelectedItem ?? "head",
+                VrMode = vrMode.Checked, VrRoomScale = vrRoomScale.Checked, VrHeightCm = (int)vrHeight.Value, VrWorldSize = (int)vrWorldSize.Value, VrMovement = (string)vrMovement.SelectedItem ?? "head",
                 VrTurn = (string)vrTurn.SelectedItem ?? "smooth",
-                DebugOverlay = overlay.Checked, MantisMemory = mantis.Text.Trim(), Stage = stage.Text.Trim(),
+                DebugOverlay = overlay.Checked, AllWeapons = allWeapons.Checked, MantisMemory = mantis.Text.Trim(), Stage = stage.Text.Trim(),
                 Frames = frames.Text.Trim(), Advanced = advanced.Text.Replace("\r", " ").Replace("\n", " "),
                 RendererId = SelectedRenderer.Id, GodotLegacyRendering = godotMode.SelectedIndex == 1,
                 GodotSharpText = sharpText.Checked, GodotDithering = nativeDithering.Checked,
