@@ -26,7 +26,7 @@ so the browser needs internet). The server only listens on 127.0.0.1.
   object: joints that go through it open, joints that float close until they touch).
 - `Encaixar dedos`, `Tirar palma de dentro`, `Encostar palma`, `Ajustar posição`
   (search the hand position with the least clipping and most contact), `Posicionar`
-  (object centre in the palm with chosen axes), `Espelhar outra mão`.
+  (object centre in the palm with chosen axes), `Copiar da mão direita` (left item pose = the right one mirrored: position, rotation, fingers).
 - Clipping check per glove vertex and per object vertex (ray parity, 1.5 mm tolerance),
   for one pose or all of them; red dots show where the glove goes through.
 - `4 lados` shows right, left, front and top views.

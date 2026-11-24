@@ -396,7 +396,8 @@ async function selectPose(name) {
 	refreshNumbers();
 	showClip(null);
 	$('place-row').style.display = grip.kind === 'weapon' && current.pose !== 'magazine' ? 'none' : '';
-	$('mirror').style.display = grip.poses.right && grip.poses.left ? '' : 'none';
+	$('mirror').style.display = grip.poses.right && grip.poses.left && (name === 'right' || name === 'left') ? '' : 'none';
+	$('mirror').textContent = name === 'left' ? 'Copiar da mão direita' : 'Copiar da mão esquerda';
 	$('hud').textContent = `${grip.label} · ${POSE_NAMES[name] || name} · mão ${active.hand === 'right' ? 'direita' : 'esquerda'}`;
 	updateMarksInList();
 	if (quad) placeQuadCameras();
@@ -1115,6 +1116,8 @@ function mirrorFromOther() {
 	active.q = mirrorQ(source.q);
 	active.fingers = {};
 	for (const name in source.fingers) active.fingers[name] = mirrorQ(source.fingers[name]);
+	// Everything else the pose carries (shown parts...) too.
+	for (const key in source) if (!['hand', 'p', 'q', 'fingers'].includes(key) && !key.startsWith('_')) active[key] = JSON.parse(JSON.stringify(source[key]));
 	selectPose(current.pose);
 	setDirty();
 }
