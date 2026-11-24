@@ -59,17 +59,19 @@ ports = [kit.box("Port", (s * HALF - 0.0012, P(535, 0)[0], P(0, 312)[1]), (s * H
 pins = [kit.cylinder("Pin", V(x, y, -HALF - 0.001), V(x, y, HALF + 0.001), 0.0035, "steel", segments=10) for x, y in ((478, 300), (570, 300), (458, 346))]
 # Pistol grip: raked back, finger ridges on the front strap, palm swell at the back, flared
 # base; a thinner core with rounded side panels makes the palm swell.
-grip_outline = PS([(414, 339), (452, 340), (459, 346), (462, 356), (464, 370), (463, 384), (458, 394), (448, 398),
-                   (436, 398), (432, 392), (433, 386), (429, 381), (428, 375), (424, 370), (423, 364), (420, 359),
-                   (419, 352), (416, 346)])
+# Front strap set back so the grip is about 5 cm front to back where the hand closes (like the
+# MP5's), not 8 cm.
+grip_outline = PS([(414, 339), (452, 340), (459, 346), (462, 356), (464, 370), (463, 384), (458, 394), (450, 398),
+                   (441, 398), (437, 392), (438, 386), (436, 381), (436, 375), (434, 370), (433, 364), (430, 359),
+                   (426, 352), (420, 346)])
 grip = kit.prism("Grip", grip_outline, 0.0135, "polymer", bevel=0.005, resolution=3)
-swell = kit.prism("PalmSwell", PS([(440, 346), (458, 348), (462, 362), (461, 384), (450, 392), (440, 388), (436, 370)]),
+swell = kit.prism("PalmSwell", PS([(445, 348), (458, 348), (462, 362), (461, 384), (452, 392), (445, 388), (442, 370)]),
                   0.0158, "polymer", bevel=0.006, resolution=3)
 grip = kit.join("Grip", grip, swell)
 for k in range(6):
     y = 354 + k * 6
     for s in (-1, 1):
-        grip = kit.join("Grip", grip, kit.box("Texture", (s * 0.0159 - 0.0006, P(458, 0)[0], P(0, y + 2)[1]), (s * 0.0159 + 0.0006, P(442, 0)[0], P(0, y)[1]), "rubber"))
+        grip = kit.join("Grip", grip, kit.box("Texture", (s * 0.0159 - 0.0006, P(458, 0)[0], P(0, y + 2)[1]), (s * 0.0159 + 0.0006, P(446, 0)[0], P(0, y)[1]), "rubber"))
 guard_pts = [V(352, 336), V(362, 358), V(378, 385), V(395, 394), V(440, 395), V(452, 391)]
 guard = kit.tube("TriggerGuard", guard_pts, 0.0048, "polymer")
 selector_base = kit.box("SelectorBase", (-0.012, P(548, 0)[0], P(0, 364)[1]), (0.012, P(535, 0)[0], P(0, 356)[1]), "polymer", bevel=0.002)
