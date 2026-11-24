@@ -851,6 +851,44 @@ index fdaaaf3c..26c547f2 100644
  
          if (ammo > 0)
          {
+diff --git a/source/weapon/grenade.c b/source/weapon/grenade.c
+index de102c62..78b535f5 100644
+--- a/source/weapon/grenade.c
++++ b/source/weapon/grenade.c
+@@ -14,6 +14,9 @@
+ #include "okajima/chafgrnd.h"
+ #include "okajima/stngrnd.h"
+ #include "strcode.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ extern BLAST_DATA    blast_data_8009F4B8[8];
+ 
+@@ -172,6 +175,23 @@ static void Act( Work *work )
+             tenage_vec1.vx = world->t[ 0 ];
+             tenage_vec1.vy = world->t[ 1 ];
+             tenage_vec1.vz = world->t[ 2 ];
++#ifdef MGS_NATIVE
++            /* VR: the grenade leaves the player's hand along the arc shown in the headset. */
++            if ( work->root_ctrl == GM_PlayerControl )
++            {
++                int vr_from[ 3 ], vr_step[ 3 ];
++
++                if ( MgsVrLob( vr_from, vr_step ) )
++                {
++                    tenage_vec1.vx = vr_from[ 0 ];
++                    tenage_vec1.vy = vr_from[ 1 ];
++                    tenage_vec1.vz = vr_from[ 2 ];
++                    tenage_vec2.vx = vr_step[ 0 ];
++                    tenage_vec2.vy = vr_step[ 1 ];
++                    tenage_vec2.vz = vr_step[ 2 ];
++                }
++            }
++#endif
+             tenage = NewTenage( &tenage_vec1,
+                                 &tenage_vec2,
+                                 work->time,
 diff --git a/source/weapon/rcm.c b/source/weapon/rcm.c
 index 828fbf05..f8cc8dbe 100644
 --- a/source/weapon/rcm.c

@@ -3,6 +3,7 @@
 #include "mgs_vr.h"
 #include "transport.h"
 #include "game/game.h"
+#include "libhzd/libhzd.h"
 #include <psyz/input.h>
 #include <stdio.h>
 #include <stdint.h>
@@ -12,10 +13,12 @@
  * Wire layout (protocol command MGS_GODOT_VR):
  *   native -> Godot: schema, view flags, native eye (x, y, z), Snake facing (x, z) * 4096,
  *                   floor height, body position (x, z), held weapon/item scene instance,
- *                   weapon, magazine, magazine size, total ammo, grabbable guards (count + 4 centres), stance
+ *                   weapon, magazine, magazine size, total ammo, grabbable guards (count + 4 centres), stance,
+ *                   item, grenade arc hit point (3) and frames | kind
  *   Godot -> native: schema, pose flags, head forward (3), move reference (2), stick (2),
  *                   room-scale body shift (2), right-hand aim (3) and muzzle (3), grab facing (2), punch fist (3),
- *                   requests: weapon, item, use item, magazine count (-2 = none)
+ *                   requests: weapon, item, use item, magazine count (-2 = none),
+ *                   grenade release point (3) and velocity per game frame (3)
  * Both directions use native world axes; Godot converts to and from its own space.
  */
 typedef struct {
@@ -30,6 +33,8 @@ typedef struct {
     int32_t targets[MGS_VR_TARGETS * 3];
     uint32_t stance; /* 0 standing, 1 crouching, 2 crawling */
     int32_t item;    /* equipped item (GM_Item) */
+    int32_t lob_land[3]; /* where the aimed grenade arc first hits the map */
+    int32_t lob_hit;     /* 0 no hit; else frames to the hit | (1 floor, 2 wall) << 16 */
 } VrState;
 
 typedef struct {
@@ -43,9 +48,12 @@ typedef struct {
     float face[2];
     float punch[3];
     int32_t requests[4];
+    float lob_from[3];
+    float lob_step[3];
 } VrReply;
 
-_Static_assert(sizeof(VrState) == 120 && sizeof(VrReply) == 104, "VR wire layout");
+/* The reply fills the transport's whole deferred result buffer (32 words). */
+_Static_assert(sizeof(VrState) == 136 && sizeof(VrReply) == 128, "VR wire layout");
 
 /* Scene captures can repeat before the next exchange (loading); keep one request in flight. */
 static int pending;
@@ -72,7 +80,57 @@ static void ReceivePose(const void *data)
     memcpy(pose.face, reply.face, sizeof(pose.face));
     memcpy(pose.punch, reply.punch, sizeof(pose.punch));
     memcpy(pose.requests, reply.requests, sizeof(pose.requests));
+    memcpy(pose.lob_from, reply.lob_from, sizeof(pose.lob_from));
+    memcpy(pose.lob_step, reply.lob_step, sizeof(pose.lob_step));
     MgsVrSetPose(&pose);
+}
+
+static short ClampShort(int value)
+{
+    return (short)(value < -32767 ? -32767 : value > 32767 ? 32767 : value);
+}
+
+/*
+ * The aimed grenade arc, stepped exactly like bullet/tenage.c moves a thrown grenade
+ * (position += step, then step.vy -= 16, once per game frame), checked against the map's
+ * floors and walls segment by segment. The headset draws the dotted arc up to this point.
+ */
+#define LOB_FRAMES 150
+
+static int32_t PredictLob(int32_t land[3])
+{
+    int     from[3], step[3], frame;
+    SVECTOR a, b;
+    HZD_HDL *hzd;
+
+    if (!MgsVrLob(from, step) || !GM_PlayerControl || !GM_PlayerControl->map)
+        return 0;
+    hzd = GM_PlayerControl->map->hzd;
+    if (!hzd)
+        return 0;
+    a.vx = ClampShort(from[0]);
+    a.vy = ClampShort(from[1]);
+    a.vz = ClampShort(from[2]);
+    for (frame = 1; frame <= LOB_FRAMES; ++frame)
+    {
+        b.vx = ClampShort(a.vx + step[0]);
+        b.vy = ClampShort(a.vy + step[1]);
+        b.vz = ClampShort(a.vz + step[2]);
+        if (HZD_OnlineHazardCheck(hzd, &a, &b, HZD_CHK_ALL, HZD_SEG_NO_COLLIDE))
+        {
+            HZD_GetOnlinePoint(&b);
+            land[0] = b.vx;
+            land[1] = b.vy;
+            land[2] = b.vz;
+            return frame | ((HZD_HAZARD_IS_WALL(HZD_GetOnlineHazard()) ? 2 : 1) << 16);
+        }
+        if (b.vx == a.vx + step[0] && b.vy == a.vy + step[1] && b.vz == a.vz + step[2])
+            a = b;
+        else
+            return 0; /* left the map's coordinate range */
+        step[1] -= MGS_VR_LOB_GRAVITY;
+    }
+    return 0;
 }
 
 /*
@@ -117,6 +175,7 @@ void MgsGodotPublishVr(void)
     state.target_count = MgsVrGetTargets(state.targets);
     state.stance = (GM_PlayerStatus & PLAYER_GROUND) ? 2 : (GM_PlayerStatus & PLAYER_SQUAT) ? 1 : 0;
     state.item = GM_Item;
+    state.lob_hit = PredictLob(state.lob_land);
     if (GM_GameLevel < 0)
         flags |= MGS_VR_VIEW_VERY_EASY;
     state.flags = flags;

@@ -30,6 +30,15 @@ Godot owns the OpenXR session.
   height adjustment: positive raises the player (if the feet sink into the floor).
 - **Guns.** SOCOM and FA-MAS use the godot-nxr Glock 17 and M4A1 models (`vr_guns.gd`,
   `vr_guns_LICENSE.md`), seated on the grip pose with their own magazine well and slide.
+- **Grenades.** Hold the grenade in the right hand; pinch the ring with the left hand (grip or
+  trigger, palm within ~11 cm of the ring) and pull it about 4.5 cm away. With the pin out
+  Square is held (the game readies the throw and its fuse starts, as in the original), and a
+  dotted arc with a landing ring shows where the grenade lands. Open the right hand or pull the
+  right trigger to throw: `vr_ordnance.gd` sends the release point and velocity per game frame
+  (`MGS_VR_LOB_VALID`, reply bytes 104-127), `weapon/grenade.c` starts the native grenade with
+  them, and the native side predicts the first floor/wall hit of that arc (`HZD_OnlineHazardCheck`,
+  state bytes 120-135) for the ring. The grenade stays equipped for 1.5 s after the release so
+  Snake's throw animation can let go of it.
 - **Room-scale.** Leaning up to about 15 cm only moves the view. Stepping further moves
   Snake (no walking animation) under your head, at most ~13 cm per frame, through the
   normal collision step in `GM_ActControl`, so walls stop him. The request is the absolute

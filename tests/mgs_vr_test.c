@@ -43,6 +43,25 @@ int main(void)
     MgsVrSetPose(&pose);
     assert(MgsVrStickBytes(&lx, &ly) && lx == 128 && ly == 255);
 
+    /* Grenade arc: only with the lob flag, rounded and clamped to a hand throw. */
+    {
+        int from[3], step[3];
+
+        pose = Pose(0.0f, 0.0f, 1.0f, 0.0f, 0.0f);
+        MgsVrSetPose(&pose);
+        assert(!MgsVrLob(from, step));
+        pose.flags |= MGS_VR_LOB_VALID;
+        pose.lob_from[0] = 100.4f; pose.lob_from[1] = 1500.0f; pose.lob_from[2] = -40000.0f;
+        pose.lob_step[0] = 0.0f; pose.lob_step[1] = 120.6f; pose.lob_step[2] = 900.0f;
+        MgsVrSetPose(&pose);
+        assert(MgsVrLob(from, step));
+        assert(from[0] == 100 && from[1] == 1500 && from[2] == -32000);
+        assert(step[0] == 0 && step[1] == 121 && step[2] == 400);
+        pose.lob_step[1] = NAN;
+        MgsVrSetPose(&pose);
+        assert(!MgsVrLob(from, step) && MgsVrHeadDirection(&yaw, NULL));
+    }
+
     /* Non-finite poses are rejected. */
     pose = Pose(NAN, 0.0f, 1.0f, 0.5f, 0.5f);
     MgsVrSetPose(&pose);

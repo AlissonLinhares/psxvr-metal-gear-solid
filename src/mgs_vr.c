@@ -71,8 +71,29 @@ void MgsVrSetPose(const MgsVrPose *next)
         if (pose.requests[index] != MGS_VR_KEEP)
             requests[index] = pose.requests[index];
     for (index = 0; index < 3; ++index)
+    {
         if (!Finite(pose.punch[index]))
             pose.punch[index] = 0.0f;
+        if (!Finite(pose.lob_from[index]) || !Finite(pose.lob_step[index]))
+            pose.flags &= ~MGS_VR_LOB_VALID;
+    }
+}
+
+int MgsVrLob(int from[3], int step[3])
+{
+    unsigned index;
+
+    if (!MgsVrGetPose(NULL) || !(pose.flags & MGS_VR_LOB_VALID))
+        return 0;
+    for (index = 0; index < 3; ++index)
+    {
+        if (from)
+            from[index] = (int)lrintf(Clamp(pose.lob_from[index], -32000.0f, 32000.0f));
+        /* A hand throw, not a cannon: at most 400 units (40 cm) per game frame. */
+        if (step)
+            step[index] = (int)lrintf(Clamp(pose.lob_step[index], -400.0f, 400.0f));
+    }
+    return 1;
 }
 
 void MgsVrTakeRequests(int out[4])

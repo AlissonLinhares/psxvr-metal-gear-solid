@@ -50,7 +50,8 @@ in the headset. Nothing below is a full playthrough.
 - [ ] Two-handed support grip (left hand on the FAMAS/PSG1/Stinger steadies the aim).
 - [ ] Tune magazine well / slide positions per weapon model (now one generic offset).
 - [ ] Visual recoil kick per weapon (haptics done).
-- [ ] Grenades: throw with the real hand velocity (native throw strength and direction).
+- [x] Grenades: thrown along an aimed arc (dotted preview + landing ring, native grenade uses
+  the same release point and velocity). Not yet tested in the headset.
 - [ ] Claymore / C4: place where the hand puts it; C4 detonation button.
 - [ ] Nikita: steer the missile with the right hand.
 - [ ] Scopes (PSG1, Stinger, binoculars, camera): bring to the eye to enter the native

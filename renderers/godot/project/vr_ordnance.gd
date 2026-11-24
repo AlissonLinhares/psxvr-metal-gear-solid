@@ -1,10 +1,13 @@
 extends Node3D
 ## VR grenades, C4 and claymores, handled like the real things (models: assets/vr_models).
 ##
-##  - Grenades (frag, stun, chaff): held in the right hand. The left hand grabs the ring and
-##    pulls the pin out; only then does the hand "hold the spoon" (Square held, the game
-##    readies the throw). Opening the right hand lets the spoon fly and throws (Square
-##    released). Without pulling the pin nothing happens.
+##  - Grenades (frag, stun, chaff): held in the right hand. The left hand pinches the ring
+##    (grip or trigger) and pulls the pin out; only then does the hand "hold the spoon"
+##    (Square held, the game readies the throw, its fuse runs as in the original). A dotted
+##    arc shows where the grenade lands. Opening the right hand or pulling the right trigger
+##    lets the spoon fly and throws (Square released): the native grenade leaves the hand
+##    along that same arc (MGS_VR_LOB_VALID, weapon/grenade.c). Without the pin out nothing
+##    happens.
 ##  - C4: the block is held in the right hand, the trigger sets it (Square). The remote sits in
 ##    the free left hand: flip the cover and press with the left trigger (Circle) to detonate.
 ##  - Claymore: legs fold while carried, the trigger plants it (Square).
@@ -24,9 +27,33 @@ const MODELS := {
 	6: {"kind": C4, "file": "vr_c4"},
 	5: {"kind": CLAYMORE, "file": "vr_claymore"},
 }
-const RING_REACH := 0.07
-const PIN_PULL := 0.05
+## The left hand (palm, or the glove at its pin pose) must be this close to the ring (m).
+const RING_REACH := 0.11
+## The pin is out once the left hand has pulled it this far from the grenade (m).
+const PIN_PULL := 0.045
 const PULSE := 0.12
+## Throw: native units per game frame; Snake's own throw is about 197 (bullet/tenage.c gravity 16).
+const THROW_SPEED := 210.0
+## The arc leaves a little above the line the hand points along.
+const THROW_LIFT := 0.18
+const GRAVITY := 16.0
+## Square stays pressed at least this long after the pin comes out, so the game sees the
+## throw being readied even on a very quick throw.
+const MIN_READY := 0.2
+## After the release the weapon stays drawn this long: Snake's throw animation lets go of the
+## grenade a few frames after Square is released.
+const THROW_HOLD := 1.5
+const ARC_FRAMES := 150
+const ARC_FALLBACK_FRAMES := 45
+## Dotted arc (tracked metres, so it looks the same at any world size).
+const DOT_SPACING := 0.1
+const DOT_RADIUS := 0.0075
+const DOT_FLOW := 0.3
+const MAX_DOTS := 120
+## Landing ring radius in game metres (it marks a place in the world).
+const RING_RADIUS := 0.3
+const COLORS := {2: Color(1.0, 0.58, 0.22), 7: Color(1.0, 0.97, 0.7), 8: Color(0.55, 0.9, 1.0)}
+const NATIVE_TO_GODOT := Vector3(0.001, -0.001, -0.001)
 
 var layer := 1
 var left: XRController3D
@@ -51,6 +78,20 @@ var left_grip_was := false
 var left_trigger_was := false
 var right_trigger_was := false
 var _materials: Dictionary = {}
+## Grenade arc in native world units: release point and velocity per game frame.
+var lob_from := Vector3.ZERO
+var lob_step := Vector3.ZERO
+var lob_aimed := false
+## Native prediction (VrState): frames to the first map hit | kind << 16 (1 floor, 2 wall).
+var land_hit := 0
+var land_point := Vector3.ZERO
+var armed_at := 0.0
+var ready_until := 0.0
+var throw_until := 0.0
+var next_tick := 0.0
+var arc_dots: MultiMeshInstance3D
+var arc_ring: MeshInstance3D
+var arc_material: StandardMaterial3D
 
 static func has_model(id: int) -> bool:
 	return MODELS.has(id)
@@ -63,22 +104,34 @@ func setup(vr_layer: int, left_controller: XRController3D, right_controller: XRC
 	right_hand = right_glove
 
 ## Called every frame. active: gameplay and the right hand holds the equipped weapon.
-## left_free: the left hand holds nothing (the C4 remote goes there).
-func update(active: bool, native_weapon: int, left_free: bool, now: float, delta: float) -> void:
+## left_free: the left hand holds nothing (the C4 remote goes there). gameplay: false while
+## the Codec, a menu or a cutscene pauses the hands (an armed grenade is not thrown then).
+func update(active: bool, native_weapon: int, left_free: bool, now: float, delta: float, gameplay: bool = true) -> void:
 	_update_flying(delta)
 	if native_weapon != weapon:
-		_clear()
+		# Put away or swapped: a grenade already in the air keeps its arc until it has left.
+		if not (state == "thrown" and now < throw_until): _clear()
 		weapon = native_weapon
+		if state != "thrown": state = "safe"
+	if state == "thrown" and now >= throw_until:
 		state = "safe"
+		lob_aimed = false
 	held = active and MODELS.has(weapon) and right != null and right.get_has_tracking_data()
 	if not held:
 		# Opening the hand with the pin out throws: the spoon flies off.
-		if state == "armed" and model != null: _release_spoon()
+		if state == "armed" and model != null and gameplay: _throw(now)
+		if state == "pulling": _pin_back()
 		if model != null: model.visible = false
 		if remote != null: remote.visible = false
 		left_grip_was = false
+		_hide_arc()
 		return
-	if state == "thrown": state = "safe"
+	if state == "thrown":
+		# The grenade has left the hand; the next one appears once the throw is over.
+		if model != null: model.visible = false
+		_hide_arc()
+		right_trigger_was = right.get_float(&"trigger") > 0.6
+		return
 	if model == null: _build()
 	if model == null: return
 	model.visible = true
@@ -96,57 +149,277 @@ func update(active: bool, native_weapon: int, left_free: bool, now: float, delta
 
 ## Replace the hand's Square (and add Circle) while an ordnance weapon is held.
 func filter(bits: int, now: float) -> int:
-	if not held: return bits
+	# The pin is out: Square readies the throw; releasing it throws (also after the hand opened,
+	# once the game has had time to see the throw readied).
+	var readied := _is_grenade() and (state == "armed" or (state == "thrown" and now < ready_until))
+	if not held: return bits | (PAD_SQUARE if readied else 0)
 	bits &= ~PAD_SQUARE
-	var kind: String = MODELS[weapon].kind
-	if kind == GRENADE and state == "armed": bits |= PAD_SQUARE
-	if kind != GRENADE and now < square_until: bits |= PAD_SQUARE
+	if readied: bits |= PAD_SQUARE
+	if not _is_grenade() and now < square_until: bits |= PAD_SQUARE
 	if now < circle_until: bits |= PAD_CIRCLE
 	return bits
 
-## True while the left hand is busy with the pin or the remote (other grabs keep off).
+## True while the left hand is busy with the pin or the remote (other grabs keep off). A left
+## hand reaching for the ring is claimed too, so the chest radar or a guard grab never wins.
 func claims(side: String) -> bool:
 	if not held or side != "left": return false
-	return state == "pulling" or (remote != null and remote.visible)
+	if _is_grenade(): return state == "pulling" or (state == "safe" and _ring_near())
+	return remote != null and remote.visible
+
+## The weapon stays drawn while a grenade is readied or still leaving the hand (vr_inventory.gd
+## delays putting it away), or the game would cancel the throw.
+func keeps_weapon() -> bool:
+	var now := Time.get_ticks_usec() / 1000000.0
+	return _is_grenade() and (state == "armed" or (state == "thrown" and now < throw_until))
+
+## The arc sent to the game (MGS_VR_LOB_VALID): aimed while armed, frozen once thrown.
+func lob_active() -> bool:
+	return lob_aimed and _is_grenade() and (state == "armed" or state == "thrown")
+
+## Native arc prediction from the VR state: first map hit (native units) and frames | kind << 16.
+func set_landing(hit: int, point: Vector3) -> void:
+	land_hit = hit
+	land_point = point
+
+func _is_grenade() -> bool:
+	return MODELS.has(weapon) and MODELS[weapon].kind == GRENADE
 
 func _update_grenade(now: float) -> void:
-	var left_grip := left.get_float(&"grip") > 0.6
-	var pressed := left_grip and not left_grip_was
-	left_grip_was = left_grip
+	var left_pinch := left.get_float(&"grip") > 0.6 or left.get_float(&"trigger") > 0.6
+	var pressed := left_pinch and not left_grip_was
+	left_grip_was = left_pinch
+	var right_trigger := right.get_float(&"trigger") > 0.6
 	var pin: Node3D = parts.get("Pin")
 	var hand := _palm(left, left_hand)
-	if state == "safe" and pressed and pin != null and hand.distance_to(_marker_world("RingGrab")) < RING_REACH * world_scale:
+	if state == "safe" and pressed and pin != null and _ring_near():
 		state = "pulling"
-		pull_start = hand
+		pull_start = model.global_transform.affine_inverse() * hand
+		left.trigger_haptic_pulse(&"haptic", 0.0, 0.25, 0.03, 0.0)
 	if state == "pulling":
-		if not left_grip:
-			state = "safe"
-			pin.transform = parts.pin_rest
+		if not left_pinch or pin == null:
+			_pin_back()
 		else:
-			var pulled := hand.distance_to(pull_start)
+			# Measured on the grenade: pulling both hands apart works as well as pulling the left.
+			var local := model.global_transform.affine_inverse() * hand
+			var pulled := local.distance_to(pull_start)
 			# The pin slides out along its own axis as the hand pulls away.
-			pin.transform = (parts.pin_rest as Transform3D).translated(Vector3(minf(pulled / world_scale, PIN_PULL), 0, 0))
+			pin.transform = (parts.pin_rest as Transform3D).translated(Vector3(minf(pulled, PIN_PULL), 0, 0))
 			# The left glove pinches the ring and follows the pin (vr_grips.json "pin").
 			var pin_grip := VrGrips.pose(_grips_key(), "pin")
 			if not pin_grip.is_empty() and left_hand != null:
 				var travel := (pin.get_parent() as Node3D).global_transform * pin.transform * (parts.pin_rest as Transform3D).affine_inverse() * (pin.get_parent() as Node3D).global_transform.affine_inverse()
 				left_hand.hold_fingers(travel * model.global_transform * VrGrips.hand(pin_grip), VrGrips.fingers(pin_grip, "left"))
-			if pulled > PIN_PULL * world_scale:
+			if pulled > PIN_PULL:
 				state = "armed"
-				_fly(pin, (hand - pull_start).normalized() * 0.5)
+				armed_at = now
+				next_tick = now + 1.0
+				# A trigger already held does not throw: only a new pull does.
+				right_trigger_was = right_trigger
+				var away := model.global_transform.basis * (local - pull_start)
+				_fly(pin, (away.normalized() if away.length_squared() > 1e-8 else Vector3.ZERO) * 0.5 * world_scale)
 				parts.erase("Pin")
 				left.trigger_haptic_pulse(&"haptic", 0.0, 0.6, 0.06, 0.0)
 				right.trigger_haptic_pulse(&"haptic", 0.0, 0.3, 0.04, 0.0)
+	if state != "armed":
+		right_trigger_was = right_trigger
+		_hide_arc()
+		return
+	# Armed: the right trigger throws as well as opening the hand.
+	if right_trigger and not right_trigger_was:
+		right_trigger_was = right_trigger
+		_throw(now)
+		return
+	right_trigger_was = right_trigger
+	_aim_lob()
+	_draw_arc(now)
+	# The fuse runs from the moment the throw is readied (as in the original): a light tick
+	# every second reminds the hand that holds it.
+	if now >= next_tick:
+		next_tick = now + 1.0
+		right.trigger_haptic_pulse(&"haptic", 0.0, 0.15, 0.02, 0.0)
 
-func _release_spoon() -> void:
+## The left hand is at the ring: its palm near the ring marker, or the glove near the
+## vr_grips.json "pin" pose (where the hand sits when it pinches the ring).
+func _ring_near() -> bool:
+	if model == null or not parts.has("Pin") or left == null or not left.get_has_tracking_data(): return false
+	var reach := RING_REACH * world_scale
+	if _palm(left, left_hand).distance_to(_marker_world("RingGrab")) < reach: return true
+	var pin_grip := VrGrips.pose(_grips_key(), "pin")
+	if pin_grip.is_empty() or left_hand == null: return false
+	var wanted := (model.global_transform * VrGrips.hand(pin_grip)).origin
+	return left_hand.rest_global().origin.distance_to(wanted) < reach
+
+## The pin slips back in (the ring was let go before it came out).
+func _pin_back() -> void:
+	state = "safe"
+	var pin: Node3D = parts.get("Pin")
+	if pin != null and parts.has("pin_rest"): pin.transform = parts.pin_rest
+
+## Release point and velocity (native units per game frame) from the grenade in the right hand,
+## along where the controller points, slightly lifted.
+func _aim_lob() -> void:
+	if model == null or right == null: return
+	var forward := -right.global_transform.basis.z
+	if forward.length_squared() < 1e-8: return
+	var direction := _native(forward.normalized())
+	direction.y += THROW_LIFT
+	lob_from = _native(model.global_transform.origin) * 1000.0
+	lob_step = direction.normalized() * THROW_SPEED
+	lob_aimed = true
+
+## The spoon flies off and the grenade leaves the hand along the aimed arc.
+func _throw(now: float) -> void:
+	if model == null: return
+	if not lob_aimed: _aim_lob()
 	var spoon: Node3D = parts.get("Spoon")
 	if spoon != null:
-		_fly(spoon, model.global_transform.basis.y.normalized() * 1.5)
+		_fly(spoon, model.global_transform.basis.y.normalized() * 1.5 * world_scale)
 		parts.erase("Spoon")
 	state = "thrown"
-	# A new grenade is drawn next time: rebuild the model with pin and spoon.
+	ready_until = maxf(now, armed_at + MIN_READY)
+	throw_until = now + THROW_HOLD
+	right.trigger_haptic_pulse(&"haptic", 0.0, 0.7, 0.08, 0.0)
+	_hide_arc()
+	# The game draws the grenade in flight; the next one in the hand is a fresh model (pin + spoon).
 	model.queue_free()
 	model = null
+	parts = {}
+
+## Native world units <-> Godot renderer space (vr_rig.gd NATIVE_TO_GODOT).
+static func _native(godot: Vector3) -> Vector3:
+	return Vector3(godot.x, -godot.y, -godot.z)
+
+## Positions of the arc (native units), one per game frame, as bullet/tenage.c moves a grenade.
+static func arc_points(from: Vector3, step: Vector3, frames: int) -> PackedVector3Array:
+	var points := PackedVector3Array()
+	var at := from
+	var velocity := step
+	for frame in frames + 1:
+		points.append(at)
+		at += velocity
+		velocity.y -= GRAVITY
+	return points
+
+## Where the dotted arc ends: at the native hit (snapped onto this frame's arc), else after a
+## short stretch without a marker. Returns [points (Godot space), hit kind, surface normal].
+func _arc_path() -> Array:
+	var kind := land_hit >> 16
+	var frames := land_hit & 0xffff
+	var native: PackedVector3Array
+	var normal := Vector3.UP
+	if kind > 0 and frames > 0:
+		native = arc_points(lob_from, lob_step, mini(frames + 3, ARC_FRAMES))
+		# The prediction is one game frame old: end the arc where it passes closest to the hit.
+		var best := INF
+		var best_at := native.size() - 1
+		var best_point := native[best_at]
+		for index in native.size() - 1:
+			for part in 4:
+				var point := native[index].lerp(native[index + 1], part / 4.0)
+				var distance := point.distance_squared_to(land_point)
+				if distance < best:
+					best = distance
+					best_at = index
+					best_point = point
+		if best > 600.0 * 600.0:
+			# Too far from this frame's arc (the hand moved fast): wait for the next prediction.
+			kind = 0
+			native = arc_points(lob_from, lob_step, ARC_FALLBACK_FRAMES)
+		else:
+			native.resize(best_at + 1)
+			native.append(best_point)
+			if kind == 2:
+				var along := lob_step + Vector3.DOWN * GRAVITY * best_at
+				normal = Vector3(-along.x, 0, -along.z).normalized() if Vector2(along.x, along.z).length() > 1.0 else Vector3.UP
+	else:
+		kind = 0
+		native = arc_points(lob_from, lob_step, ARC_FALLBACK_FRAMES)
+	var points := PackedVector3Array()
+	for point in native: points.append(point * NATIVE_TO_GODOT)
+	return [points, kind, _native(normal)]
+
+func _draw_arc(now: float) -> void:
+	_ensure_arc()
+	var path := _arc_path()
+	var points: PackedVector3Array = path[0]
+	var kind: int = path[1]
+	var color: Color = COLORS.get(weapon, Color.WHITE)
+	arc_material.albedo_color = color
+	arc_material.emission = color
+	# Dots evenly spaced along the arc, drifting from the hand towards the landing point.
+	var spacing := DOT_SPACING * world_scale
+	var offset := fmod(now * DOT_FLOW * world_scale, spacing)
+	var skip := 0.06 * world_scale
+	var dot := Basis.IDENTITY.scaled(Vector3.ONE * world_scale)
+	var transforms: Array[Transform3D] = []
+	var walked := 0.0
+	var next := offset + skip
+	for index in points.size() - 1:
+		var a := points[index]
+		var b := points[index + 1]
+		var length := a.distance_to(b)
+		while next <= walked + length and transforms.size() < MAX_DOTS:
+			transforms.append(Transform3D(dot, a.lerp(b, (next - walked) / maxf(length, 1e-6))))
+			next += spacing
+		walked += length
+	var multimesh := arc_dots.multimesh
+	multimesh.visible_instance_count = transforms.size()
+	for index in transforms.size(): multimesh.set_instance_transform(index, transforms[index])
+	arc_dots.visible = true
+	arc_ring.visible = kind > 0
+	if kind > 0:
+		var normal: Vector3 = path[2]
+		var side := normal.cross(Vector3.FORWARD if absf(normal.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT).normalized()
+		var pulse := 1.0 + 0.08 * sin(now * 7.0)
+		var basis := Basis(side, normal, side.cross(normal)).scaled(Vector3.ONE * pulse)
+		arc_ring.global_transform = Transform3D(basis, points[points.size() - 1] + normal * 0.015)
+
+func _hide_arc() -> void:
+	if arc_dots != null: arc_dots.visible = false
+	if arc_ring != null: arc_ring.visible = false
+
+func _ensure_arc() -> void:
+	if arc_dots != null: return
+	arc_material = StandardMaterial3D.new()
+	arc_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	arc_material.emission_enabled = true
+	arc_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	arc_material.albedo_color = Color.WHITE
+	var sphere := SphereMesh.new()
+	sphere.radius = DOT_RADIUS
+	sphere.height = DOT_RADIUS * 2.0
+	sphere.radial_segments = 8
+	sphere.rings = 4
+	sphere.material = arc_material
+	var multimesh := MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.mesh = sphere
+	multimesh.instance_count = MAX_DOTS
+	multimesh.visible_instance_count = 0
+	arc_dots = MultiMeshInstance3D.new()
+	arc_dots.name = "GrenadeArc"
+	arc_dots.multimesh = multimesh
+	arc_dots.top_level = true
+	arc_dots.layers = layer
+	arc_dots.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# The dots move every frame: no culling box to keep up to date.
+	arc_dots.extra_cull_margin = 16384.0
+	add_child(arc_dots)
+	arc_dots.global_transform = Transform3D.IDENTITY
+	var torus := TorusMesh.new()
+	torus.inner_radius = RING_RADIUS * 0.86
+	torus.outer_radius = RING_RADIUS
+	torus.rings = 32
+	torus.ring_segments = 6
+	torus.material = arc_material
+	arc_ring = MeshInstance3D.new()
+	arc_ring.name = "GrenadeLanding"
+	arc_ring.mesh = torus
+	arc_ring.top_level = true
+	arc_ring.layers = layer
+	arc_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(arc_ring)
+	_hide_arc()
 
 func _update_c4(left_free: bool, now: float) -> void:
 	var trigger := right.get_float(&"trigger") > 0.6
@@ -272,6 +545,8 @@ func _clear() -> void:
 	remote = null
 	parts = {}
 	remote_cover_open = false
+	lob_aimed = false
+	_hide_arc()
 
 ## Loose parts (pin, spoon) fall away and disappear.
 func _fly(node: Node3D, velocity: Vector3) -> void:

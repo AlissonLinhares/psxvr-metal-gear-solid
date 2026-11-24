@@ -88,6 +88,10 @@ var backpack := VrBackpackPanel.new()
 var ordnance_models := VrOrdnance.new()
 # Set by the rig: returns the game's inventory artwork (inventory_art.gd) once the UI is loaded.
 var inventory_art := Callable()
+# Set by the rig: true while the weapon must stay drawn although the hand opened (a grenade
+# leaving the hand). Putting it away waits until then.
+var keep_weapon := Callable()
+var pending_unequip := -1
 var hover_card := -1
 var holster_boxes: Array = []
 var holster_views: Array = [null, null]
@@ -344,6 +348,12 @@ func update(active: bool, now: float, delta: float, magazine_busy: Callable) -> 
 	if not adopted:
 		_adopt_equipped()
 		adopted = true
+	if pending_unequip >= 0 and not (keep_weapon.is_valid() and bool(keep_weapon.call())):
+		# The thrown grenade has left: now the empty hand puts the weapon away (unless it took
+		# a weapon again meanwhile).
+		var holding_again: bool = hands.right.state == "object" and hands.right.side == WEAPON
+		if not holding_again and _equipped(WEAPON) == pending_unequip: _queue("equip", WEAPON, -1)
+		pending_unequip = -1
 	var bits := 0
 	var backpack_hand := ""
 	for side in ["left", "right"]:
@@ -546,7 +556,8 @@ func _release(side: String, position: Vector3) -> void:
 			holster[object_side] = -1
 		# The hand is left empty: put the weapon away, switch the held item off (not worn ones).
 		if object_side == WEAPON and _equipped(WEAPON) == id:
-			_queue("equip", WEAPON, -1)
+			if keep_weapon.is_valid() and bool(keep_weapon.call()): pending_unequip = id
+			else: _queue("equip", WEAPON, -1)
 		elif object_side == ITEM and _equipped(ITEM) == id and not worn.has(id):
 			_queue("equip", ITEM, -1)
 	hand.state = "empty"

@@ -26,7 +26,8 @@ enum {
     MGS_VR_MAG_INSERT = 32u,    /* event: a new magazine was inserted and the slide racked */
     MGS_VR_PUNCHED = 64u,       /* event: an empty-hand punch was thrown */
     MGS_VR_FACE_VALID = 128u,   /* face[]: turn Snake towards the reaching hand (grabs) */
-    MGS_VR_THROW = 256u         /* event: the held guard was flung: throw him */
+    MGS_VR_THROW = 256u,        /* event: the held guard was flung: throw him */
+    MGS_VR_LOB_VALID = 512u     /* lob_*: a grenade leaves the hand along this arc when thrown */
 };
 
 enum {
@@ -46,6 +47,8 @@ typedef struct {
     float face[2];      /* direction to face (x, z) while grabbing, native world axes */
     float punch[3];     /* fist position of the last punch, native world units */
     int requests[4];    /* weapon, item, item to use, magazine count; MGS_VR_KEEP = none */
+    float lob_from[3];  /* grenade release point, native world units */
+    float lob_step[3];  /* grenade velocity, native units per game frame */
 } MgsVrPose;
 
 void MgsVrConfigure(int enabled);
@@ -84,6 +87,14 @@ int MgsVrGetTargets(int centres[MGS_VR_TARGETS * 3]);
 int MgsVrFaceDirection(int *yaw);
 /* Full 3D aim ray of the right hand during first-person gameplay: direction and muzzle. */
 int MgsVrAimRay(float direction[3], int position[3]);
+
+/*
+ * VR grenades leave the hand along the arc the player aimed (dotted in the headset): release
+ * point and velocity per game frame. 0 when no grenade arc is aimed.
+ */
+int MgsVrLob(int from[3], int step[3]);
+/* Same gravity as bullet/tenage.c: the arc drops 16 units per frame, every frame. */
+#define MGS_VR_LOB_GRAVITY 16
 
 /* Head direction in native angle units (0..4095); 0 when no pose is available. */
 int MgsVrHeadDirection(int *yaw, int *pitch);

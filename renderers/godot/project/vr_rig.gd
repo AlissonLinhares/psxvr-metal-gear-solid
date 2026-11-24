@@ -22,7 +22,8 @@ const AIM_VALID := 8
 const PUNCHED := 64
 const FACE_VALID := 128
 const THROW := 256
-const REPLY_BYTES := 104
+const LOB_VALID := 512
+const REPLY_BYTES := 128
 # Muzzle: bullets leave this far in front of the right controller.
 const MUZZLE_DISTANCE := 0.15
 # Punch: a closed fist (trigger + grip) moving faster than this pulses Circle (punch/kick combo,
@@ -188,6 +189,8 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 	inventory.setup(VR_LAYER, scene_view, inventory_actions, flat_texture, head, left, right)
 	inventory.radar_rect = radar_rect
 	inventory.inventory_art = inventory_art
+	# A readied grenade keeps the weapon drawn until it has left the hand.
+	inventory.keep_weapon = ordnance.keeps_weapon
 	inventory.set_palms(left_hand.palm_in_controller, right_hand.palm_in_controller)
 	inventory.set_gloves(left_hand, right_hand)
 	inventory.set_radar_texture(radar_texture if radar_texture != null else flat_texture)
@@ -250,6 +253,9 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 				inventory.native_weapon = payload.decode_s32(44)
 			if payload.size() >= 120:
 				inventory.native_item = payload.decode_s32(116)
+			if payload.size() >= 136:
+				# Where the aimed grenade arc first hits the map (native prediction).
+				ordnance.set_landing(payload.decode_s32(132), Vector3(payload.decode_s32(120), payload.decode_s32(124), payload.decode_s32(128)))
 			if payload.size() >= 112:
 				# Grabbable guards, converted to the origin's local space for hand contact.
 				var centres: Array = []
@@ -280,6 +286,7 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 	if throw_pending:
 		flags |= THROW
 		throw_pending = false
+	if ordnance.lob_active(): flags |= LOB_VALID
 	if stick != Vector2.ZERO: flags |= STICK_ACTIVE
 	if wall_hold: flags |= WALL_HOLD
 	if punched:
@@ -331,6 +338,10 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 	reply.encode_s32(92, int(wanted.item))
 	reply.encode_s32(96, int(wanted.use))
 	reply.encode_s32(100, weapon_handler.take_request())
+	# Grenade arc: release point (native units) and velocity per game frame (vr_ordnance.gd).
+	for axis in 3:
+		reply.encode_float(104 + axis * 4, ordnance.lob_from[axis])
+		reply.encode_float(116 + axis * 4, ordnance.lob_step[axis])
 	return reply
 
 static func _to_native(direction: Vector3) -> Vector3:
@@ -555,7 +566,7 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 	# The gun (magazines, slide, support grip) and ordnance (grenade pin, C4 remote) can claim the left hand.
 	var claims := func(side: String) -> bool: return weapon_handler.claims(side) or ordnance.claims(side)
 	var hand_bits := inventory.update(gameplay, now, delta, claims)
-	ordnance.update(gameplay and inventory.holding_weapon(), weapon_handler.weapon, inventory.hand_empty("left"), now, delta)
+	ordnance.update(gameplay and inventory.holding_weapon(), weapon_handler.weapon, inventory.hand_empty("left"), now, delta, gameplay)
 	hand_bits = ordnance.filter(hand_bits, now)
 	left_hand.end_frame()
 	right_hand.end_frame()

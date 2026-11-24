@@ -44,12 +44,31 @@ func run() -> void:
 	ord.held = true
 	check(ord.filter(SQUARE, 0.0) & SQUARE == 0, "Grenade readied with the pin still in")
 	ord.state = "armed"
-	check(ord.filter(0, 0.0) & SQUARE != 0, "Grenade with the pin out not readied")
-	# Opening the hand: the spoon flies off and the grenade is thrown.
+	ord.armed_at = 10.0
+	check(ord.filter(0, 10.0) & SQUARE != 0, "Grenade with the pin out not readied")
+	check(ord.keeps_weapon(), "An armed grenade must keep the weapon drawn")
+	# Aimed arc: native units, released from the grenade, along the controller with some lift.
+	ord._aim_lob()
+	check(ord.lob_active(), "Armed grenade has no arc")
+	check(is_equal_approx(ord.lob_step.length(), VrOrdnance.THROW_SPEED) and ord.lob_step.y > 0.0, "Arc velocity wrong: %s" % ord.lob_step)
+	# The arc follows bullet/tenage.c: +step per frame, then 16 less upwards.
+	var arc := VrOrdnance.arc_points(Vector3(0, 1000, 0), Vector3(0, 100, 150), 3)
+	check(arc.size() == 4 and arc[1] == Vector3(0, 1100, 150) and arc[2] == Vector3(0, 1184, 300) and arc[3] == Vector3(0, 1252, 450), "Arc steps differ from the game: %s" % arc)
+	# The dotted arc ends on the native hit, with the landing ring.
+	ord.set_landing(20 | (1 << 16), ord.lob_from + Vector3(ord.lob_step.x, 0, ord.lob_step.z) * 20.0 + Vector3(0, ord.lob_step.y * 20.0 - 16.0 * 190.0, 0))
+	ord._draw_arc(10.5)
+	check(ord.arc_dots.visible and ord.arc_dots.multimesh.visible_instance_count > 5 and ord.arc_ring.visible, "Dotted arc / landing ring not shown")
+	# Opening the hand: the spoon flies off and the grenade is thrown, Square held a moment
+	# longer so the game sees the throw readied, then released.
 	ord.held = false
-	ord._release_spoon()
+	ord._throw(10.05)
 	check(ord.state == "thrown" and ord.model == null and ord.flying.size() == 1, "Releasing the spoon did not throw")
-	check(ord.filter(SQUARE, 0.0) == SQUARE, "Bits changed while nothing is held")
+	check(ord.filter(0, 10.1) & SQUARE != 0, "Quick throw released Square before the game saw it")
+	check(ord.filter(SQUARE, 10.5) & SQUARE == SQUARE and ord.filter(0, 10.5) & SQUARE == 0, "Bits changed while nothing is held")
+	check(ord.lob_active() and not ord.arc_dots.visible, "Thrown arc must stay frozen for the game, dots hidden")
+	# Once the throw is over the weapon may be put away and a fresh grenade appears.
+	ord.update(false, 2, true, 10.05 + VrOrdnance.THROW_HOLD + 0.1, 0.016)
+	check(ord.state == "safe" and not ord.lob_active(), "Throw did not end")
 
 	# C4: Square pulse when set, Circle only after the cover is open.
 	ord.update(false, 6, true, 0.0, 0.016)
