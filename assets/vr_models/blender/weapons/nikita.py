@@ -1,7 +1,7 @@
 """Nikita: shoulder-fired, remotely steered missile launcher. Original design for this project
 (not copied from any game or product): a breech-loaded launch tube with ribbed reinforcement
 bands, a guidance unit with cooling fins under the front, a fold-out monitor facing the shooter
-on the left, a thumb joystick on the front grip, a radio mast, a tube sight, a carry handle, a
+on the left, a thumb joystick on the right of the guidance unit, above the front grip, a radio mast, a tube sight, a carry handle, a
 rear blast cone.
 
 Sizes are those of real light shoulder-fired launchers (tube ~0.9 m, missile ~0.1 m across).
@@ -204,11 +204,14 @@ blade = [(-0.014, -0.032), (-0.003, -0.032)] + curve((-0.007, -0.042), (-0.009, 
 trigger = slab("Trigger", blade, 0.0036, "steel", bevel=0.0007)
 kit.set_origin(trigger, (0, -0.010, -0.034))
 
-joy_y, joy_z = 0.205, TZ - TR - 0.050
-joystick = kit.join("Joystick", kit.cylinder("Stick", (0.0, joy_y, joy_z), (0.0, joy_y + 0.007, joy_z + 0.020), 0.004, "steel", segments=16),
-                    kit.sphere("StickBoot", (0.0, joy_y, joy_z), 0.009, "rubber", scale=(1, 1, 0.5)),
-                    kit.sphere("StickCap", (0.0, joy_y + 0.008, joy_z + 0.024), 0.008, "rubber"))
-kit.set_origin(joystick, (0.0, joy_y, joy_z))
+# On the right access panel, where the thumb of the front hand rests.
+joy_x, joy_y, joy_z = 0.0394, 0.183, G0 + 0.028
+parts_joy = kit.cylinder("StickBase", (joy_x - 0.001, joy_y, joy_z), (joy_x + 0.003, joy_y, joy_z), 0.0125, "slide", segments=28)
+joystick = kit.join("Joystick", kit.cylinder("Stick", (joy_x, joy_y, joy_z), (joy_x + 0.018, joy_y, joy_z), 0.0036, "steel", segments=16),
+                    kit.sphere("StickBoot", (joy_x + 0.002, joy_y, joy_z), 0.0095, "rubber", scale=(0.6, 1, 1)),
+                    kit.cylinder("StickCap", (joy_x + 0.0165, joy_y, joy_z), (joy_x + 0.0215, joy_y, joy_z), 0.0082, "rubber", segments=24, cap_radius=0.0072))
+kit.set_origin(joystick, (joy_x, joy_y, joy_z))
+launcher = kit.join("Launcher", launcher, parts_joy)
 
 # Missile: 0.7 m long, 0.098 m across, ogive nose with a camera eye, fins and nozzle.
 MR = TR - 0.009

@@ -10,6 +10,7 @@ extends Node3D
 
 const VrGuns = preload("res://vr_guns.gd")
 const VrGrips = preload("res://vr_grips.gd")
+const VrLauncher = preload("res://vr_launcher.gd")
 const VrRounds = preload("res://vr_rounds.gd")
 const VrLaser = preload("res://vr_laser.gd")
 const KEEP := -2
@@ -62,6 +63,7 @@ var round_view: MeshInstance3D
 var laser: VrLaser
 var laser_until := 0.0
 var rounds := VrRounds.new()
+var launcher := VrLauncher.new(self)
 var slide_locked := false
 var racking := false
 var rack_start := 0.0
@@ -194,7 +196,7 @@ func _shot() -> void:
 	recoil = 1.0
 	right.trigger_haptic_pulse(&"haptic", 0.0, 0.9, 0.05, 0.0)
 	if support: left.trigger_haptic_pulse(&"haptic", 0.0, 0.5, 0.05, 0.0)
-	_fire_tracer()
+	if not settings.has("rail"): _fire_tracer()
 	cocked = true
 	if settings.has("calibre"): cases_due += 1
 	cycle = 0.0
@@ -205,6 +207,10 @@ func _shot() -> void:
 		# Last round: guns with a hold-open (settings "locks_open", default true) lock the slide
 		# back until a magazine is in and it is racked; the others close on an empty chamber.
 		chambered = false
+		# A launcher's missile left with the shot: the tube is empty.
+		if settings.get("chambers_on_seat", false) and seated != null:
+			launcher.launch(seated)
+			seated = null
 		slide_locked = settings.get("locks_open", true) and not settings.has("bolt") and settings.has("slide")
 		if slide_locked:
 			slide_back = settings.get("slide_travel", 0.0)
@@ -214,6 +220,7 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 	_update_tracers(now)
 	_update_floor(now, delta)
 	rounds.update(now, delta, world_scale)
+	launcher.update_puffs(delta)
 	held = active and weapon >= 0 and VrGuns.has_model(weapon) and right.get_has_tracking_data()
 	if not held:
 		_drop_gun()
@@ -228,7 +235,7 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 	left_grip_was = left_grip
 	var hand := _left_palm()
 	# B: magazine release.
-	if b_pressed and not b_was and seated != null:
+	if b_pressed and not b_was and seated != null and not launcher.unloading:
 		_eject(now)
 	b_was = b_pressed
 	# Left hand: support grip, slide, new magazine from the pouch, or one from the floor.
@@ -271,7 +278,8 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 	_place_action(now)
 	_update_laser(now)
 	_pose_hands()
-	if hand_magazine != null:
+	if settings.has("rail"): launcher.update(now, delta)
+	if hand_magazine != null and not (settings.has("rail") and launcher.guide(hand)):
 		var mag_pose := VrGrips.pose(settings.get("grips", ""), "magazine")
 		if not mag_pose.is_empty() and left_hand != null:
 			# vr_grips.json: the magazine sits in the left glove at its grip pose (gun frame,
@@ -283,7 +291,7 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 			hand_magazine.global_transform = left.global_transform * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * world_scale), palm) * Transform3D(Basis.IDENTITY, -(settings.well as Vector3))
 		# Push it into the well.
 		var in_gun := gun.global_transform.affine_inverse() * hand
-		if seated == null and in_gun.distance_to(settings.well) < SEAT_DISTANCE:
+		if seated == null and not settings.has("rail") and in_gun.distance_to(settings.well) < SEAT_DISTANCE:
 			seated = hand_magazine
 			seated_rounds = hand_rounds
 			hand_magazine = null
@@ -291,11 +299,6 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 			seated.get_parent().remove_child(seated)
 			gun.add_child(seated)
 			seated.transform = Transform3D.IDENTITY
-			# Launchers (settings "chambers_on_seat"): seating a loaded tube/missile chambers it.
-			if settings.get("chambers_on_seat", false) and not chambered and seated_rounds > 0:
-				seated_rounds -= 1
-				chambered = true
-				slide_locked = false
 			left.trigger_haptic_pulse(&"haptic", 0.0, 0.6, 0.06, 0.0)
 			right.trigger_haptic_pulse(&"haptic", 0.0, 0.6, 0.06, 0.0)
 			_sync()
@@ -376,6 +379,7 @@ func _drop_gun() -> void:
 	hand_magazine = null
 	hand_rounds = 0
 	seated = null
+	launcher.reset()
 	round_view = null
 	laser = null
 	laser_until = 0.0
@@ -523,7 +527,38 @@ func _finish_rack() -> void:
 	right.trigger_haptic_pulse(&"haptic", 0.0, 0.7, 0.08, 0.0)
 	_sync()
 
+## Launchers: the hand's missile goes over to the gun, running home (vr_launcher.gd).
+func seat_missile() -> void:
+	seated = hand_magazine
+	seated_rounds = hand_rounds
+	hand_magazine = null
+	hand_rounds = 0
+	seated.get_parent().remove_child(seated)
+	gun.add_child(seated)
+	left.trigger_haptic_pulse(&"haptic", 0.0, 0.4, 0.15, 0.0)
+	_sync()
+
+## Launchers: the missile is home, the tube can fire.
+func missile_home() -> void:
+	if settings.get("chambers_on_seat", false) and not chambered and seated_rounds > 0:
+		seated_rounds -= 1
+		chambered = true
+		slide_locked = false
+	right.trigger_haptic_pulse(&"haptic", 0.0, 0.7, 0.06, 0.0)
+	_sync()
+
 func _eject(now: float) -> void:
+	# A launcher's chambered round is the missile itself: it slides out, then falls.
+	if settings.has("rail"):
+		if chambered:
+			seated_rounds += 1
+			chambered = false
+		launcher.unload()
+		_sync()
+		return
+	drop_seated(now)
+
+func drop_seated(now: float) -> void:
 	var dropped := seated
 	var left_over := seated_rounds
 	seated = null
@@ -565,7 +600,7 @@ func _update_floor(now: float, delta: float) -> void:
 func _floor_magazine_at(hand: Vector3) -> int:
 	for index in floor_magazines.size():
 		var node: Node3D = floor_magazines[index].node
-		var point: Vector3 = node.global_transform * (settings.get("well", Vector3.ZERO) as Vector3)
+		var point: Vector3 = node.global_transform * _hold_point()
 		if point.distance_to(hand) < REACH * 1.5: return index
 	return -1
 
@@ -577,7 +612,11 @@ func _near_slide(hand: Vector3) -> bool:
 	return gun != null and settings.has("slide_grab") and (gun.global_transform * (settings.slide_grab as Vector3)).distance_to(hand) < REACH
 
 func _near_pouch(hand: Vector3) -> bool:
-	return pouch != null and (_pouch_transform() * (settings.well as Vector3)).distance_to(hand) < REACH * 1.4
+	return pouch != null and (_pouch_transform() * _hold_point()).distance_to(hand) < REACH * 1.4
+
+## Where the hand takes a magazine (its seated frame); guns seat it at "well".
+func _hold_point() -> Vector3:
+	return settings.get("hold", settings.get("well", Vector3.ZERO))
 
 ## Magazine pouch at the front of the belt (the hips hold the item and weapon holsters).
 func _pouch_transform() -> Transform3D:
@@ -587,7 +626,11 @@ func _pouch_transform() -> Transform3D:
 	forward = forward.normalized() if forward.length_squared() > 1e-4 else Vector3.FORWARD
 	var position := Vector3(local.origin.x, maxf(local.origin.y * 0.55, 0.3), local.origin.z) + forward * 0.1
 	var parent := get_parent_node_3d()
-	var pose := Transform3D(Basis.looking_at(forward, Vector3.UP), position) * Transform3D(Basis.IDENTITY, -(settings.get("well", Vector3.ZERO) as Vector3) + Vector3(0, 0.12, 0))
+	var facing := Basis.looking_at(forward, Vector3.UP)
+	var pose := Transform3D(facing, position) * Transform3D(Basis.IDENTITY, -_hold_point() + Vector3(0, 0.12, 0))
+	# Long missiles hang upright at the belt, nose up.
+	if settings.get("pouch_upright", false):
+		pose = Transform3D(facing, position + Vector3(0, 0.12, 0)) * Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3.ZERO) * Transform3D(Basis.IDENTITY, -_hold_point())
 	return parent.global_transform * pose if parent != null else pose
 
 ## Visible shot: a muzzle flash and a tracer streak flying along the barrel.

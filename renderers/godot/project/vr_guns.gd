@@ -64,15 +64,16 @@ const MODELS := {
 		"muzzle": Vector3(0.0, 0.02, -0.316)},
 	# Launchers (assets/vr_models/blender/weapons/nikita.py, stinger.py): no slide; the round is the "Magazine"
 	# part and seating it chambers it. Nikita: the missile goes in at the rear of the tube.
-	# Stinger: each missile comes in its own launch tube, fitted onto the gripstock.
+	# Stinger: the missile goes in tail first through the muzzle ("hold" = where the hand takes it).
 	3: {"file": "res://vr_models/weapons/vr_gun_nikita.glb", "grips": "weapon/nikita", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
 		"albedo": "res://vr_models/weapons/vr_gun_nikita_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_nikita_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_nikita_metallic.png",
 		"grab_point": Transform3D.IDENTITY,
 		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
 		"secondary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.05, -0.19)), "secondary_anim": "secondary",
 		"two_handed": true, "chambers_on_seat": true, "locks_open": false,
-		"magazine": "Magazine", "well": Vector3(0.0, 0.085, 0.40), "mag_anim": "mag",
+		"magazine": "Magazine", "well": Vector3(0.0, 0.085, 0.40), "hold": Vector3(0.0, 0.085, -0.04), "mag_anim": "mag",
 		"support": Vector3(0.0, -0.04, -0.192),
+		"rail": {"out": 1.0, "length": 0.72, "rear": Vector3(0.0, 0.085, 0.42)},
 		"recoil_rise": 1.0, "recoil_kick": 0.01, "trigger_angle": 14.0,
 		"muzzle": Vector3(0.0, 0.085, -0.48)},
 	4: {"file": "res://vr_models/weapons/vr_gun_stinger.glb", "grips": "weapon/stinger", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
@@ -81,8 +82,9 @@ const MODELS := {
 		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
 		"secondary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.01, -0.25)), "secondary_anim": "secondary",
 		"two_handed": true, "chambers_on_seat": true, "locks_open": false,
-		"magazine": "Magazine", "well": Vector3(0.0, 0.0, -0.25), "mag_anim": "mag",
+		"magazine": "Magazine", "well": Vector3(0.0, 0.085, -0.45), "hold": Vector3(0.0, 0.085, -0.20), "pouch_upright": true, "mag_anim": "mag",
 		"support": Vector3(0.0, -0.058, -0.25),
+		"rail": {"out": -1.0, "length": 0.83, "rear": Vector3(0.0, 0.075, 1.07)},
 		"recoil_rise": 0.75, "recoil_kick": 0.0075, "trigger_angle": 14.0,
 		"sight_eye": Vector3(-0.08, 0.137, 0.168),
 		"muzzle": Vector3(0.0, 0.075, -0.447)},
@@ -196,6 +198,8 @@ func build(weapon: int, layer: int) -> Dictionary:
 		if mesh.name == settings.get("slide", ""): slide = mesh
 		if mesh.name == settings.magazine: magazine_node = mesh
 		if mesh.name == "Trigger": moving["trigger"] = mesh
+		# Launcher parts (vr_launcher.gd).
+		if settings.has("rail") and mesh.name in ["Breech", "Monitor", "Joystick", "Uncage"]: moving[String(mesh.name).to_lower()] = mesh
 		if mesh.name == settings.get("bolt", ""): moving["bolt"] = mesh
 		if mesh.name == settings.get("hammer", ""): moving["hammer"] = mesh
 		if mesh.name in settings.get("hidden", []): mesh.visible = false
@@ -220,7 +224,7 @@ func build(weapon: int, layer: int) -> Dictionary:
 	var axes := {}
 	for name in moving:
 		var part_parent := (model_xform * _relative((moving[name] as Node3D).get_parent(), model)).basis
-		axes[name] = {"back": part_parent.inverse() * Vector3(0, 0, 1), "right": (part_parent.inverse() * Vector3(1, 0, 0)).normalized()}
+		axes[name] = {"back": part_parent.inverse() * Vector3(0, 0, 1), "right": (part_parent.inverse() * Vector3(1, 0, 0)).normalized(), "up": (part_parent.inverse() * Vector3(0, 1, 0)).normalized()}
 	return {"moving": moving, "rests": rests, "axes": axes, "settings": settings, "model": model, "slide": slide, "slide_rest": slide.transform if slide != null else Transform3D.IDENTITY,
 		"slide_axis": slide_axis, "magazine_mesh": magazine_mesh, "magazine_transform": magazine_transform, "material": material}
 

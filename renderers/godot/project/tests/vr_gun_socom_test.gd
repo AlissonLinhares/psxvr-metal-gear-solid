@@ -90,14 +90,15 @@ func run() -> void:
 		print("rifle %d length m: %f" % [weapon, length])
 		check(length > (0.70 if weapon == 1 else 1.10) and length < (0.82 if weapon == 1 else 1.30), "Rifle %d length not real-world" % weapon)
 		rifle.model.free()
-	# Launchers: no slide, the missile / launch tube is the removable part.
+	# Launchers: no slide, the missile is the removable part.
 	for weapon in [3, 4]:
 		var launcher := guns.build(weapon, 1)
 		check(not launcher.is_empty() and launcher.slide == null and launcher.magazine_mesh != null, "Launcher %d parts wrong" % weapon)
 		if launcher.is_empty(): continue
 		var length := bounds(launcher.model, launcher.model).size.z
-		# The Stinger's launch tube is its removable part: measure it with the tube.
-		if weapon == 4: length = (launcher.magazine_transform * (launcher.magazine_mesh as Mesh).get_aabb()).size.z
+		# The missile fits inside the tube.
+		var missile: Vector3 = (launcher.magazine_transform * (launcher.magazine_mesh as Mesh).get_aabb()).size
+		check(missile.z < length and maxf(missile.x, missile.y) < 0.11, "Launcher %d missile size wrong" % weapon)
 		print("launcher %d length m: %f" % [weapon, length])
 		check(length > (0.85 if weapon == 3 else 1.45) and length < (1.0 if weapon == 3 else 1.6), "Launcher %d length not real-world" % weapon)
 		launcher.model.free()

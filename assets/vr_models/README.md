@@ -59,7 +59,7 @@ powershell -File assets/vr_models/build.ps1 -Install -Preview
 | Weapon 1 on VERY EASY | vr_gun_mp5sd | mp5sd.py | HK cocking handle, 30+1, no hold-open |
 | Weapon 2/7/8 grenades | vr_grenade_frag/stun/chaff | grenades.py | pull the pin with the other hand, open the hand to throw |
 | Weapon 3 Nikita | vr_gun_nikita | nikita.py | load the missile at the rear |
-| Weapon 4 Stinger | vr_gun_stinger | stinger.py | fit a new launch tube |
+| Weapon 4 Stinger | vr_gun_stinger | stinger.py | load the missile through the muzzle |
 | Weapon 5 Claymore | vr_claymore | claymore.py | trigger plants it |
 | Weapon 6 C4 | vr_c4 | c4.py | trigger sets it; remote in the other hand (cover, button) |
 | Weapon 9 PSG1 | vr_gun_psg1 | psg1.py | HK cocking lever, no hold-open |

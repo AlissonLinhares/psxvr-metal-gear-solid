@@ -4,14 +4,15 @@ the user's reference photo, scaled to the real 1.52 m launch tube.
 Bare weapon only, as the player asked: no IFF antenna, IFF box, cable or carrying strap. Launch
 tube with front window and flared rear, reusable gripstock near the front (handguard block,
 trigger, safety, uncage bar), battery/coolant unit (BCU) under it and the sight on the left.
-Each missile comes in its own tube: reloading means fitting a new tube (the "Magazine" part).
+The tube is open at the front and stays on the gun; the missile (the "Magazine" part) goes in
+tail first through the muzzle.
 
 Run: blender -b --factory-startup --python stinger.py -- <output dir> [--preview]
 
 Outlines are in reference-photo pixels (P(x, y)): 1 px = 2.18 mm, front at x 28, rear at x 725;
 the photo's slight tilt is taken out.
-Parts: Gripstock, Trigger, Uncage, BCU (removable), Magazine (launch tube).
-Markers: Muzzle, MagWell (where the left hand holds a new tube), Support, SightEye.
+Parts: Gripstock, Trigger, Uncage, BCU (removable), Magazine (missile).
+Markers: Muzzle, MagWell (tube mouth, where the missile goes in), Support, SightEye.
 """
 import math
 import os
@@ -69,15 +70,14 @@ def hoop(name, x, radius, minor, color="olive"):
 
 curve = kit.curve
 
-# ---------------------------------------------------------------- launch tube (reloadable part)
+# ---------------------------------------------------------------- launch tube (open at the front)
 tube = [ring("TubeBody", 60, 690, TR)]
 # Forward section: reinforced sleeve with its ribs.
 tube += [ring("Sleeve", 92, 236, TR + 0.0030), ring("SleeveLipA", 92, 98, TR + 0.0050), ring("SleeveLipB", 230, 238, TR + 0.0050)]
 tube += [ring("SleeveRib", x, x + 3, TR + 0.0042) for x in (118, 160, 196)]
 # Front: neck, knurled ring, cap with the infrared window.
 tube += [ring("Neck", 60, 94, TR + 0.0006), ring("NeckRing", 70, 78, TR + 0.0040, "polymer"), ring("FrontCap", 30, 62, TR + 0.0060, "polymer"),
-         ring("FrontBevel", 30, 28, TR + 0.0060, "polymer", cap=TR + 0.0020), ring("CapBand", 46, 50, TR + 0.0070, "steel"), ring("CapLip", 58, 63, TR + 0.0075, "polymer")]
-tube += [ring("Window", 28.2, 27.6, TR - 0.0040, "glass"), hoop("WindowRim", 28, TR - 0.0020, 0.0024, "steel")]
+         ring("CapBand", 46, 50, TR + 0.0070, "steel"), ring("CapLip", 58, 63, TR + 0.0075, "polymer")]
 for k in range(24):
     a = 2 * math.pi * k / 24
     dx, dz = math.cos(a) * (TR + 0.0060), math.sin(a) * (TR + 0.0060)
@@ -93,12 +93,64 @@ for x in (345, 628):
 tube += [ring("RearNeck", 660, 684, TR, cap=TR + 0.0060), ring("Flare", 676, 690, TR + 0.0060, "polymer", cap=0.0640), ring("RearRing", 688, 718, 0.0670, "polymer"),
          ring("RearBevel", 718, 725, 0.0670, "polymer", cap=0.0600), ring("RearGrooveA", 696, 698, 0.0680, "slide"), ring("RearGrooveB", 708, 710, 0.0680, "slide"),
          ring("BlowoutDisk", 725, 725.6, 0.0440, "slide"), hoop("BlowoutRim", 725, 0.0460, 0.0030, "steel")]
-magazine = kit.join("Magazine", *tube)
+# Bore: every band the missile passes through is hollowed out, then lined in black.
+BORE, BORE_END = 0.0395, T(28)[1] - 0.860
+
+
+def bore(part):
+    """Cut the bore through a part."""
+    kit.cut(part, kit.cylinder("BoreCut", (0, T(28)[1] + 0.050, TZ), (0, BORE_END, TZ), BORE, "bore", segments=48))
+    kit._smooth(part)
+    return part
+
+
+for part in tube:
+    if part.name.split(".")[0] in ("TubeBody", "Sleeve", "SleeveLipA", "SleeveLipB", "SleeveRib", "Neck", "NeckRing", "FrontCap", "CapBand", "CapLip", "Band", "BandEdge", "YellowBand"):
+        bore(part)
+lining = kit.lathe("BoreLining", [(BORE - 0.0003, 0.0), (0.0, 0.0)], "bore", segments=48)
+lining.data.transform(kit.Matrix.Translation((0, BORE_END + 0.0005, TZ)) @ kit.Matrix.Rotation(math.radians(-90), 4, "X"))
+tube += [lining, hoop("MouthRim", 29.4, (BORE + TR + 0.0060) / 2, (TR + 0.0060 - BORE) / 2, "polymer"), hoop("MouthEdge", 28.2, BORE + 0.0026, 0.0016, "steel")]
+
+# ---------------------------------------------------------------- missile (reloadable part)
+MR, TIP, TAIL = 0.0375, T(44)[1], T(44)[1] - 0.800
+
+
+def lathe_y(name, profile, y, color, segments=40):
+    """Lathe along +Y: profile = [(radius, distance forward of y), ...]."""
+    obj = kit.lathe(name, profile, color, segments=segments)
+    obj.data.transform(kit.Matrix.Translation((0, y, TZ)) @ kit.Matrix.Rotation(math.radians(-90), 4, "X"))
+    return obj
+
+
+def mring(name, y0, y1, radius, color="olive", cap=None, segments=40):
+    return kit.cylinder(name, (0, y0, TZ), (0, y1, TZ), radius, color, segments=segments, cap_radius=cap)
+
+
+missile = [mring("Body", TAIL + 0.090, TIP - 0.090, MR),
+           mring("Boat", TAIL + 0.030, TAIL + 0.090, MR * 0.84, "steel", cap=MR),
+           lathe_y("Nozzle", [(MR * 0.45, 0.034), (MR * 0.66, 0.0), (MR * 0.74, 0.0), (MR * 0.74, 0.034)], TAIL, "slide"),
+           mring("NozzleDark", TAIL + 0.0300, TAIL + 0.0290, MR * 0.45, "bore"),
+           # Guidance section, then the rounded seeker window.
+           lathe_y("Ogive", [(MR, 0.0), (MR * 0.96, 0.020), (MR * 0.84, 0.042), (MR * 0.66, 0.062), (MR * 0.60, 0.066), (0.0, 0.066)], TIP - 0.090, "slide"),
+           lathe_y("Seeker", [(MR * 0.56, 0.0), (MR * 0.53, 0.009), (MR * 0.40, 0.018), (MR * 0.20, 0.0230), (0.0, 0.0242)], TIP - 0.0242, "glass"),
+           mring("Guidance", TIP - 0.200, TIP - 0.090, MR + 0.0002, "steel"),
+           mring("Motor", TAIL + 0.230, TAIL + 0.236, MR + 0.0006, "slide"),
+           mring("BandYellow", TIP - 0.262, TIP - 0.250, MR + 0.0005, "warning"),
+           mring("BandBrown", TAIL + 0.300, TAIL + 0.312, MR + 0.0005, "wood")]
+missile += [mring("Joint", y, y + 0.003, MR + 0.0006, "slide") for y in (TIP - 0.203, TIP - 0.093, TAIL + 0.420, TAIL + 0.093)]
+for k in range(4):          # wrap-around tail fins and the nose canards, folded flush
+    a = math.pi / 2 * k + math.pi / 4
+    c, d = math.cos(a), math.sin(a)
+    missile.append(kit.cylinder("FoldedFin", (c * (MR - 0.0008), TAIL + 0.105, TZ + d * (MR - 0.0008)), (c * (MR - 0.0008), TAIL + 0.215, TZ + d * (MR - 0.0008)), 0.0022, "steel", segments=8))
+    missile.append(kit.cylinder("Canard", (c * (MR - 0.0008), TIP - 0.170, TZ + d * (MR - 0.0008)), (c * (MR - 0.0008), TIP - 0.115, TZ + d * (MR - 0.0008)), 0.0020, "slide", segments=8))
+    c, d = math.cos(a + math.pi / 4), math.sin(a + math.pi / 4)
+    missile.append(kit.cylinder("SideScrew", (c * (MR - 0.001), TIP - 0.145, TZ + d * (MR - 0.001)), (c * (MR + 0.0007), TIP - 0.145, TZ + d * (MR + 0.0007)), 0.0028, "slide", segments=12))
+magazine = kit.join("Magazine", *missile)
 kit.set_origin(magazine, (0, 0.0, TZ))
 
 # ---------------------------------------------------------------- gripstock
-parts = []
-# Cradle: hoops that hold the tube (open, so a removed tube leaves a real gap).
+parts = tube
+# Cradle: hoops that hold the tube.
 for x in (103, 108, 222, 227, 285, 290):
     parts.append(hoop("Hoop", x, TR + 0.0062, 0.0030))
 for x in (105, 225, 287):
@@ -106,8 +158,8 @@ for x in (105, 225, 287):
     parts.append(kit.cylinder("LatchPin", (TR + 0.0110, T(x + 6)[1], TZ - 0.0060), (TR + 0.0110, T(x - 6)[1], TZ - 0.0060), 0.0026, "slide", segments=12))
 # Handguard block under the tube, with its recessed pads.
 block = [(66, 139), (178, 141), (186, 141), (240, 141), (240, 160), (226, 178), (184, 188), (74, 182), (66, 174)]
-parts.append(slab("Handguard", block, 0.0285, bevel=0.0045, resolution=3))
-parts.append(slab("Saddle", [(92, 128), (240, 130), (240, 146), (92, 146)], 0.0330, bevel=0.0040, resolution=2))
+parts.append(bore(slab("Handguard", block, 0.0285, bevel=0.0045, resolution=3)))
+parts.append(bore(slab("Saddle", [(92, 128), (240, 130), (240, 146), (92, 146)], 0.0330, bevel=0.0040, resolution=2)))
 for side in SIDES:
     parts.append(slab("Pad", [(104, 147), (110, 142), (174, 142), (178, 147), (178, 162), (174, 165), (108, 165), (104, 161)], 0.0020, "rubber", bevel=0.0012, x=side * 0.0284))
     parts.append(slab("PadFrame", [(100, 143), (106, 138), (178, 138), (182, 144), (182, 166), (177, 169), (106, 169), (100, 164)], 0.0010, bevel=0.0008, x=side * 0.0284))
@@ -122,7 +174,7 @@ parts.append(slab("BcuSocket", [(184, 182), (226, 178), (226, 190), (184, 192)],
 # Rear strut from the cradle down to the pistol grip, open behind the trigger.
 strut = [(232, 138), (302, 138), (302, 152), (292, 166), (288, 178), (254, 178), (256, 160), (246, 150), (232, 150)]
 parts.append(slab("Strut", strut, 0.0160, bevel=0.0030, resolution=3, holes=[[(268, 148), (290, 148), (290, 153), (281, 163), (268, 163)]]))
-parts.append(slab("StrutSaddle", [(278, 132), (300, 132), (300, 142), (278, 142)], 0.0260, bevel=0.0030))
+parts.append(bore(slab("StrutSaddle", [(278, 132), (300, 132), (300, 142), (278, 142)], 0.0260, bevel=0.0030)))
 # Pistol grip: black, finger swells, flared base.
 grip = [(256, 170), (287, 168), (290, 190), (297, 226), (297, 234), (290, 237), (264, 237), (261, 232)]
 grip += curve((258, 226), (264, 219), (259, 213), 3) + curve((256, 207), (262, 200), (258, 194), 3) + [(256, 184)]
@@ -164,6 +216,7 @@ for dx, dz in ((1, 0), (0, 1)):
 parts.append(kit.box("RearPost", (SX - 0.0040, T(REAR_X)[1], TZ + 0.0340), (SX + 0.0040, T(REAR_X - 5)[1], TZ + SUP - 0.0110), "slide", bevel=0.0010))
 parts.append(kit.torus("RearPeep", T(REAR_X - 2, SX, SUP), (0, 1, 0), 0.0110, 0.0024, "polymer", segments=32, ring=8))
 parts.append(kit.torus("RearCup", T(REAR_X + 1, SX, SUP), (0, 1, 0), 0.0126, 0.0026, "rubber", segments=32, ring=8))
+parts[0].name = "Tube"
 gripstock = kit.join("Gripstock", *parts)
 
 # ---------------------------------------------------------------- moving parts
@@ -191,7 +244,7 @@ kit.set_origin(uncage, V(245, 160, 0.0150))
 for part in (gripstock, bcu, trigger, uncage, magazine):
     kit.parent(part, root)
 kit.empty("Muzzle", T(28), root)
-kit.empty("MagWell", (0, 0.250, TZ - TR - 0.030), root)
+kit.empty("MagWell", T(28), root)
 kit.empty("Support", V(118, 184), root)
 kit.empty("SightEye", T(REAR_X + 10, SX, SUP), root)
 
@@ -199,5 +252,6 @@ kit.finish("vr_gun_stinger", out_dir, previews=[
     ("left", dict(target=(0, -0.31, 0.02), distance=2.2, azimuth=180, elevation=4)),
     ("right", dict(target=(0, -0.31, 0.02), distance=2.2, azimuth=-20, elevation=14)),
     ("front", dict(target=(0, 0.08, 0.02), distance=0.95, azimuth=140, elevation=14)),
+    ("mouth", dict(target=T(40), distance=0.45, azimuth=115, elevation=14)),
     ("aim", dict(target=T(FRONT_X, SX, SUP), distance=0.50, azimuth=-90, elevation=0)),
 ])

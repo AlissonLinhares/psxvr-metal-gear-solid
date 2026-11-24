@@ -78,12 +78,64 @@ func run() -> void:
 	check(gun.chambered, "Launcher fired with no drop in the total")
 	gun.set_native(3, 0, 0, 4)
 	check(not gun.chambered and gun.take_request() == 0, "Launch did not empty the tube")
+	check(gun.seated == null, "Launched missile stayed in the tube")
+	# Taking a loaded missile out of the Stinger unloads it.
+	gun.set_native(4, 0, 0, 5)
+	gun.take_request()
+	gun._build_gun()
+	gun.seated = gun.guns.magazine(gun.parts, 1)
+	gun.gun.add_child(gun.seated)
+	gun.chambered = true
+	gun._eject(0.0)
+	check(gun.launcher.unloading and not gun.chambered, "Stinger missile did not start sliding out")
+	for step in 60: gun.launcher.update(0.0, 1.0 / 60.0)
+	check(not gun.chambered and gun._desired() == 0 and gun.floor_magazines.back().rounds == 1, "Stinger still loaded without its missile")
+	# The belt missile stands nose up.
+	check((gun._pouch_transform().basis * Vector3.FORWARD).y > 0.99, "Belt missile not upright")
+	_launchers(gun)
 	_action(gun)
 	_cartridges()
 	_laser(gun, right)
 	origin.free()
 	print("MGS_VR_FIREARM_TEST failures=%d" % failures)
 	quit(1 if failures else 0)
+
+## The missile runs along the tube with the hand, then home; the launch sends it out.
+func _launchers(gun) -> void:
+	for id in [3, 4]:
+		gun.set_native(-1, 0, 0, 0)
+		gun.set_native(id, 0, 0, 5)
+		gun.take_request()
+		gun._build_gun()
+		var rail: Dictionary = gun.settings.rail
+		var well: Vector3 = gun.settings.well
+		for part in (["breech", "monitor", "joystick"] if id == 3 else ["uncage"]):
+			check(gun.parts.moving.has(part), "Launcher %d lost its %s" % [id, part])
+		gun.hand_magazine = gun.guns.magazine(gun.parts, 1)
+		gun.add_child(gun.hand_magazine)
+		gun.hand_rounds = 1
+		var at := func(along: float) -> Vector3: return gun.gun.global_transform * (well + Vector3(0, 0, float(rail.out) * along))
+		check(not gun.launcher.guide(at.call(0.5)), "Launcher %d caught the missile from afar" % id)
+		check(gun.launcher.guide(at.call(0.2)) and gun.launcher.railed, "Launcher %d did not take the missile" % id)
+		# Out of the tree the hand missile has no place of its own: 0.4 m from the palm.
+		gun.launcher.hand_offset = 0.4
+		var far := 0.6
+		gun.launcher.guide(at.call(0.1))
+		check(is_equal_approx(far - gun.launcher.out, 0.1), "Launcher %d missile does not follow the hand" % id)
+		gun.launcher.guide(at.call(0.0))
+		check(gun.seated != null and gun.hand_magazine == null and not gun.chambered, "Launcher %d armed before the missile was home" % id)
+		gun.launcher.update(0.0, 0.1)
+		if id == 3: check(gun.launcher.breech > 0.0, "Nikita breech stayed shut while loading")
+		for step in 60: gun.launcher.update(0.0, 1.0 / 60.0)
+		check(gun.chambered and gun._desired() == 1 and gun.seated.position.length() < 0.001, "Launcher %d missile not home" % id)
+		check(gun.launcher.breech == 0.0, "Breech stayed open")
+		gun.set_native(id, 0, 0, 4)
+		check(gun.seated == null and gun.launcher.launched.size() == 1 and gun.launcher.puffs.size() > 0, "Launcher %d launch not shown" % id)
+		for step in 90:
+			gun.launcher.update(0.0, 1.0 / 60.0)
+			gun.launcher.update_puffs(1.0 / 60.0)
+		check(gun.launcher.launched.is_empty() and gun.launcher.puffs.is_empty(), "Launcher %d launch never ended" % id)
+		gun._drop_gun()
 
 ## Trigger, bolt / slide cycle, ejected cases and hand racking on every gun with cartridges.
 func _action(gun) -> void:
