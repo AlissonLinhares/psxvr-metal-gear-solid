@@ -27,7 +27,7 @@ const VrBackpackPanel = preload("res://vr_backpack_panel.gd")
 const WEAPON := 1
 const REACH := 0.16
 const PAGE_SIZE := 6
-const PAGE_DRAG := 0.09
+const PAGE_DRAG := 0.06
 const MOUTH_REACH := 0.11
 const FACE_REACH := 0.16
 const SWING_SPEED := 1.4
@@ -583,6 +583,7 @@ func _update_backpack(side: String, now: float) -> void:
 	var free: bool = other_hand.state == "empty"
 	if free and other_hand.trigger and pages > 1:
 		if not trigger_was:
+			# Tap on the left / right third: previous / next page. In the middle: swipe.
 			other_hand["drag_x"] = at.x
 			var arrow := backpack.arrow_at(at)
 			if arrow != 0:
@@ -600,6 +601,7 @@ func _update_backpack(side: String, now: float) -> void:
 	if card >= 0 and (backpack.slots[card].entry as Dictionary).is_empty(): card = -1
 	if card != hover_card and card >= 0: controller.trigger_haptic_pulse(&"haptic", 0.0, 0.12, 0.02, 0.0)
 	hover_card = card
+	backpack.set_cursor(at, free)
 	var delta := now - float(backpack.get_meta("last_now", now))
 	backpack.set_meta("last_now", now)
 	backpack.show_page(entries, page, pages, [_equipped(ITEM), _equipped(WEAPON)], hover_card, now, clampf(delta, 0.0, 0.1),

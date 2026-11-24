@@ -47,6 +47,10 @@ static const short fallback_max[WP_Max] = {
     [WP_ChaffGrenade] = 8, [WP_Rifle] = 60,
 };
 
+/* Item caps when the stage scripts have not set one (ration, cold medicine, diazepam). */
+static const short consumable_max[3] = {5, 3, 3};
+#define CARD_LEVEL_MAX 7
+
 int MgsAllWeaponsApply(const char *stage) {
   int changed = 0;
   if (!all_weapons || !CampaignStage(stage) || EquipmentDisabled())
@@ -64,13 +68,30 @@ int MgsAllWeaponsApply(const char *stage) {
       ++changed;
     }
   }
-  short *suppressor = &GM_Items[IT_Suppressor];
-  if (*suppressor == -1 || *suppressor == 0) {
-    *suppressor = 1;
-    GCL_SaveLinkVar(suppressor);
-    ++changed;
+  /* Every item too (the timer bomb is left out: owning it starts its countdown). Consumables
+   * are filled to their cap, the card key to the highest level. */
+  for (int i = 0; i < IT_Max; ++i) {
+    if (i == IT_TimerBomb)
+      continue;
+    short wanted = 1;
+    if (i >= IT_Ration && i <= IT_Diazepam) {
+      short *max = &GM_ItemsMax[i - IT_Ration];
+      if (*max <= 0) {
+        *max = consumable_max[i - IT_Ration];
+        GCL_SaveLinkVar(max);
+      }
+      wanted = *max;
+    } else if (i == IT_Card) {
+      wanted = CARD_LEVEL_MAX;
+    }
+    short *item = &GM_Items[i];
+    if (*item < wanted) {
+      *item = wanted;
+      GCL_SaveLinkVar(item);
+      ++changed;
+    }
   }
-  printf("[native] Developer option all weapons: stage=%s, refilled=%d.\n", stage, changed);
+  printf("[native] Developer option all weapons and items: stage=%s, refilled=%d.\n", stage, changed);
   return changed;
 }
 

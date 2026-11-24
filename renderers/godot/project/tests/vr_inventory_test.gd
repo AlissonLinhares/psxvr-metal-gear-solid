@@ -103,6 +103,22 @@ func run() -> void:
 	left.position = (inventory.backpack.slots[2].node as Node3D).position + Vector3(0, 0, 0.03)
 	inventory._update_backpack("right", now + 1.1)
 	check(inventory.hover_card == 2, "Hovered card not detected")
+	check(inventory.backpack.cursor.visible, "No cursor on the screen under the hand")
+	# Generous contact: 15 cm in front of the screen and just outside a card still hovers it.
+	left.position = (inventory.backpack.slots[0].node as Node3D).position + Vector3(-0.085, 0.07, 0.15)
+	inventory._update_backpack("right", now + 1.15)
+	check(inventory.hover_card == 0, "Card not hovered from 15 cm / just outside its edge")
+	# Trigger tap anywhere on the left third: previous page.
+	var before: int = inventory.page
+	left.position = Vector3(-0.15, 0.05, 0.1)
+	inventory.hands.left.trigger = true
+	inventory._update_backpack("right", now + 1.2)
+	inventory.hands.left.trigger = false
+	inventory._update_backpack("right", now + 1.25)
+	check(inventory.page == posmod(before - 1, 6), "Trigger tap on the left third did not go back a page")
+	left.position = Vector3(2, 2, 2)
+	inventory._update_backpack("right", now + 1.3)
+	check(not inventory.backpack.cursor.visible, "Cursor shown with the hand away from the screen")
 	# Game icons: the same sprite indices as the native menus.
 	var Panel = load("res://vr_backpack_panel.gd")
 	check(Panel.icon_index(1, 0, false) == 2 and Panel.icon_index(1, 0, true) == 1 and Panel.icon_index(0, 13, false) == 22 and Panel.icon_index(1, 9, false) == 4,

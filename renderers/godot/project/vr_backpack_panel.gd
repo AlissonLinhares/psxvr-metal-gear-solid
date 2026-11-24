@@ -15,8 +15,14 @@ const ROWS := [0.052, -0.072]
 const THUMB := 0.068
 const ARROW_X := 0.222
 const ARROW_Y := -0.152
-const ARROW_REACH := 0.05
 const PAGE_SLIDE := 0.06
+# Generous contact: the free hand counts from 20 cm in front of the screen to 8 cm behind it,
+# a little outside the panel, and cards grow 2.5 cm on each side.
+const REACH_FRONT := 0.2
+const REACH_BACK := 0.08
+const CARD_MARGIN := 0.025
+# Trigger tap on the outer thirds of the screen turns the page (left = back, right = next).
+const SIDE_ZONE := 0.1
 
 # MGS-style palette: dark green-black plates, phosphor green lines and text, amber weapons.
 const PLATE := Color(0.025, 0.04, 0.035)
@@ -46,6 +52,7 @@ var hint := Label3D.new()
 var arrows: Array = []
 var dots: Array = []
 var grid := Node3D.new()
+var cursor := MeshInstance3D.new()
 var shown_page := -1
 var slide := 0.0
 var _materials: Dictionary = {}
@@ -76,7 +83,19 @@ func setup(view_layer: int) -> void:
 		arrow.rotation.z = deg_to_rad(-90.0 * direction)
 		add_child(arrow)
 		arrows.append(arrow)
-	_label(hint, "TRIGGER: TURN PAGE     GRIP: TAKE ITEM", Vector3(0, ARROW_Y - 0.012, 0.002), 0.00042, DIM, HORIZONTAL_ALIGNMENT_CENTER)
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.007
+	ring.outer_radius = 0.01
+	ring.rings = 16
+	ring.ring_segments = 6
+	cursor.mesh = ring
+	cursor.rotation.x = deg_to_rad(90.0)
+	cursor.material_override = _material(EQUIP_COLOR)
+	cursor.layers = layer
+	cursor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	cursor.visible = false
+	add_child(cursor)
+	_label(hint, "TRIGGER LEFT / RIGHT OR SWIPE: PAGE     GRIP: TAKE ITEM", Vector3(0, ARROW_Y - 0.012, 0.002), 0.00042, DIM, HORIZONTAL_ALIGNMENT_CENTER)
 	# Page dots between the arrows, under the hint.
 	for index in 8:
 		var dot := _plate(self, Vector2(0.008, 0.008), Vector3(0, ARROW_Y + 0.008, 0.002), DIM)
@@ -237,19 +256,44 @@ func _set_icon(icon: Sprite3D, side: int, id: int, equipped: Array) -> void:
 
 ## Card under a point in the panel frame (metres), or -1.
 func card_at(local: Vector3) -> int:
-	if absf(local.z) > 0.12: return -1
+	if not near(local): return -1
+	var best := -1
+	var best_distance := INF
 	for index in PAGE_SIZE:
-		var centre: Vector3 = (slots[index].node as Node3D).position + grid.position
-		if absf(local.x - centre.x) < CARD.x / 2 + 0.01 and absf(local.y - centre.y) < CARD.y / 2 + 0.01:
-			return index
-	return -1
+		var centre: Vector3 = (slots[index].node as Node3D).position
+		var offset := Vector2(absf(local.x - centre.x) / (CARD.x / 2 + CARD_MARGIN), absf(local.y - centre.y) / (CARD.y / 2 + CARD_MARGIN))
+		# Margins overlap between neighbours: the nearest card wins.
+		if offset.x < 1.0 and offset.y < 1.0 and offset.length() < best_distance:
+			best = index
+			best_distance = offset.length()
+	return best
 
-## Page arrow under a point in the panel frame: -1 previous, 1 next, 0 none.
+## The free hand is at the screen (panel frame, metres).
+static func near(local: Vector3) -> bool:
+	return local.z < REACH_FRONT and local.z > -REACH_BACK and absf(local.x) < WIDTH / 2 + 0.06 and absf(local.y) < HEIGHT / 2 + 0.06
+
+## Page side under a point in the panel frame: -1 previous (left third, left arrow), 1 next
+## (right third, right arrow), 0 the middle column or away from the screen.
 func arrow_at(local: Vector3) -> int:
-	if absf(local.z) > 0.12: return 0
-	for direction in [-1, 1]:
-		if Vector2(local.x - ARROW_X * direction, local.y - ARROW_Y).length() < ARROW_REACH: return direction
+	if not near(local): return 0
+	if local.x > SIDE_ZONE: return 1
+	if local.x < -SIDE_ZONE: return -1
 	return 0
+
+## A ring where the free hand points on the screen (hidden away from it); the page arrow on
+## that side lights up, so it is clear what a trigger tap will do.
+func set_cursor(local: Vector3, active: bool) -> void:
+	var shown := active and near(local)
+	cursor.visible = shown
+	var side := arrow_at(local) if shown else 0
+	for index in 2:
+		var arrow: MeshInstance3D = arrows[index]
+		arrow.material_override = _material(EQUIP_COLOR if side == (index * 2 - 1) else LINE)
+	if not shown: return
+	cursor.position = Vector3(clampf(local.x, -WIDTH / 2, WIDTH / 2), clampf(local.y, -HEIGHT / 2, HEIGHT / 2), 0.004)
+	# Closer to the screen = smaller, brighter ring.
+	var closeness := clampf(1.0 - local.z / REACH_FRONT, 0.0, 1.0)
+	cursor.scale = Vector3.ONE * lerpf(1.6, 0.8, closeness)
 
 func flash_arrow(direction: int) -> void:
 	var arrow: Node3D = arrows[0 if direction < 0 else 1]

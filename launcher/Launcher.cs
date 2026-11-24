@@ -191,7 +191,7 @@ namespace ReIntegral
             var page = Page("Developer options");
             CheckAt(page, overlay, "Show debug overlay", 12);
             overlay.Width = 290;
-            CheckAt(page, allWeapons, "All weapons, full ammunition (refilled each stage)", 12);
+            CheckAt(page, allWeapons, "All weapons and items, full ammunition (refilled each stage)", 12);
             allWeapons.SetBounds(320, 12, 340, 26);
             LabelAt(page, "Startup stage (normally title)                 Frame limit (0 = unlimited)", 52);
             stage.SetBounds(16, 80, 260, 26);

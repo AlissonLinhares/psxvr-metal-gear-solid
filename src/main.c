@@ -423,7 +423,7 @@ static void PrintUsage(FILE *stream)
           "  --texture-correction --geometry-precision --depth-buffer (modern renderer)\n"
           "  --disc-two <Disc 2.cue> --mods-root <path> --bonus-items 0|1\n"
           "  --invulnerable 0|1\n"
-          "  --all-weapons 0|1 (developer: every weapon with full ammunition, refilled per stage)\n"
+          "  --all-weapons 0|1 (developer: every weapon and item, full ammunition, refilled per stage)\n"
           "  --first-person 0|1 (gameplay view; cutscenes keep the original camera)\n"
           "  --vr 0|1 (OpenXR head tracking and stick locomotion; Godot renderer; implies first person)\n"
           "  --auto-card 0|1\n"
