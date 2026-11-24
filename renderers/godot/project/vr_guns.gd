@@ -33,7 +33,7 @@ const MODELS := {
 		# The suppressor is a separate item in the game: hidden until it is fitted.
 		"hidden": ["Suppressor"],
 		"recoil_rise": 14.0, "recoil_kick": 0.022,
-		"muzzle": Vector3(0.0, 0.041, -0.138), "muzzle_suppressed": Vector3(0.0, 0.041, -0.304)},
+		"muzzle": Vector3(0.0, 0.039, -0.1225), "muzzle_suppressed": Vector3(0.0, 0.039, -0.2885)},
 	# FA-MAS: original FAMAS F1-style bullpup (assets/vr_models/blender/weapons/famas_f1.py). The trigger and
 	# pistol grip sit where the nxr M4A1 ones were, so the nxr rifle grab point and poses fit.
 	# Cocking lever under the carry handle; the bolt does not hold open when empty.

@@ -4,7 +4,7 @@ Run:  blender -b --factory-startup --python socom_mk23.py -- <output dir>
 
 Real reference dimensions (manufacturer data): overall length ~245 mm, barrel 149 mm,
 height ~150 mm, width ~39 mm, 12-round .45 ACP double-stack magazine; KAC suppressor
-~35 mm diameter; LAM under the dust cover. Geometry here is original (simple bevelled
+~35 mm diameter; LAM under the dust cover, as wide as the gun and ~72 mm tall. Geometry here is original (simple bevelled
 profiles), only the proportions follow those numbers.
 
 Moving parts are separate objects with their pivot at the real pivot:
@@ -27,15 +27,19 @@ out_dir = kit.out_dir_from_args(os.path.join(os.path.dirname(os.path.abspath(__f
 
 kit.reset()
 
-# Reference frame: u = metres forward from the slide's rear face, w = metres up from the
-# slide's underside. R / S0 put the grip on the Glock grip of the old stand-in model.
-R, S0 = -0.084, 0.022
+# Reference frames: w = metres up from the slide's underside. "grip": u = metres forward, with
+# GRIP_R / S0 putting the grip on the Glock grip of the old stand-in model (the hand poses).
+# "slide": u = metres forward from the slide's rear face, SLIDE_BACK further back so the
+# slide, trigger and grip sit as on the real Mk23 (measured on a side photo).
+GRIP_R, S0 = -0.084, 0.022
+SLIDE_BACK = 0.017
+R = GRIP_R
 GRIP_ANGLE = 17.0
-SLIDE_LEN, SLIDE_H, SLIDE_HALF = 0.212, 0.032, 0.0145
+SLIDE_LEN, SLIDE_H, SLIDE_HALF = 0.212, 0.030, 0.0150
 FRAME_HALF = 0.0145
 GRIP_HALF = 0.0145
-BORE_W = 0.019             # bore axis above slide underside
-BARREL_TIP = 0.222         # barrel protrudes ~10 mm (threaded Mk23 barrel)
+BORE_W = 0.017             # bore axis above slide underside
+BARREL_TIP = 0.2235        # barrel protrudes ~11 mm (threaded Mk23 barrel)
 
 
 def P(u, w):
@@ -52,32 +56,74 @@ def V(u, w, x=0.0):
 
 root = kit.empty("SOCOM", (0, 0, 0), size=0.05)
 
-# ---------------------------------------------------------------- frame (polymer)
-frame_outline = PS([
-    (-0.016, -0.004),   # beavertail tip
-    (-0.012, 0.001),
-    (-0.002, 0.003),
-    (0.208, 0.003),     # dust cover top front
-    (0.210, -0.016),    # dust cover front
-    (0.124, -0.018),
-    (0.127, -0.050),    # squared trigger guard front (finger hook)
-    (0.120, -0.057),
-    (0.062, -0.058),
-    (0.049, -0.051),    # front strap top
-    (0.044, -0.064),
-    (0.040, -0.080),    # finger swell
-    (0.036, -0.094),
-    (0.030, -0.113),    # grip bottom front
-    (-0.031, -0.113),   # grip bottom rear
-    (0.000, -0.014),    # back strap up to the beavertail
-    (-0.009, -0.010),
-])
-guard_hole = PS([
-    (0.057, -0.023), (0.116, -0.023), (0.118, -0.046), (0.111, -0.050),
-    (0.066, -0.050), (0.055, -0.041),
-])
-frame = kit.prism("Frame", frame_outline, FRAME_HALF, "polymer", holes=[guard_hole], bevel=0.0022)
+def frame_of(name):
+    """Pick the reference frame P / PS / V use: 'grip' (hand side) or 'slide' (u from the slide's rear)."""
+    global R
+    R = GRIP_R if name == "grip" else GRIP_R - SLIDE_BACK
 
+
+def inset(points, d):
+    """Polygon offset inwards by d: prism() bevels grow the outline by their size."""
+    n = len(points)
+    area = sum(points[i][0] * points[(i + 1) % n][1] - points[(i + 1) % n][0] * points[i][1] for i in range(n))
+    turn = 1.0 if area > 0 else -1.0
+    result = []
+    for i in range(n):
+        p0, p1, p2 = points[i - 1], points[i], points[(i + 1) % n]
+        normals = []
+        for q0, q1 in ((p0, p1), (p1, p2)):
+            dx, dy = q1[0] - q0[0], q1[1] - q0[1]
+            length = math.hypot(dx, dy)
+            normals.append((-dy / length * turn, dx / length * turn))
+        bx, by = normals[0][0] + normals[1][0], normals[0][1] + normals[1][1]
+        scale = 2.0 * d / (bx * bx + by * by)
+        result.append((p1[0] + bx * scale, p1[1] + by * scale))
+    return result
+
+
+def slab(name, points, half, color, bevel=0.0010, x=0.0, holes=(), resolution=2):
+    """prism() whose finished outline is exactly `points` (holes: exactly those openings)."""
+    return kit.prism(name, PS(inset(points, bevel)), half, color, bevel=bevel, x=x, resolution=resolution,
+                     holes=[PS(inset(hole, -bevel)) for hole in holes])
+
+
+def curve(p0, p1, p2, steps=5):
+    """Points of a quadratic curve from p0 to p2 (p0 and p2 included)."""
+    out = []
+    for i in range(steps + 1):
+        t = i / steps
+        out.append(tuple((1 - t) ** 2 * a + 2 * t * (1 - t) * b + t * t * c for a, b, c in zip(p0, p1, p2)))
+    return out
+
+
+def inside_polygon(point, polygon):
+    u, w = point
+    result = False
+    for (u0, w0), (u1, w1) in zip(polygon, polygon[1:] + polygon[:1]):
+        if (w0 > w) != (w1 > w) and u < (u1 - u0) * (w - w0) / (w1 - w0) + u0:
+            result = not result
+    return result
+
+
+# ---------------------------------------------------------------- frame (polymer)
+frame_of("grip")
+frame_outline = [(0.1930, 0.0015), (-0.0175, 0.0015)]
+frame_outline += curve((-0.0200, -0.0060), (-0.0235, -0.0150), (-0.0150, -0.0172))    # beavertail
+frame_outline += curve((-0.0090, -0.0185), (-0.0030, -0.0210), (-0.0036, -0.0310))    # web of the hand
+frame_outline += [(-0.0042, -0.0420)]
+frame_outline += curve((-0.0055, -0.0500), (-0.0130, -0.0640), (-0.0180, -0.0810))    # back strap swell
+frame_outline += [(-0.0218, -0.0930), (-0.0258, -0.1080), (-0.0285, -0.1140), (-0.0200, -0.1140), (-0.0160, -0.1105), (0.0250, -0.1105)]
+frame_outline += curve((0.0290, -0.1105), (0.0318, -0.1100), (0.0322, -0.1060), 3)
+frame_outline += [(0.0345, -0.0920), (0.0375, -0.0766), (0.0405, -0.0660)]
+frame_outline += curve((0.0435, -0.0590), (0.0470, -0.0525), (0.0560, -0.0525))       # under the guard
+frame_outline += curve((0.1000, -0.0525), (0.1135, -0.0525), (0.1130, -0.0400))       # rounded guard front
+frame_outline += [(0.1125, -0.0260), (0.1150, -0.0185), (0.1200, -0.0165), (0.1900, -0.0165)]
+frame_outline += curve((0.1905, -0.0165), (0.1930, -0.0165), (0.1930, -0.0130), 3)
+guard_hole = curve((0.0600, -0.0250), (0.0590, -0.0185), (0.0660, -0.0185), 4)
+guard_hole += curve((0.1010, -0.0185), (0.1080, -0.0185), (0.1080, -0.0250), 4)
+guard_hole += curve((0.1080, -0.0390), (0.1080, -0.0475), (0.0990, -0.0475), 5)
+guard_hole += curve((0.0700, -0.0475), (0.0560, -0.0475), (0.0590, -0.0380), 5)
+frame = slab("Frame", frame_outline, FRAME_HALF, "polymer", bevel=0.0020, holes=[guard_hole])
 
 # Magazine axis: downwards and back by the grip angle.
 ang = math.radians(GRIP_ANGLE)
@@ -97,88 +143,135 @@ well = kit.prism("WellCut", PS([mag_point(0.030, -MAG_DEPTH / 2 - 0.001), mag_po
                  MAG_HALF + 0.001, "polymer", bevel=0.0)
 kit.cut(frame, well)
 
-# Grip texture panels: shallow raised stippled-look pads (just slightly proud of the grip).
+# Grip side panels: a thin pad covered in small pyramids (checkering), and a plain medallion.
+pad_outline = [(0.0020, -0.0215)] + curve((0.0400, -0.0215), (0.0480, -0.0215), (0.0455, -0.0400), 4)
+pad_outline += [(0.0430, -0.0530), (0.0365, -0.0660), (0.0340, -0.0766), (0.0310, -0.0920), (0.0285, -0.1050), (-0.0215, -0.1080), (-0.0178, -0.0930), (-0.0135, -0.0790), (-0.0050, -0.0600), (0.0005, -0.0440), (0.0012, -0.0310)]
+medallion = [(-0.0150, -0.0990), (0.0230, -0.0970), (0.0240, -0.1030), (-0.0165, -0.1050)]
+parts = []
+PITCH = 0.0034
 for side in (-1, 1):
-    pad = kit.prism("GripPad", PS([(0.002, -0.026), (0.040, -0.060), (0.030, -0.106), (-0.025, -0.106)]),
-                    0.0010, "rubber", bevel=0.0006, x=side * (GRIP_HALF + 0.0006))
-    frame = kit.join("Frame", frame, pad)
+    parts.append(slab("GripPad", pad_outline, 0.0009, "rubber", bevel=0.0004, x=side * (GRIP_HALF - 0.0002), resolution=1))
+    parts.append(slab("Medallion", medallion, 0.0011, "polymer", bevel=0.0004, x=side * (GRIP_HALF + 0.0004), resolution=1))
+    core = inset(pad_outline, 0.0022)
+    border = inset(medallion, -0.0020)
+    for row in range(int(0.09 / PITCH * 2) + 1):
+        w = -0.0225 - row * PITCH * 0.5
+        for col in range(-12, 18):
+            u = (col + (0.5 if row % 2 else 0.0)) * PITCH
+            if inside_polygon((u, w), core) and not inside_polygon((u, w), border):
+                x = side * (GRIP_HALF + 0.0005)
+                parts.append(kit.cylinder("Check", V(u, w, x), V(u, w, x + side * 0.0004), 0.0015, "rubber", segments=4, cap_radius=0.0004))
+# Ridges on the front and back straps.
+for i in range(9):
+    w = -0.0680 - i * 0.0040
+    front_u = 0.0400 - 0.23 * (-0.0660 - w)
+    parts.append(kit.box("FrontRidge", V(front_u - 0.0030, w - 0.0007, -0.0095), V(front_u + 0.0006, w + 0.0007, 0.0095), "rubber", bevel=0.0003))
+for i in range(10):
+    w = -0.0580 - i * 0.0040
+    back_u = -0.0094 - 0.355 * (-0.0580 - w)
+    parts.append(kit.box("BackRidge", V(back_u - 0.0006, w - 0.0007, -0.0095), V(back_u + 0.0030, w + 0.0007, 0.0095), "rubber", bevel=0.0003))
+frame = kit.join("Frame", frame, *parts)
 
-# Steel inserts: barrel hood (seen through the ejection port), rails, pins.
-barrel = kit.cylinder("BarrelTube", V(0.150, BORE_W), V(BARREL_TIP, BORE_W), 0.0078, "steel", segments=20)
-thread = kit.cylinder("BarrelThread", V(BARREL_TIP - 0.012, BORE_W), V(BARREL_TIP, BORE_W), 0.0072, "steel", segments=20)
-oring = kit.cylinder("ORing", V(0.212, BORE_W), V(0.2145, BORE_W), 0.0081, "rubber", segments=20)
-hood = kit.box("BarrelHood", V(0.084, 0.010, -0.0078), V(0.146, 0.028, 0.0078), "steel", bevel=0.0012)
+# Steel inserts: barrel with its exposed thread, barrel hood (seen through the port), pins.
+frame_of("slide")
+barrel = kit.cylinder("BarrelTube", V(0.150, BORE_W), V(BARREL_TIP, BORE_W), 0.0070, "steel", segments=24)
+threads = [kit.torus("Thread", V(BARREL_TIP - 0.0012 - i * 0.0016, BORE_W), (0, 1, 0), 0.0070, 0.0007, "steel", segments=24, ring=6) for i in range(5)]
+oring = kit.cylinder("ORing", V(0.2122, BORE_W), V(0.2142, BORE_W), 0.0079, "rubber", segments=24)
+hood = kit.box("BarrelHood", V(0.0915, 0.010, -0.0078), V(0.1275, 0.0265, 0.0095), "steel", bevel=0.0012)
 bore = kit.cylinder("BoreCut", V(BARREL_TIP - 0.030, BORE_W), V(BARREL_TIP + 0.002, BORE_W), 0.0057, "bore")
 kit.cut(barrel, bore)
-barrel = kit.join("Barrel", barrel, thread, oring, hood)
 bore_disc = kit.cylinder("BoreDark", V(BARREL_TIP - 0.020, BORE_W), V(BARREL_TIP - 0.019, BORE_W), 0.0056, "bore")
-barrel = kit.join("Barrel", barrel, bore_disc)
+barrel = kit.join("Barrel", barrel, oring, hood, bore_disc, *threads)
+frame_of("grip")
 pins = []
-for u, w in ((0.072, -0.012), (0.004, -0.004), (0.010, -0.010)):
-    pins.append(kit.cylinder("Pin", V(u, w, -FRAME_HALF - 0.0006), V(u, w, FRAME_HALF + 0.0006), 0.0018, "steel", segments=10))
+for u, w in ((0.072, -0.012), (0.010, -0.0155)):
+    pins.append(kit.cylinder("Pin", V(u, w, -FRAME_HALF - 0.0006), V(u, w, FRAME_HALF + 0.0006), 0.0018, "steel", segments=12))
 frame = kit.join("Frame", frame, *pins)
 
 # ---------------------------------------------------------------- slide
-slide = kit.prism("Slide", PS([(0.0, 0.0), (SLIDE_LEN, 0.0), (SLIDE_LEN, 0.026), (SLIDE_LEN - 0.004, SLIDE_H),
-                                (0.006, SLIDE_H), (0.0, SLIDE_H - 0.004)]), SLIDE_HALF, "slide", bevel=0.0025)
-cutters = []
-# Rear cocking serrations, both sides.
-for i in range(8):
-    u = 0.008 + i * 0.0042
-    for side in (-1, 1):
-        cutters.append(kit.box("Serr", V(u, 0.004, side * SLIDE_HALF - 0.0012), V(u + 0.0016, 0.027, side * SLIDE_HALF + 0.004), "slide"))
-# Ejection port (right side, top).
-cutters.append(kit.box("Port", V(0.090, 0.012, 0.0), V(0.142, SLIDE_H + 0.01, SLIDE_HALF + 0.01), "slide"))
-# Muzzle opening in the slide front.
-cutters.append(kit.cylinder("SlideBore", V(SLIDE_LEN - 0.02, BORE_W), V(SLIDE_LEN + 0.01, BORE_W), 0.0082, "slide"))
-kit.cut(slide, *cutters)
-# Sights: rear notch sight with two dots, front blade with one dot (3-dot).
-rear = kit.box("RearSight", V(0.004, SLIDE_H - 0.001, -0.011), V(0.015, SLIDE_H + 0.0065, 0.011), "steel", bevel=0.0008)
-kit.cut(rear, kit.box("Notch", V(0.0, SLIDE_H + 0.003, -0.0018), V(0.02, SLIDE_H + 0.01, 0.0018), "steel"))
-front = kit.box("FrontSight", V(SLIDE_LEN - 0.012, SLIDE_H - 0.001, -0.0018), V(SLIDE_LEN - 0.006, SLIDE_H + 0.0065, 0.0018), "steel", bevel=0.0005)
-dots = [kit.box("Dot", V(0.0038, SLIDE_H + 0.0035, x - 0.0012), V(0.0042, SLIDE_H + 0.0057, x + 0.0012), "dot") for x in (-0.0065, 0.0065)]
-dots.append(kit.box("Dot", V(SLIDE_LEN - 0.0124, SLIDE_H + 0.0035, -0.0012), V(SLIDE_LEN - 0.0118, SLIDE_H + 0.0057, 0.0012), "dot"))
-extractor = kit.box("Extractor", V(0.070, 0.016, SLIDE_HALF - 0.0004), V(0.088, 0.020, SLIDE_HALF + 0.0006), "steel")
-slide = kit.join("Slide", slide, rear, front, extractor, *dots)
+# A wide lower band and rear block, with a narrower upper part in front of the ejection port
+# (the step ramps down at u ~0.09); the rear face slopes forwards.
+frame_of("slide")
+slide_top = slab("SlideTop", [(0.0022, 0.0060), (0.0102, SLIDE_H), (0.2030, SLIDE_H), (0.2085, 0.0275), (SLIDE_LEN, 0.0200), (SLIDE_LEN, 0.0020), (0.0022, 0.0020)],
+                 SLIDE_HALF - 0.0022, "slide", bevel=0.0022)
+slide = slab("Slide", [(0.0, 0.0), (0.0029, 0.0115), (0.0095, 0.0270), (0.0865, 0.0270), (0.0985, 0.0110), (SLIDE_LEN, 0.0110), (SLIDE_LEN, 0.0)],
+             SLIDE_HALF, "slide", bevel=0.0011)
+cutters = [
+    # Ejection port: right side and top.
+    (kit.box("Port", V(0.0910, 0.012, 0.0), V(0.1280, SLIDE_H + 0.01, SLIDE_HALF + 0.01), "slide"),
+     kit.box("PortTop", V(0.0910, 0.0235, -0.0060), V(0.1280, SLIDE_H + 0.01, 0.002), "slide"),
+     kit.cylinder("SlideBore", V(SLIDE_LEN - 0.02, BORE_W), V(SLIDE_LEN + 0.01, BORE_W), 0.0082, "slide")),
+    (kit.box("Port", V(0.0910, 0.012, 0.0), V(0.1280, SLIDE_H + 0.01, SLIDE_HALF + 0.01), "slide"),
+     kit.cylinder("SlideBore", V(SLIDE_LEN - 0.02, BORE_W), V(SLIDE_LEN + 0.01, BORE_W), 0.0082, "slide")),
+]
+kit.cut(slide_top, *cutters[0])
+kit.cut(slide, *cutters[1])
+# Slanted serrations: nine at the rear, ten along the front band.
+serrations = []
+for side in (-1, 1):
+    for i in range(9):
+        u = 0.0065 + i * 0.0052
+        serrations.append(slab("Serr", [(u, 0.0025), (u + 0.0020, 0.0025), (u + 0.0075, 0.0225), (u + 0.0055, 0.0225)], 0.0009, "slide", bevel=0.0003, x=side * (SLIDE_HALF - 0.0004), resolution=1))
+    for i in range(10):
+        u = 0.1430 + i * 0.0058
+        serrations.append(slab("Serr", [(u, 0.0015), (u + 0.0018, 0.0015), (u + 0.0048, 0.0095), (u + 0.0030, 0.0095)], 0.0009, "slide", bevel=0.0003, x=side * (SLIDE_HALF - 0.0004), resolution=1))
+# Sights: ramped rear notch sight with two dots, front blade with one dot (3-dot).
+rear = slab("RearSight", [(0.0120, SLIDE_H - 0.001), (0.0135, SLIDE_H + 0.0055), (0.0200, SLIDE_H + 0.0055), (0.0370, SLIDE_H + 0.0012), (0.0370, SLIDE_H - 0.001)], 0.0105, "steel", bevel=0.0006)
+kit.cut(rear, kit.box("Notch", V(0.010, SLIDE_H + 0.0015, -0.0018), V(0.040, SLIDE_H + 0.010, 0.0018), "steel"))
+front = slab("FrontSight", [(0.1930, SLIDE_H - 0.001), (0.1960, SLIDE_H + 0.0055), (0.2030, SLIDE_H + 0.0050), (0.2060, SLIDE_H - 0.003), (0.1930, SLIDE_H - 0.003)], 0.0018, "steel", bevel=0.0004)
+dots = [kit.box("Dot", V(0.0122, SLIDE_H + 0.0026, x - 0.0011), V(0.0136, SLIDE_H + 0.0046, x + 0.0011), "dot") for x in (-0.0060, 0.0060)]
+dots.append(kit.box("Dot", V(0.1944, SLIDE_H + 0.0026, -0.0011), V(0.1962, SLIDE_H + 0.0046, 0.0011), "dot"))
+extractor = kit.box("Extractor", V(0.0700, 0.0155, SLIDE_HALF - 0.0004), V(0.0900, 0.0195, SLIDE_HALF + 0.0005), "steel", bevel=0.0002)
+slide = kit.join("Slide", slide, slide_top, rear, front, extractor, *dots, *serrations)
 kit.set_origin(slide, V(0.0, 0.0))
 
 # ---------------------------------------------------------------- small moving parts
-trigger = kit.prism("Trigger", PS([(0.069, -0.012), (0.077, -0.014), (0.082, -0.026), (0.083, -0.042),
-                                   (0.079, -0.046), (0.076, -0.034), (0.071, -0.022)]), 0.0035, "steel", bevel=0.0012)
+frame_of("grip")
+trigger_outline = [(0.0690, -0.0120), (0.0800, -0.0130)] + curve((0.0815, -0.0180), (0.0770, -0.0330), (0.0850, -0.0430), 6)
+trigger_outline += [(0.0835, -0.0460)] + curve((0.0800, -0.0455), (0.0715, -0.0360), (0.0725, -0.0220), 6)
+trigger = slab("Trigger", trigger_outline, 0.0038, "steel", bevel=0.0007)
 kit.set_origin(trigger, V(0.072, -0.012))
 
-hammer = kit.prism("Hammer", PS([(-0.002, -0.009), (0.005, -0.005), (0.002, 0.010), (-0.005, 0.017),
-                                 (-0.013, 0.017), (-0.011, 0.012), (-0.004, 0.009)]), 0.0042, "steel", bevel=0.0010)
-kit.set_origin(hammer, V(0.004, -0.004))
+frame_of("slide")
+hammer = slab("Hammer", [(0.0020, -0.0040), (0.0090, -0.0040), (0.0090, 0.0060)] + curve((0.0080, 0.0180), (0.0065, 0.0250), (0.0010, 0.0250), 4) +
+              curve((-0.0015, 0.0245), (-0.0030, 0.0215), (-0.0005, 0.0185), 4) + [(0.0020, 0.0080)], 0.0038, "steel", bevel=0.0007)
+kit.set_origin(hammer, V(0.006, -0.002))
 
-slide_stop = kit.prism("SlideStop", PS([(0.070, -0.004), (0.098, -0.001), (0.100, 0.003), (0.074, 0.002)]),
-                       0.0011, "steel", bevel=0.0004, x=-(FRAME_HALF + 0.0012))
+# Long slide stop lever: wide rounded front, tapering to the thumb shelf at the rear.
+stop_outline = [(0.0590, -0.0015), (0.0585, -0.0085), (0.0640, -0.0095), (0.0900, -0.0105)]
+stop_outline += curve((0.1080, -0.0112), (0.1165, -0.0110), (0.1165, -0.0055), 5) + curve((0.1160, -0.0030), (0.1140, 0.0000), (0.1050, -0.0005), 4) + [(0.0800, -0.0018), (0.0700, -0.0048), (0.0640, -0.0048)]
+slide_stop = slab("SlideStop", stop_outline, 0.0013, "steel", bevel=0.0005, x=-(FRAME_HALF + 0.0010))
 slide_stop = kit.join("SlideStop", slide_stop,
-                      kit.cylinder("StopPin", V(0.074, -0.001, -FRAME_HALF - 0.002), V(0.074, -0.001, FRAME_HALF + 0.0008), 0.0022, "steel", segments=10))
-kit.set_origin(slide_stop, V(0.074, -0.001))
+                      slab("StopShelf", [(0.0590, -0.0015), (0.0585, -0.0085), (0.0640, -0.0090), (0.0650, -0.0048)], 0.0014, "steel", bevel=0.0005, x=-(FRAME_HALF + 0.0026)),
+                      kit.cylinder("StopPin", V(0.108, -0.0057, -FRAME_HALF - 0.0028), V(0.108, -0.0057, FRAME_HALF + 0.0008), 0.0028, "steel", segments=16))
+kit.set_origin(slide_stop, V(0.108, -0.0057))
 
 safety = []
 for side in (-1, 1):
-    safety.append(kit.prism("SafetyLever", PS([(0.002, -0.006), (0.016, -0.004), (0.024, -0.009), (0.016, -0.014), (0.004, -0.013)]),
-                            0.0012, "steel", bevel=0.0005, x=side * (GRIP_HALF + 0.0006)))
+    safety.append(slab("SafetyLever", [(0.0080, -0.0098), (0.0095, -0.0115), (0.0310, -0.0105), (0.0335, -0.0075), (0.0335, -0.0020), (0.0310, 0.0015), (0.0280, 0.0015), (0.0270, 0.0000), (0.0085, -0.0005), (0.0080, -0.0015)],
+                       0.0015, "steel", bevel=0.0007, x=side * (GRIP_HALF + 0.0012)))
+    for i in range(5):
+        u = 0.0120 + i * 0.0030
+        safety.append(kit.box("SafetyRib", V(u, -0.0092, side * (GRIP_HALF + 0.0026) - 0.0005), V(u + 0.0012, -0.0022, side * (GRIP_HALF + 0.0026) + 0.0005), "steel"))
 safety = kit.join("Safety", *safety)
-kit.set_origin(safety, V(0.010, -0.010))
+kit.set_origin(safety, V(0.030, -0.005))
 
-decocker = kit.prism("Decocker", PS([(0.034, -0.007), (0.050, -0.004), (0.054, -0.011), (0.040, -0.014)]),
-                     0.0012, "steel", bevel=0.0005, x=-(FRAME_HALF + 0.0016))
-kit.set_origin(decocker, V(0.036, -0.010))
+decocker = slab("Decocker", [(0.0400, -0.0125), (0.0410, -0.0065), (0.0520, -0.0070), (0.0530, -0.0105), (0.0480, -0.0130)],
+                0.0012, "steel", bevel=0.0005, x=-(FRAME_HALF + 0.0010))
+kit.set_origin(decocker, V(0.051, -0.009))
 
-mag_release = kit.prism("MagRelease", PS([(0.050, -0.052), (0.064, -0.054), (0.066, -0.060), (0.052, -0.060)]),
-                        0.0075, "steel", bevel=0.0010)
-kit.set_origin(mag_release, V(0.058, -0.054))
+frame_of("grip")
+# Paddle behind the trigger guard, both sides.
+mag_release = slab("MagRelease", [(0.0510, -0.0500), (0.0540, -0.0465), (0.0640, -0.0500), (0.0665, -0.0545), (0.0620, -0.0560), (0.0530, -0.0550)],
+                   FRAME_HALF + 0.0006, "polymer", bevel=0.0007)
+kit.set_origin(mag_release, V(0.058, -0.051))
 
 # ---------------------------------------------------------------- magazine
 mag_body = kit.prism("MagBody", PS([mag_point(0.0, -MAG_DEPTH / 2), mag_point(0.0, MAG_DEPTH / 2 - 0.006),
                                      mag_point(0.004, MAG_DEPTH / 2), mag_point(MAG_LEN, MAG_DEPTH / 2),
                                      mag_point(MAG_LEN, -MAG_DEPTH / 2)]), MAG_HALF, "steel", bevel=0.0010)
-mag_base = kit.prism("MagBase", PS([mag_point(MAG_LEN - 0.002, -MAG_DEPTH / 2 - 0.003), mag_point(MAG_LEN - 0.002, MAG_DEPTH / 2 + 0.003),
-                                     mag_point(MAG_LEN + 0.008, MAG_DEPTH / 2 + 0.002), mag_point(MAG_LEN + 0.008, -MAG_DEPTH / 2 - 0.002)]),
-                     MAG_HALF + 0.0025, "polymer", bevel=0.0018)
+mag_base = slab("MagBase", [(-0.0195, -0.1100), (0.0285, -0.1100), (0.0290, -0.1150), (0.0270, -0.1180), (-0.0195, -0.1190)],
+                MAG_HALF + 0.0030, "polymer", bevel=0.0015)
 # Top round (.45 ACP, 11.5 mm case, ~32 mm long) lying in the feed lips.
 top_a = P(*mag_point(-0.004, -MAG_DEPTH / 2 + 0.003))
 top_b = P(*mag_point(-0.004, MAG_DEPTH / 2 - 0.008))
@@ -188,6 +281,7 @@ magazine = kit.join("Magazine", mag_body, mag_base, case, bullet)
 kit.set_origin(magazine, (0, *P(*mag_point(0.0, 0.0))))
 
 # ---------------------------------------------------------------- attachments
+frame_of("slide")
 SUP_LEN, SUP_R = 0.170, 0.0175
 suppressor = kit.cylinder("Suppressor", V(BARREL_TIP - 0.008, BORE_W), V(BARREL_TIP - 0.008 + SUP_LEN, BORE_W), SUP_R, "suppressor", segments=24)
 sup_cap = kit.cylinder("SupCap", V(BARREL_TIP - 0.008 + SUP_LEN, BORE_W), V(BARREL_TIP - 0.004 + SUP_LEN, BORE_W), SUP_R - 0.0015, "suppressor", segments=24)
@@ -198,12 +292,77 @@ sup_dark = kit.cylinder("SupDark", V(BARREL_TIP + SUP_LEN - 0.02, BORE_W), V(BAR
 suppressor = kit.join("Suppressor", suppressor, sup_dark)
 kit.set_origin(suppressor, V(BARREL_TIP - 0.008, BORE_W))
 
-lam = kit.prism("LAM", PS([(0.128, -0.016), (0.206, -0.016), (0.209, -0.022), (0.206, -0.044), (0.140, -0.044), (0.128, -0.030)]),
-                0.0170, "lam", bevel=0.0035, resolution=3)
-lens = kit.cylinder("LamLens", V(0.205, -0.024, 0.006), V(0.2095, -0.024, 0.006), 0.0042, "lens", segments=14)
-lens2 = kit.cylinder("LamLight", V(0.205, -0.036, -0.004), V(0.2095, -0.036, -0.004), 0.0060, "dot", segments=14)
-toggle = kit.box("LamSwitch", V(0.125, -0.040, -0.006), V(0.131, -0.032, 0.006), "rubber", bevel=0.001)
-lam = kit.join("LAM", lam, lens, lens2, toggle)
+# Laser aiming module: as wide as the gun, tall and slab sided (about 72 mm from the clamp
+# to the battery box). Heights and lengths were measured on a side photo scaled by the slide.
+LAM_HALF = FRAME_HALF
+LAM_FRONT = 0.2080
+LASER = (LAM_FRONT + 0.0006, -0.0238, 0.0062)    # u, w, x of the visible laser's aperture
+LAMP_W = -0.0400
+lam_parts = []
+
+
+def lam_prism(name, points, half, bevel=0.0010, x=0.0, color="lam"):
+    return slab(name, points, half, color, bevel=bevel, x=x, resolution=1)
+
+
+def knurled(name, start, end, radius, teeth=24, color="lam"):
+    """Cylinder along one model axis (start, end as u, w, x) with ribs around it."""
+    lam_parts.append(kit.cylinder(name, V(*start), V(*end), radius, color, segments=24))
+    axis = max(range(3), key=lambda i: abs(end[i] - start[i]))
+    others = [i for i in range(3) if i != axis]
+    for k in range(teeth):
+        angle = 2 * math.pi * k / teeth
+        p, q = list(start), list(end)
+        for point in (p, q):
+            point[others[0]] += math.cos(angle) * radius
+            point[others[1]] += math.sin(angle) * radius
+        lam_parts.append(kit.cylinder(name + "Rib", V(*p), V(*q), radius * 0.075, color, segments=4))
+
+
+# Clamp under / around the dust cover.
+lam_parts.append(lam_prism("LamClamp", [(0.1355, -0.0235), (0.1355, -0.0156), (0.1440, -0.0058), (0.2055, -0.0058), (0.2085, -0.0090), (0.2085, -0.0190), (0.1800, -0.0190), (0.1720, -0.0235)],
+                           LAM_HALF + 0.0010, bevel=0.0008))
+# Core: the front edge steps back around the lamp.
+lam_parts.append(lam_prism("LamCore", [(0.1330, -0.0190), (LAM_FRONT, -0.0190), (LAM_FRONT, -0.0280), (0.2040, -0.0300), (0.2040, -0.0500), (LAM_FRONT, -0.0525), (LAM_FRONT, -0.0600), (0.1330, -0.0600)],
+                           LAM_HALF - 0.0016, bevel=0.0008))
+# Raised round housing that carries the battery dial, tapering up to the clamp.
+dial = (0.1650, -0.0371)
+bowl = [(0.1400, -0.0500), (0.1400, -0.0240), (0.1445, -0.0190), (0.1690, -0.0190), (0.1735, -0.0215)]
+bowl += [(dial[0] + 0.0152 * math.cos(math.radians(t)), dial[1] + 0.0152 * math.sin(math.radians(t))) for t in range(40, -91, -13)]
+bowl += [(0.1500, -0.0523)]
+lam_parts.append(lam_prism("LamBowl", bowl, LAM_HALF, bevel=0.0008))
+for side in (-1, 1):
+    x = side * LAM_HALF
+    lam_parts.append(kit.torus("LamDial", V(*dial, x + side * 0.0004), (1, 0, 0), 0.0100, 0.0014, "lam", segments=36, ring=8))
+    lam_parts.append(kit.cylinder("DialFace", V(*dial, x), V(*dial, x + side * 0.0004), 0.0082, "lam", segments=36))
+# Zeroing wheels: one flat under the clamp, one upright behind the dial.
+knurled("LamWheelTop", (0.1570, -0.0252, 0.0), (0.1570, -0.0226, 0.0), LAM_HALF + 0.0003, teeth=40)
+for side in (-1, 1):
+    knurled("LamWheelRear", (0.1395, -0.0330, side * 0.0075), (0.1420, -0.0330, side * 0.0075), 0.0078, teeth=24)
+# Switch housing just in front of the trigger guard.
+lam_parts.append(lam_prism("LamRear", [(0.1305, -0.0475), (0.1305, -0.0265), (0.1345, -0.0240), (0.1395, -0.0240), (0.1395, -0.0475)], LAM_HALF - 0.0030, bevel=0.0006))
+# Battery box along the bottom, with slanted grip ribs on both sides.
+box_outline = [(0.1520, -0.0587), (0.2045, -0.0587), (0.2085, -0.0600), (0.2085, -0.0765), (0.2070, -0.0778), (0.1520, -0.0778)]
+lam_parts.append(lam_prism("LamBattery", box_outline, LAM_HALF - 0.0006, bevel=0.0010))
+for i in range(7):
+    u = 0.1600 + i * 0.0058
+    for side in (-1, 1):
+        # Raised ribs, leaning forwards at the top.
+        lam_parts.append(lam_prism("LamGrip", [(u, -0.0745), (u + 0.0032, -0.0745), (u + 0.0066, -0.0630), (u + 0.0034, -0.0630)], 0.0008, bevel=0.0003, x=side * (LAM_HALF - 0.0004)))
+# Lower rear box, its rib, the short tail under the guard and the bottom wheels.
+lam_parts.append(lam_prism("LamLower", [(0.1310, -0.0760), (0.1310, -0.0475), (0.1480, -0.0475), (0.1540, -0.0520), (0.1540, -0.0760)], LAM_HALF - 0.0008, bevel=0.0009))
+lam_parts.append(lam_prism("LamLowerRib", [(0.1500, -0.0775), (0.1500, -0.0475), (0.1522, -0.0475), (0.1522, -0.0775)], LAM_HALF + 0.0004, bevel=0.0005))
+lam_parts.append(lam_prism("LamTail", [(0.1170, -0.0765), (0.1170, -0.0585), (0.1190, -0.0565), (0.1330, -0.0565), (0.1330, -0.0765)], LAM_HALF - 0.0022, bevel=0.0008))
+knurled("LamWheelBottom", (0.1420, -0.0775, 0.0), (0.1420, -0.0750, 0.0), 0.0080, teeth=24)
+# Lamp: knurled bezel in front of the core, lens inside.
+knurled("LamBezel", (0.2030, LAMP_W, 0.0), (0.2105, LAMP_W, 0.0), 0.0105, teeth=32)
+lam_parts.append(kit.torus("LamRim", V(0.2109, LAMP_W), (0, 1, 0), 0.0096, 0.0012, "lam", segments=32, ring=8))
+lam_parts.append(kit.cylinder("LamLight", V(0.2100, LAMP_W), V(0.2110, LAMP_W), 0.0090, "dot", segments=32))
+# Visible and infrared lasers above the lamp.
+for name, x, color in (("LamLens", LASER[2], "lens"), ("LamInfrared", -LASER[2], "glass")):
+    lam_parts.append(kit.cylinder(name + "Rim", V(LAM_FRONT - 0.002, LASER[1], x), V(LAM_FRONT + 0.0003, LASER[1], x), 0.0036, "steel", segments=20))
+    lam_parts.append(kit.cylinder(name, V(LAM_FRONT - 0.001, LASER[1], x), V(LASER[0], LASER[1], x), 0.0028, color, segments=20))
+lam = kit.join("LAM", *lam_parts)
 kit.set_origin(lam, V(0.128, -0.016))
 
 # ---------------------------------------------------------------- hierarchy + markers
@@ -211,10 +370,12 @@ for part in (frame, barrel, slide, trigger, hammer, slide_stop, safety, decocker
     kit.parent(part, root)
 kit.empty("Muzzle", V(BARREL_TIP, BORE_W), root)
 kit.empty("MuzzleSuppressed", V(BARREL_TIP - 0.004 + SUP_LEN, BORE_W), root)
+frame_of("grip")
 kit.empty("SlideGrab", V(0.024, 0.020), root)
 kit.empty("MagWell", (0, *P(*mag_point(MAG_LEN, 0.0))), root)
-kit.empty("EjectionPort", V(0.116, 0.026, SLIDE_HALF), root)
-kit.empty("LaserOrigin", V(0.2095, -0.024, 0.006), root)
+frame_of("slide")
+kit.empty("EjectionPort", V(0.110, 0.024, SLIDE_HALF), root)
+kit.empty("LaserOrigin", V(*LASER), root)
 
 images = kit.palette_images("vr_gun_socom", out_dir)
 kit.assign_material(kit.palette_material("socom_palette", images))
@@ -227,4 +388,5 @@ kit.export_glb(os.path.join(out_dir, "vr_gun_socom.glb"))
 if "--preview" in sys.argv:
     kit.render_preview(os.path.join(out_dir, "vr_gun_socom_preview_left.png"), target=(0, 0.0, -0.01), distance=0.62, azimuth=180, elevation=8)
     kit.render_preview(os.path.join(out_dir, "vr_gun_socom_preview_right.png"), target=(0, 0.02, -0.01), distance=0.62, azimuth=-25, elevation=18)
+    kit.render_preview(os.path.join(out_dir, "vr_gun_socom_preview_lam.png"), target=(0, 0.085, -0.005), distance=0.30, azimuth=118, elevation=8)
 print("SOCOM_DONE")
