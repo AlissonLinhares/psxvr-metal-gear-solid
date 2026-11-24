@@ -283,13 +283,8 @@ kit.set_origin(magazine, (0, *P(*mag_point(0.0, 0.0))))
 # ---------------------------------------------------------------- attachments
 frame_of("slide")
 SUP_LEN, SUP_R = 0.170, 0.0175
-suppressor = kit.cylinder("Suppressor", V(BARREL_TIP - 0.008, BORE_W), V(BARREL_TIP - 0.008 + SUP_LEN, BORE_W), SUP_R, "suppressor", segments=24)
-sup_cap = kit.cylinder("SupCap", V(BARREL_TIP - 0.008 + SUP_LEN, BORE_W), V(BARREL_TIP - 0.004 + SUP_LEN, BORE_W), SUP_R - 0.0015, "suppressor", segments=24)
-sup_hole = kit.cylinder("SupHole", V(BARREL_TIP + SUP_LEN - 0.03, BORE_W), V(BARREL_TIP + SUP_LEN + 0.01, BORE_W), 0.0062, "bore")
-suppressor = kit.join("Suppressor", suppressor, sup_cap)
-kit.cut(suppressor, sup_hole)
-sup_dark = kit.cylinder("SupDark", V(BARREL_TIP + SUP_LEN - 0.02, BORE_W), V(BARREL_TIP + SUP_LEN - 0.019, BORE_W), 0.0061, "bore")
-suppressor = kit.join("Suppressor", suppressor, sup_dark)
+sup_at = V(BARREL_TIP - 0.008, BORE_W)
+suppressor = kit.join("Suppressor", *kit.suppressor(sup_at[1], sup_at[2]))
 kit.set_origin(suppressor, V(BARREL_TIP - 0.008, BORE_W))
 
 # Laser aiming module: as wide as the gun, tall and slab sided (about 72 mm from the clamp

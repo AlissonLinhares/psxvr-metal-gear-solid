@@ -1,14 +1,16 @@
-"""Stinger (FIM-92 style) man-portable missile system, original geometry from public dimensions.
+"""Stinger (FIM-92 style) man-portable missile system, original geometry traced to the side view of
+the user's reference photo, scaled to the real 1.52 m launch tube.
 
-Real reference: launch tube ~1.52 m long, missile 70 mm across, sealed front cover, reusable
-gripstock with handguard, trigger, safety/actuator and uncage switch, folding IFF antenna
-(grid of dipoles) on the left, sight assembly with a front reticle frame and rear eyepiece,
-acquisition-tone speaker by the cheek, IFF interrogator box under the tube, battery/coolant
-unit (BCU) plugged into the handguard. Each missile comes in its own tube: reloading means
-fitting a new tube (the "Magazine" part) to the gripstock.
+Bare weapon only, as the player asked: no IFF antenna, IFF box, cable or carrying strap. Launch
+tube with front window and flared rear, reusable gripstock near the front (handguard block,
+trigger, safety, uncage bar), battery/coolant unit (BCU) under it and the sight on the left.
+Each missile comes in its own tube: reloading means fitting a new tube (the "Magazine" part).
 
 Run: blender -b --factory-startup --python stinger.py -- <output dir> [--preview]
-Parts: Gripstock, Trigger, Uncage, Antenna (folds), BCU (removable), Magazine (launch tube).
+
+Outlines are in reference-photo pixels (P(x, y)): 1 px = 2.18 mm, front at x 28, rear at x 725;
+the photo's slight tilt is taken out.
+Parts: Gripstock, Trigger, Uncage, BCU (removable), Magazine (launch tube).
 Markers: Muzzle, MagWell (where the left hand holds a new tube), Support, SightEye.
 """
 import math
@@ -21,96 +23,181 @@ import vr_model_kit as kit  # noqa: E402
 out_dir = kit.out_dir_from_args(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "build"))
 kit.reset()
 root = kit.empty("STINGER", size=0.1)
-TZ, TR = 0.075, 0.045
-FRONT, REAR = 0.870, -0.650
 
-# ---------------------------------------------------------------- gripstock
-grip = kit.prism("Grip", [(-0.050, -0.030), (-0.082, -0.034), (-0.128, -0.124), (-0.120, -0.138), (-0.086, -0.140),
-                          (-0.052, -0.066)], 0.0150, "polymer", bevel=0.005, resolution=3)
-for k in range(5):
-    z = -0.055 - k * 0.016
-    grip = kit.join("Grip", grip, kit.box("GripRib", (-0.0157, -0.088 - (z + 0.055) * 0.5 - 0.005, z), (0.0157, -0.088 - (z + 0.055) * 0.5 + 0.005, z + 0.005), "rubber"))
-guard = kit.prism("Guard", [(0.004, -0.030), (0.014, -0.034), (0.010, -0.072), (-0.052, -0.076), (-0.052, -0.067),
-                            (0.001, -0.064)], 0.0060, "polymer", bevel=0.0015)
-body = kit.prism("GripBody", [(-0.120, -0.036), (0.150, -0.036), (0.165, -0.010), (0.160, TZ - TR + 0.004), (-0.130, TZ - TR + 0.004), (-0.135, -0.010)],
-                 0.024, "olive", bevel=0.005, resolution=2)
-handguard = kit.prism("Handguard", [(0.040, -0.036), (0.160, -0.036), (0.150, -0.060), (0.060, -0.062)], 0.022, "olive", bevel=0.006, resolution=3)
-clamps = []
-for y in (-0.110, 0.130):
-    clamps.append(kit.cylinder("Clamp", (0, y, TZ), (0, y + 0.028, TZ), TR + 0.008, "olive", segments=24))
-    clamps.append(kit.box("Latch", (TR + 0.004, y + 0.004, TZ - 0.010), (TR + 0.014, y + 0.024, TZ + 0.010), "steel", bevel=0.002))
-# Sight assembly on the left: front reticle frame with range rings, rear eyepiece on an arm.
-sight_arm = kit.box("SightArm", (-0.115, 0.030, TZ - 0.004), (-TR, 0.046, TZ + 0.006), "steel", bevel=0.002)
-frame = kit.box("SightFrame", (-0.118, 0.026, TZ - 0.012), (-0.104, 0.050, TZ + 0.100), "steel", bevel=0.002)
-kit.cut(frame, kit.box("SightHole", (-0.13, 0.031, TZ - 0.002), (-0.09, 0.045, TZ + 0.090), "steel"))
-frame_wide = kit.box("SightFrameWide", (-0.118, 0.030, TZ - 0.012), (-0.104, 0.110, TZ + 0.100), "steel")
-kit.cut(frame_wide, kit.box("WideHole", (-0.13, 0.036, TZ - 0.002), (-0.09, 0.104, TZ + 0.090), "steel"))
-reticle = [kit.torus("RangeRing", (-0.111, 0.070, TZ + 0.044), (1, 0, 0), r, 0.0008, "lens", segments=24, ring=4) for r in (0.012, 0.026)]
-cross = [kit.box("Cross", (-0.1115, 0.069, TZ + 0.000), (-0.1105, 0.071, TZ + 0.088), "lens"),
-         kit.box("CrossH", (-0.1115, 0.036, TZ + 0.0435), (-0.1105, 0.104, TZ + 0.0445), "lens")]
-eye_arm = kit.box("EyeArm", (-0.114, -0.200, TZ + 0.020), (-0.106, 0.030, TZ + 0.028), "steel", bevel=0.001)
-eyepiece = kit.cylinder("Eyepiece", (-0.110, -0.215, TZ + 0.040), (-0.110, -0.185, TZ + 0.040), 0.012, "polymer", segments=16)
-eyecup = kit.lathe("Eyecup", [(0.012, 0.0), (0.016, -0.004), (0.017, -0.016), (0.012, -0.016)], "rubber", segments=16)
-eyecup.data.transform(kit.Matrix.Translation((-0.110, -0.215, TZ + 0.040)) @ kit.Matrix.Rotation(math.radians(90), 4, 'X'))
-eye_post = kit.box("EyePost", (-0.114, -0.205, TZ + 0.020), (-0.106, -0.195, TZ + 0.034), "steel")
-# Acquisition-tone speaker by the cheek and the IFF interrogator box under the tube.
-speaker = kit.box("Speaker", (-TR - 0.030, -0.170, TZ - 0.010), (-TR + 0.002, -0.120, TZ + 0.030), "olive", bevel=0.004)
-grille = [kit.box("Grille", (-TR - 0.031, -0.165 + i * 0.008, TZ - 0.002), (-TR - 0.029, -0.161 + i * 0.008, TZ + 0.022), "rubber") for i in range(5)]
-iff_box = kit.box("IFFBox", (-0.070, 0.040, TZ - 0.040), (-TR + 0.002, 0.120, TZ + 0.012), "olive", bevel=0.004)
-cable = kit.tube("Cable", [(-0.060, 0.040, TZ - 0.030), (-0.050, 0.000, -0.020), (-0.020, -0.040, -0.030)], 0.004, "rubber")
-safety = kit.box("Safety", (-0.018, 0.010, -0.024), (0.018, 0.022, -0.016), "steel", bevel=0.001)
-gripstock = kit.join("Gripstock", grip, guard, body, handguard, *clamps, sight_arm, frame, frame_wide, *reticle, *cross,
-                     eye_arm, eyepiece, eyecup, eye_post, speaker, *grille, iff_box, cable, safety)
+PX = 1.520 / (725 - 28)
+GRIP_X, GRIP_FRONT = 258, -0.055       # grip front strap: pixel, metres
+TZ, TR = 0.075, 0.0450                 # tube axis height and radius
+SIDES = (-1, 1)
 
-# ---------------------------------------------------------------- IFF antenna (folding dipole grid)
-antenna = kit.box("AntennaArm", (-0.072, 0.074, TZ + 0.010), (-0.064, 0.086, TZ + 0.060), "steel")
-grid = []
-for i in range(4):
-    z = TZ + 0.062 + i * 0.014
-    grid.append(kit.cylinder("Dipole", (-0.140, 0.080, z), (-0.000, 0.080, z), 0.0018, "steel", segments=6))
-for x in (-0.135, -0.095, -0.050, -0.005):
-    grid.append(kit.cylinder("Spine", (x, 0.080, TZ + 0.060), (x, 0.080, TZ + 0.106), 0.0016, "steel", segments=6))
-hub = kit.box("AntennaHub", (-0.080, 0.074, TZ + 0.056), (-0.056, 0.086, TZ + 0.070), "olive", bevel=0.002)
-antenna = kit.join("Antenna", antenna, *grid, hub)
-kit.set_origin(antenna, (-0.068, 0.080, TZ + 0.010))
 
-bcu = kit.lathe("BCU", [(0.0, 0.0), (0.020, 0.0), (0.020, -0.110), (0.022, -0.112), (0.022, -0.124), (0.016, -0.128), (0.0, -0.128)], "olive", segments=18)
-bcu.data.transform(kit.Matrix.Translation((0, 0.105, -0.050)))
-bcu_band = kit.cylinder("BCUBand", (0, 0.105, -0.080), (0, 0.105, -0.086), 0.0205, "warning", segments=18)
-bcu = kit.join("BCU", bcu, bcu_band)
-kit.set_origin(bcu, (0, 0.105, -0.050))
+def P(x, y):
+    axis = 124 - (x - 45) * 0.011      # tube axis in the photo
+    return (GRIP_FRONT + (GRIP_X - x) * PX, TZ + (axis - y) * PX)
 
-trigger = kit.prism("Trigger", [(-0.012, -0.030), (-0.004, -0.032), (-0.007, -0.053), (-0.016, -0.058), (-0.015, -0.048),
-                                (-0.012, -0.040)], 0.0032, "steel", bevel=0.0010)
-kit.set_origin(trigger, (0, -0.010, -0.030))
-uncage = kit.box("Uncage", (-0.017, -0.060, -0.034), (-0.010, -0.045, -0.026), "steel", bevel=0.001)
-kit.set_origin(uncage, (-0.013, -0.052, -0.030))
+
+def PS(points):
+    return [P(x, y) for x, y in points]
+
+
+def V(x, y, side=0.0):
+    py, pz = P(x, y)
+    return (side, py, pz)
+
+
+def T(x, side=0.0, up=0.0):
+    """Point on the tube axis at pixel x."""
+    return (side, GRIP_FRONT + (GRIP_X - x) * PX, TZ + up)
+
+
+def slab(name, points, half, color="olive", bevel=0.0015, x=0.0, holes=(), resolution=2):
+    return kit.prism(name, kit.inset(PS(points), bevel), half, color, bevel=bevel, x=x, resolution=resolution,
+                     holes=[kit.inset(PS(hole), -bevel) for hole in holes])
+
+
+def rod(name, x, y, side0, side1, radius, color="steel", segments=20, cap=None):
+    return kit.cylinder(name, V(x, y, side0), V(x, y, side1), radius, color, segments=segments, cap_radius=cap)
+
+
+def ring(name, x0, x1, radius, color="olive", cap=None, segments=48):
+    """Solid band of the tube between two pixel stations (front to rear)."""
+    return kit.cylinder(name, T(x0), T(x1), radius, color, segments=segments, cap_radius=cap)
+
+
+def hoop(name, x, radius, minor, color="olive"):
+    return kit.torus(name, T(x), (0, 1, 0), radius, minor, color, segments=48, ring=8)
+
+
+curve = kit.curve
 
 # ---------------------------------------------------------------- launch tube (reloadable part)
-tube = kit.cylinder("TubeBody", (0, REAR + 0.05, TZ), (0, FRONT - 0.07, TZ), TR, "olive", segments=28)
-rear_cap = kit.lathe("RearCap", [(0.0, 0.0), (TR + 0.010, 0.0), (TR + 0.014, 0.012), (TR + 0.014, 0.050), (TR + 0.004, 0.060)], "polymer", segments=28)
-rear_cap.data.transform(kit.Matrix.Translation((0, REAR, TZ)) @ kit.Matrix.Rotation(math.radians(-90), 4, 'X'))
-front_cap = kit.lathe("FrontCap", [(TR + 0.004, 0.0), (TR + 0.014, 0.010), (TR + 0.014, 0.060), (TR + 0.006, 0.070), (0.020, 0.082), (0.0, 0.085)], "polymer", segments=28)
-front_cap.data.transform(kit.Matrix.Translation((0, FRONT - 0.085, TZ)) @ kit.Matrix.Rotation(math.radians(-90), 4, 'X'))
-bands = [kit.cylinder("Band", (0, y, TZ), (0, y + 0.012, TZ), TR + 0.0015, c, segments=28)
-         for y, c in ((0.50, "warning"), (0.53, "warning"), (-0.40, "polymer"), (0.30, "polymer"), (-0.20, "polymer"))]
-conduit = kit.box("Conduit", (-0.006, REAR + 0.07, TZ + TR - 0.002), (0.006, FRONT - 0.10, TZ + TR + 0.008), "olive", bevel=0.002)
-shoulder = kit.box("Shoulder", (-0.028, -0.420, TZ - TR - 0.024), (0.028, -0.240, TZ - TR + 0.006), "rubber", bevel=0.008)
-sling = [kit.torus("StrapRing", (0, y, TZ + TR + 0.006), (0, 1, 0), 0.011, 0.0022, "steel", segments=14, ring=4) for y in (-0.55, 0.62)]
-strap = kit.strap("Strap", [(0, -0.55, TZ + TR + 0.014), (0, -0.20, TZ + TR + 0.040), (0, 0.25, TZ + TR + 0.040), (0, 0.62, TZ + TR + 0.014)], 0.030, 0.003, "olive", across=(1, 0, 0))
-label = kit.text("Label", "GUIDED MISSILE SURFACE TO AIR", (TR + 0.0010, 0.20, TZ), 0.011, 0.0003, "warning",
-                 rotation=(math.radians(90), 0, math.radians(90)))
-magazine = kit.join("Magazine", tube, rear_cap, front_cap, *bands, conduit, shoulder, *sling, strap, label)
+tube = [ring("TubeBody", 60, 690, TR)]
+# Forward section: reinforced sleeve with its ribs.
+tube += [ring("Sleeve", 92, 236, TR + 0.0030), ring("SleeveLipA", 92, 98, TR + 0.0050), ring("SleeveLipB", 230, 238, TR + 0.0050)]
+tube += [ring("SleeveRib", x, x + 3, TR + 0.0042) for x in (118, 160, 196)]
+# Front: neck, knurled ring, cap with the infrared window.
+tube += [ring("Neck", 60, 94, TR + 0.0006), ring("NeckRing", 70, 78, TR + 0.0040, "polymer"), ring("FrontCap", 30, 62, TR + 0.0060, "polymer"),
+         ring("FrontBevel", 30, 28, TR + 0.0060, "polymer", cap=TR + 0.0020), ring("CapBand", 46, 50, TR + 0.0070, "steel"), ring("CapLip", 58, 63, TR + 0.0075, "polymer")]
+tube += [ring("Window", 28.2, 27.6, TR - 0.0040, "glass"), hoop("WindowRim", 28, TR - 0.0020, 0.0024, "steel")]
+for k in range(24):
+    a = 2 * math.pi * k / 24
+    dx, dz = math.cos(a) * (TR + 0.0060), math.sin(a) * (TR + 0.0060)
+    tube.append(kit.cylinder("CapRib", T(44, dx, dz), T(33, dx, dz), 0.0011, "polymer", segments=4))
+# Bands along the rear half, seam line and hanger lugs (no strap).
+for x in (298, 362, 490, 546, 612):
+    tube += [ring("Band", x, x + 5, TR + 0.0022), ring("BandEdge", x + 1.5, x + 3.5, TR + 0.0032, "slide")]
+tube += [ring("BandDark", 640, 652, TR + 0.0014, "slide"), ring("YellowBand", 386, 389, TR + 0.0008, "warning")]
+tube.append(kit.box("Conduit", (-0.0050, T(640)[1], TZ - TR - 0.0040), (0.0050, T(310)[1], TZ - TR + 0.0020), "olive", bevel=0.0015))
+for x in (345, 628):
+    tube.append(kit.box("Lug", (-0.0090, T(x + 8)[1], TZ - TR - 0.0090), (0.0090, T(x)[1], TZ - TR + 0.0020), "slide", bevel=0.0020))
+# Flared rear end with the blowout disk.
+tube += [ring("RearNeck", 660, 684, TR, cap=TR + 0.0060), ring("Flare", 676, 690, TR + 0.0060, "polymer", cap=0.0640), ring("RearRing", 688, 718, 0.0670, "polymer"),
+         ring("RearBevel", 718, 725, 0.0670, "polymer", cap=0.0600), ring("RearGrooveA", 696, 698, 0.0680, "slide"), ring("RearGrooveB", 708, 710, 0.0680, "slide"),
+         ring("BlowoutDisk", 725, 725.6, 0.0440, "slide"), hoop("BlowoutRim", 725, 0.0460, 0.0030, "steel")]
+magazine = kit.join("Magazine", *tube)
 kit.set_origin(magazine, (0, 0.0, TZ))
 
-for part in (gripstock, antenna, bcu, trigger, uncage, magazine):
+# ---------------------------------------------------------------- gripstock
+parts = []
+# Cradle: hoops that hold the tube (open, so a removed tube leaves a real gap).
+for x in (103, 108, 222, 227, 285, 290):
+    parts.append(hoop("Hoop", x, TR + 0.0062, 0.0030))
+for x in (105, 225, 287):
+    parts.append(kit.box("Latch", (TR + 0.0050, T(x + 5)[1], TZ - 0.0110), (TR + 0.0140, T(x - 5)[1], TZ + 0.0110), "steel", bevel=0.0015))
+    parts.append(kit.cylinder("LatchPin", (TR + 0.0110, T(x + 6)[1], TZ - 0.0060), (TR + 0.0110, T(x - 6)[1], TZ - 0.0060), 0.0026, "slide", segments=12))
+# Handguard block under the tube, with its recessed pads.
+block = [(66, 139), (178, 141), (186, 141), (240, 141), (240, 160), (226, 178), (184, 188), (74, 182), (66, 174)]
+parts.append(slab("Handguard", block, 0.0285, bevel=0.0045, resolution=3))
+parts.append(slab("Saddle", [(92, 128), (240, 130), (240, 146), (92, 146)], 0.0330, bevel=0.0040, resolution=2))
+for side in SIDES:
+    parts.append(slab("Pad", [(104, 147), (110, 142), (174, 142), (178, 147), (178, 162), (174, 165), (108, 165), (104, 161)], 0.0020, "rubber", bevel=0.0012, x=side * 0.0284))
+    parts.append(slab("PadFrame", [(100, 143), (106, 138), (178, 138), (182, 144), (182, 166), (177, 169), (106, 169), (100, 164)], 0.0010, bevel=0.0008, x=side * 0.0284))
+    for k in range(6):
+        parts.append(slab("PadRib", [(112 + k * 11, 146), (116 + k * 11, 146), (116 + k * 11, 162), (112 + k * 11, 162)], 0.0010, "rubber", bevel=0.0004, x=side * 0.0303))
+    parts.append(slab("SidePlate", [(188, 145), (232, 145), (234, 160), (222, 173), (190, 180)], 0.0010, bevel=0.0007, x=side * 0.0285))
+    parts.append(slab("LowRail", [(74, 172), (182, 177), (182, 182), (76, 178)], 0.0012, bevel=0.0007, x=side * 0.0284))
+    for x, y in ((84, 148), (84, 166), (196, 150), (226, 152), (196, 172)):
+        parts.append(rod("Screw", x, y, side * 0.0270, side * 0.0302, 0.0034, "steel", 14))
+parts.append(slab("FrontPlate", [(64, 146), (68, 142), (68, 174), (64, 170)], 0.0220, "slide", bevel=0.0010))
+parts.append(slab("BcuSocket", [(184, 182), (226, 178), (226, 190), (184, 192)], 0.0300, "slide", bevel=0.0030))
+# Rear strut from the cradle down to the pistol grip, open behind the trigger.
+strut = [(232, 138), (302, 138), (302, 152), (292, 166), (288, 178), (254, 178), (256, 160), (246, 150), (232, 150)]
+parts.append(slab("Strut", strut, 0.0160, bevel=0.0030, resolution=3, holes=[[(268, 148), (290, 148), (290, 153), (281, 163), (268, 163)]]))
+parts.append(slab("StrutSaddle", [(278, 132), (300, 132), (300, 142), (278, 142)], 0.0260, bevel=0.0030))
+# Pistol grip: black, finger swells, flared base.
+grip = [(256, 170), (287, 168), (290, 190), (297, 226), (297, 234), (290, 237), (264, 237), (261, 232)]
+grip += curve((258, 226), (264, 219), (259, 213), 3) + curve((256, 207), (262, 200), (258, 194), 3) + [(256, 184)]
+parts.append(slab("Grip", grip, 0.0158, "polymer", bevel=0.0045, resolution=3))
+for side in SIDES:
+    parts.append(slab("GripPanel", [(266, 184), (284, 182), (290, 224), (269, 227)], 0.0012, "rubber", bevel=0.0008, x=side * 0.0158))
+    for k in range(7):
+        y = 187 + k * 5.5
+        parts.append(slab("GripRib", [(268 + k * 0.5, y), (283 + k * 0.9, y), (283 + k * 0.9, y + 2), (268 + k * 0.5, y + 2)], 0.0008, "rubber", bevel=0.0003, x=side * 0.0171))
+    parts.append(rod("GripScrew", 276, 231, side * 0.0140, side * 0.0166, 0.0030, "steel", 12))
+# Trigger guard and the safety / actuator lever.
+parts.append(kit.tube("TriggerGuard", [V(*p) for p in ((226, 158), (222, 170), (223, 182), (230, 189), (244, 190), (258, 188))], 0.0036, "polymer"))
+parts.append(slab("TriggerHousing", [(228, 148), (256, 148), (256, 168), (236, 168), (228, 160)], 0.0125, bevel=0.0020))
+parts.append(slab("Safety", [(243, 154), (256, 154), (260, 160), (256, 164), (243, 162)], 0.0022, "steel", bevel=0.0008, x=-0.0172))
+parts.append(rod("SafetyPivot", 247, 158, -0.0120, -0.0205, 0.0042, "steel", 18))
+# Desiccant / humidity indicator cylinder on the left of the tube.
+desiccant = [kit.cylinder("Desiccant", T(196, -TR - 0.0150, 0.0240), T(128, -TR - 0.0150, 0.0240), 0.0125, "olive", segments=28),
+             kit.cylinder("DesiccantCap", T(202, -TR - 0.0150, 0.0240), T(194, -TR - 0.0150, 0.0240), 0.0140, "slide", segments=28),
+             kit.cylinder("DesiccantWindow", T(126, -TR - 0.0150, 0.0240), T(129, -TR - 0.0150, 0.0240), 0.0080, "glass", segments=24),
+             kit.cylinder("DesiccantRim", T(128, -TR - 0.0150, 0.0240), T(134, -TR - 0.0150, 0.0240), 0.0138, "slide", segments=28)]
+for x in (142, 184):
+    desiccant.append(kit.box("DesiccantClip", (-TR - 0.0180, T(x + 4)[1], TZ + 0.0100), (-TR + 0.0060, T(x)[1], TZ + 0.0300), "olive", bevel=0.0020))
+parts += desiccant
+# Sight on the left: side rail, front range ring with its reticle, rear peep with rubber cup.
+SX, SUP = -0.0800, 0.0620          # sight line: left of and above the tube axis
+FRONT_X, REAR_X = 206, 300
+parts.append(kit.box("SightBracket", (SX - 0.0080, T(262)[1], TZ + 0.0180), (-TR + 0.0060, T(238)[1], TZ + 0.0330), "slide", bevel=0.0030))
+parts.append(kit.box("SightRail", (SX - 0.0070, T(REAR_X + 2)[1], TZ + 0.0240), (SX + 0.0070, T(FRONT_X - 4)[1], TZ + 0.0360), "slide", bevel=0.0025))
+parts.append(kit.box("SightPod", (SX - 0.0110, T(282)[1], TZ + 0.0200), (SX + 0.0110, T(244)[1], TZ + 0.0400), "polymer", bevel=0.0035))
+for x in (250, 276):
+    parts.append(kit.cylinder("PodScrew", T(x, SX - 0.0105, 0.0300), T(x, SX - 0.0125, 0.0300), 0.0030, "steel", segments=12))
+parts.append(kit.box("FrontPost", (SX - 0.0040, T(FRONT_X + 3)[1], TZ + 0.0340), (SX + 0.0040, T(FRONT_X - 3)[1], TZ + SUP - 0.0200), "slide", bevel=0.0010))
+parts.append(kit.torus("RangeRing", T(FRONT_X, SX, SUP), (0, 1, 0), 0.0210, 0.0022, "slide", segments=40, ring=8))
+parts.append(kit.torus("RangeInner", T(FRONT_X, SX, SUP), (0, 1, 0), 0.0070, 0.0006, "lens", segments=28, ring=6))
+for dx, dz in ((1, 0), (0, 1)):
+    for sign in SIDES:
+        a, b = T(FRONT_X, SX + sign * dx * 0.0070, SUP + sign * dz * 0.0070), T(FRONT_X, SX + sign * dx * 0.0205, SUP + sign * dz * 0.0205)
+        parts.append(kit.cylinder("Reticle", a, b, 0.0006, "lens", segments=6))
+parts.append(kit.box("RearPost", (SX - 0.0040, T(REAR_X)[1], TZ + 0.0340), (SX + 0.0040, T(REAR_X - 5)[1], TZ + SUP - 0.0110), "slide", bevel=0.0010))
+parts.append(kit.torus("RearPeep", T(REAR_X - 2, SX, SUP), (0, 1, 0), 0.0110, 0.0024, "polymer", segments=32, ring=8))
+parts.append(kit.torus("RearCup", T(REAR_X + 1, SX, SUP), (0, 1, 0), 0.0126, 0.0026, "rubber", segments=32, ring=8))
+gripstock = kit.join("Gripstock", *parts)
+
+# ---------------------------------------------------------------- moving parts
+# Battery / coolant unit: flange, neck with ribs, wide knurled base.
+bcu_y = T(205)[1]
+top = V(205, 190)[2]
+profile = [(0.0, 0.0), (0.0260, 0.0), (0.0260, -0.006), (0.0230, -0.010), (0.0230, -0.048), (0.0300, -0.056), (0.0300, -0.094), (0.0270, -0.100), (0.0, -0.100)]
+bcu = kit.lathe("BCU", profile, "polymer", segments=36)
+bcu.data.transform(kit.Matrix.Translation((0, bcu_y, top)))
+bcu_parts = [kit.torus("BcuRing", (0, bcu_y, top - z), (0, 0, 1), 0.0230, 0.0016, "slide", segments=32, ring=6) for z in (0.018, 0.028, 0.038)]
+for k in range(28):
+    a = 2 * math.pi * k / 28
+    dx, dy = math.cos(a) * 0.0300, math.sin(a) * 0.0300
+    bcu_parts.append(kit.cylinder("BcuRib", (dx, bcu_y + dy, top - 0.060), (dx, bcu_y + dy, top - 0.090), 0.0013, "polymer", segments=4))
+bcu_parts.append(kit.cylinder("BcuBand", (0, bcu_y, top - 0.0500), (0, bcu_y, top - 0.0530), 0.0268, "warning", segments=32, cap_radius=0.0280))
+bcu = kit.join("BCU", bcu, *bcu_parts)
+kit.set_origin(bcu, (0, bcu_y, top))
+
+blade = [(238, 164), (250, 164)] + curve((246, 172), (248, 178), (243, 185), 4) + [(239, 185)] + curve((242, 178), (241, 172), (238, 168), 3)
+trigger = slab("Trigger", blade, 0.0042, "steel", bevel=0.0008)
+kit.set_origin(trigger, V(246, 165))
+uncage = kit.box("Uncage", (0.0150, T(252)[1], V(252, 163)[2]), (0.0200, T(238)[1], V(238, 157)[2]), "steel", bevel=0.0010)
+kit.set_origin(uncage, V(245, 160, 0.0150))
+
+for part in (gripstock, bcu, trigger, uncage, magazine):
     kit.parent(part, root)
-kit.empty("Muzzle", (0, FRONT, TZ), root)
+kit.empty("Muzzle", T(28), root)
 kit.empty("MagWell", (0, 0.250, TZ - TR - 0.030), root)
-kit.empty("Support", (0, 0.250, TZ - TR - 0.010), root)
-kit.empty("SightEye", (-0.110, -0.230, TZ + 0.040), root)
+kit.empty("Support", V(118, 184), root)
+kit.empty("SightEye", T(REAR_X + 10, SX, SUP), root)
 
 kit.finish("vr_gun_stinger", out_dir, previews=[
-    ("left", dict(target=(0, 0.10, 0.03), distance=2.0, azimuth=160, elevation=12)),
-    ("right", dict(target=(0, 0.10, 0.03), distance=2.0, azimuth=-35, elevation=18)),
+    ("left", dict(target=(0, -0.31, 0.02), distance=2.2, azimuth=180, elevation=4)),
+    ("right", dict(target=(0, -0.31, 0.02), distance=2.2, azimuth=-20, elevation=14)),
+    ("front", dict(target=(0, 0.08, 0.02), distance=0.95, azimuth=140, elevation=14)),
+    ("aim", dict(target=T(FRONT_X, SX, SUP), distance=0.50, azimuth=-90, elevation=0)),
 ])

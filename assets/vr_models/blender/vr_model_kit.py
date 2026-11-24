@@ -411,6 +411,33 @@ def torus(name, centre, axis, major, minor, color, segments=20, ring=6):
     return paint(obj, color)
 
 
+def suppressor(y0, z0=0.0, thread=False):
+    """Parts of the pistol suppressor (174 mm, 35 mm across) from y0 forwards, axis at height z0:
+    knurled coupling ring, two-piece dimpled body, bevelled front cap with a real bore."""
+    radius, length = 0.0175, 0.174
+    profile = [(0.0, 0.0), (0.0146, 0.0), (0.0156, 0.0010), (0.0156, 0.0150), (0.0146, 0.0160), (0.0142, 0.0160), (0.0142, 0.0190),
+               (0.0158, 0.0190), (0.0162, 0.0196), (0.0162, 0.0330), (radius, 0.0360), (radius, 0.0995), (0.0168, 0.1000), (0.0168, 0.1024),
+               (radius, 0.1029), (radius, 0.1680), (0.0158, length), (0.0075, length), (0.0062, length - 0.0012), (0.0062, 0.1500), (0.0, 0.1500)]
+    body = lathe("SupBody", profile, "suppressor", segments=40)
+    body.data.transform(Matrix.Translation((0, y0, z0)) @ Matrix.Rotation(math.radians(-90), 4, 'X'))
+    parts = [body, cylinder("SupBore", (0, y0 + 0.1500, z0), (0, y0 + 0.1510, z0), 0.0062, "bore", segments=24)]
+    for k in range(32):     # knurled coupling ring
+        a = 2 * math.pi * k / 32
+        c, s = math.cos(a) * 0.0156, math.sin(a) * 0.0156
+        parts.append(cylinder("SupKnurl", (c, y0 + 0.0020, z0 + s), (c, y0 + 0.0140, z0 + s), 0.0009, "suppressor", segments=4))
+    for row, y in enumerate((0.046, 0.068, 0.090, 0.112, 0.136, 0.158)):
+        for k in range(8):
+            a = 2 * math.pi * (k + 0.5 * (row % 2)) / 8
+            c, s = math.cos(a), math.sin(a)
+            parts.append(cylinder("SupDimple", (c * (radius - 0.0010), y0 + y, z0 + s * (radius - 0.0010)),
+                                  (c * (radius + 0.00025), y0 + y, z0 + s * (radius + 0.00025)), 0.0023, "bore", segments=12))
+    if thread:
+        parts.append(cylinder("SupStub", (0, y0 - 0.0090, z0), (0, y0 + 0.0010, z0), 0.0084, "steel", segments=28))
+        parts += [torus("SupThread", (0, y0 - 0.0080 + k * 0.0015, z0), (0, 1, 0), 0.0084, 0.0006, "steel", segments=28, ring=5) for k in range(5)]
+        parts.append(cylinder("SupStubBore", (0, y0 - 0.0090, z0), (0, y0 - 0.0094, z0), 0.0060, "bore", segments=20))
+    return parts
+
+
 def text(name, body, centre, size, depth, color, rotation=(math.radians(90), 0, 0)):
     """Raised lettering (factual markings such as warning text)."""
     curve = bpy.data.curves.new(name, 'FONT')

@@ -70,10 +70,10 @@ const MODELS := {
 		"secondary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.01, -0.25)), "secondary_anim": "secondary",
 		"two_handed": true, "chambers_on_seat": true, "locks_open": false,
 		"magazine": "Magazine", "well": Vector3(0.0, 0.0, -0.25), "mag_anim": "mag",
-		"support": Vector3(0.0, 0.02, -0.25),
+		"support": Vector3(0.0, -0.058, -0.25),
 		"recoil_rise": 1.5, "recoil_kick": 0.015,
-		"sight_eye": Vector3(-0.105, 0.115, 0.2),
-		"muzzle": Vector3(0.0, 0.075, -0.87)},
+		"sight_eye": Vector3(-0.08, 0.137, 0.168),
+		"muzzle": Vector3(0.0, 0.075, -0.447)},
 	# PSG1: original PSG1-style sniper rifle (assets/vr_models/blender/weapons/psg1.py). HK cocking lever on the
 	# left of the cocking tube; no hold-open. "scope_eye" is the eyepiece (for a scope view).
 	9: {"file": "res://vr_models/weapons/vr_gun_psg1.glb", "grips": "weapon/psg1", "poses": "res://vr_hand_poses_rifle.res", "palette": true,

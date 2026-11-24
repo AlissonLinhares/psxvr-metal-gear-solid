@@ -48,6 +48,31 @@ def _mount(parts):
     parts.append(kit.cylinder("Pivot", (-0.012, 0.010, 0.018), (0.012, 0.010, 0.018), 0.005, "steel", segments=12))
     parts.append(kit.cylinder("Release", (0.010, 0.028, 0.020), (0.018, 0.028, 0.020), 0.004, "steel", segments=10))
 
+def _stack(name, sections, color, corner=6):
+    """Closed loft of rounded rectangles: sections = [(half x, half y, corner radius, z), ...]."""
+    mesh = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    rings = []
+    for hx, hy, r, z in sections:
+        ring = []
+        for k, (sx, sy) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1))):
+            for i in range(corner + 1):
+                a = math.pi / 2 * (k + i / corner)
+                ring.append(bm.verts.new((sx * (hx - r) + math.cos(a) * r, sy * (hy - r) + math.sin(a) * r, z)))
+        rings.append(ring)
+    n = len(rings[0])
+    for a, b in zip(rings, rings[1:]):
+        for i in range(n):
+            bm.faces.new((a[i], a[(i + 1) % n], b[(i + 1) % n], b[i]))
+    bm.faces.new(list(reversed(rings[0])))
+    bm.faces.new(rings[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return kit.paint(obj, color)
+
 def _recolor(obj, old, new):
     """Move every UV sitting on palette cell `old` onto cell `new` (for a joined mesh)."""
     a, b = kit.cell_uv(old), kit.cell_uv(new)
@@ -99,14 +124,45 @@ def cigs():
     return [kit.join("Cigs", pack, band, lid, stick, filt)]
 
 def binoculars():
+    """Military binoculars: rubber-armoured barrels, recessed coated lenses, ribbed eyecups, two
+    hinge bridges and a focus wheel."""
+    def barrel(name, profile, x, color):
+        obj = kit.lathe(name, profile, color, segments=40)
+        obj.data.transform(Matrix.Translation((x, 0, 0)) @ Matrix.Rotation(math.radians(-90), 4, 'X'))
+        return obj
     parts = []
     for side in (-1, 1):
-        parts.append(kit.cylinder("Tube", (side * 0.032, -0.05, 0), (side * 0.032, 0.06, 0), 0.020, "polymer", segments=16))
-        parts.append(kit.cylinder("Objective", (side * 0.032, 0.06, 0), (side * 0.032, 0.075, 0), 0.024, "polymer", segments=16))
-        parts.append(kit.cylinder("Lens", (side * 0.032, 0.075, 0), (side * 0.032, 0.0755, 0), 0.020, "glass", segments=16))
-        parts.append(kit.cylinder("Eyecup", (side * 0.032, -0.07, 0), (side * 0.032, -0.05, 0), 0.016, "rubber", segments=16))
-    parts.append(kit.cylinder("Hinge", (0, -0.03, 0), (0, 0.04, 0), 0.010, "steel", segments=12))
-    parts.append(kit.cylinder("Focus", (-0.010, -0.02, 0.012), (0.010, -0.02, 0.012), 0.009, "rubber", segments=12))
+        x = side * 0.032
+        parts.append(barrel("Barrel", [(0.0, -0.0500), (0.0165, -0.0500), (0.0180, -0.0470), (0.0200, -0.0380), (0.0200, 0.0180), (0.0208, 0.0260), (0.0232, 0.0540), (0.0240, 0.0580),
+                                       (0.0240, 0.0740), (0.0232, 0.0750), (0.0212, 0.0750), (0.0206, 0.0740), (0.0206, 0.0690), (0.0, 0.0690)], x, "polymer"))
+        parts += [kit.cylinder("Lens", (x, 0.0688, 0), (x, 0.0697, 0), 0.0204, "glass", segments=36), kit.torus("LensRing", (x, 0.0700, 0), (0, 1, 0), 0.0200, 0.0008, "slide", segments=36, ring=6)]
+        # Rubber armour: ribs around the barrel, bumper at the front.
+        parts += [kit.torus("ArmourRib", (x, y, 0), (0, 1, 0), 0.0200, 0.0009, "rubber", segments=40, ring=6) for y in (-0.030, -0.025, -0.020, -0.015, 0.008, 0.013)]
+        parts += [kit.torus("Bumper", (x, y, 0), (0, 1, 0), 0.0236, 0.0011, "rubber", segments=40, ring=6) for y in (0.060, 0.073)]
+        for k in range(10):     # grip pads on the outer side
+            a = math.radians(-54 + k * 12)
+            c, t = side * math.cos(a) * 0.0203, math.sin(a) * 0.0203
+            parts.append(kit.cylinder("GripRib", (x + c, -0.0100, t), (x + c, 0.0040, t), 0.0009, "rubber", segments=6))
+        # Eyepiece: diopter ring with ribs, soft cup, recessed lens.
+        parts.append(barrel("Eyepiece", [(0.0, -0.0585), (0.0148, -0.0585), (0.0148, -0.0500), (0.0, -0.0500)], x, "slide"))
+        for k in range(24):
+            a = 2 * math.pi * k / 24
+            parts.append(kit.cylinder("DiopterRib", (x + math.cos(a) * 0.0149, -0.0575, math.sin(a) * 0.0149), (x + math.cos(a) * 0.0149, -0.0515, math.sin(a) * 0.0149), 0.0008, "slide", segments=4))
+        parts.append(barrel("Eyecup", [(0.0, -0.0640), (0.0100, -0.0640), (0.0118, -0.0690), (0.0140, -0.0700), (0.0158, -0.0690), (0.0158, -0.0640), (0.0150, -0.0580), (0.0, -0.0580)], x, "rubber"))
+        parts.append(kit.cylinder("EyeLens", (x, -0.0646, 0), (x, -0.0638, 0), 0.0098, "glass", segments=28))
+        parts.append(kit.torus("StrapLug", (side * 0.0525, -0.0360, 0.0060), (0, 1, 0), 0.0034, 0.0010, "steel", segments=18, ring=6))
+        # Hinge bridges reach from each barrel to the centre bar.
+        for y0, y1 in ((-0.034, -0.022), (0.022, 0.038)):
+            lo, hi = sorted((side * 0.004, side * 0.020))
+            parts.append(_box("Bridge", (lo, y0, -0.0060), (hi, y1, 0.0070), "polymer", bevel=0.0025))
+    parts += [kit.cylinder("Hinge", (0, -0.0380, 0), (0, 0.0420, 0), 0.0072, "slide", segments=28), kit.cylinder("HingeCap", (0, 0.0420, 0), (0, 0.0455, 0), 0.0080, "polymer", segments=28, cap_radius=0.0066),
+              kit.cylinder("HingeScrew", (0, 0.0450, 0), (0, 0.0462, 0), 0.0036, "steel", segments=6), kit.cylinder("FocusShaft", (0, -0.0480, 0.0020), (0, -0.0360, 0.0020), 0.0050, "steel", segments=20),
+              kit.cylinder("Focus", (0, -0.0180, 0.0040), (0, 0.0020, 0.0040), 0.0112, "rubber", segments=36)]
+    for k in range(26):
+        a = 2 * math.pi * k / 26
+        parts.append(kit.cylinder("FocusRib", (math.cos(a) * 0.0112, -0.0165, 0.0040 + math.sin(a) * 0.0112), (math.cos(a) * 0.0112, 0.0005, 0.0040 + math.sin(a) * 0.0112), 0.0009, "polymer", segments=4))
+    for k in range(5):      # interpupillary scale
+        parts.append(_box("Scale", (-0.0045 + k * 0.0022, -0.0300, 0.0071), (-0.0040 + k * 0.0022, -0.0260, 0.0074), "white"))
     return [kit.join("Scope", *parts)]
 
 def cardboard(letter):
@@ -124,26 +180,101 @@ def cardboard(letter):
     return [kit.join("CardboardBox", body, tape, arrow, mark)]
 
 def camera():
-    body = kit.box("Body", (-0.060, -0.018, 0.0), (0.060, 0.018, 0.070), "polymer", bevel=0.005)
-    lens = kit.cylinder("Lens", (0.0, 0.018, 0.035), (0.0, 0.055, 0.035), 0.026, "polymer", segments=18)
-    glass = kit.cylinder("Glass", (0.0, 0.055, 0.035), (0.0, 0.0555, 0.035), 0.022, "glass", segments=18)
-    finder = kit.box("Finder", (-0.050, -0.019, 0.055), (-0.030, -0.017, 0.066), "glass")
-    shutter = kit.cylinder("Shutter", (0.040, 0.0, 0.070), (0.040, 0.0, 0.077), 0.006, "steel", segments=12)
-    return [kit.join("Camera", body, lens, glass, finder, shutter)]
+    """Compact film camera: metal top plate, textured grip, ribbed lens, flash, finder, film back."""
+    cyl, box = kit.cylinder, _box
+    parts = [box("Body", (-0.060, -0.018, 0.0), (0.060, 0.018, 0.058), "polymer", bevel=0.005),
+             box("TopPlate", (-0.060, -0.017, 0.055), (0.060, 0.017, 0.070), "aluminium", bevel=0.004),
+             box("BottomPlate", (-0.058, -0.0165, -0.0008), (0.058, 0.0165, 0.005), "slide", bevel=0.002)]
+    # Leather front and back, finger grip with ribs, thumb rest.
+    parts.append(box("SkinFront", (-0.056, 0.0170, 0.008), (0.056, 0.0188, 0.053), "rubber", bevel=0.0008))
+    parts.append(box("SkinBack", (-0.056, -0.0188, 0.008), (0.056, -0.0170, 0.053), "rubber", bevel=0.0008))
+    parts.append(box("Grip", (0.040, 0.0170, 0.009), (0.055, 0.0235, 0.052), "rubber", bevel=0.0025))
+    parts += [box("GripRib", (0.0405, 0.0230, 0.014 + k * 0.006), (0.0545, 0.0243, 0.0165 + k * 0.006), "polymer", bevel=0.0005) for k in range(6)]
+    parts.append(box("ThumbRest", (0.040, -0.0215, 0.020), (0.052, -0.0180, 0.046), "rubber", bevel=0.0015))
+    # Lens: mount, focus ring and aperture ring with ribs, front element.
+    for y0, y1, r, color in ((0.017, 0.022, 0.0285, "aluminium"), (0.022, 0.030, 0.0250, "polymer"), (0.030, 0.043, 0.0262, "polymer"), (0.043, 0.0445, 0.0240, "steel"), (0.0445, 0.053, 0.0255, "polymer")):
+        parts.append(cyl("LensRing", (0, y0, 0.032), (0, y1, 0.032), r, color, segments=40))
+    for k in range(40):
+        a = 2 * math.pi * k / 40
+        c, s = math.cos(a) * 0.0262, math.sin(a) * 0.0262
+        parts.append(cyl("FocusRib", (c, 0.0315, 0.032 + s), (c, 0.0415, 0.032 + s), 0.0009, "rubber", segments=4))
+    for k, color in enumerate(("white", "white", "red", "white", "white")):
+        a = math.radians(62 + k * 14)
+        parts.append(box("LensMark", (math.cos(a) * 0.0251 - 0.0006, 0.0250, 0.032 + math.sin(a) * 0.0251 - 0.0006), (math.cos(a) * 0.0251 + 0.0006, 0.0285, 0.032 + math.sin(a) * 0.0251 + 0.0006), color))
+    parts += [kit.torus("LensLip", (0, 0.0530, 0.032), (0, 1, 0), 0.0238, 0.0020, "polymer", segments=40, ring=8),
+              cyl("LensInner", (0, 0.0528, 0.032), (0, 0.0534, 0.032), 0.0220, "slide", segments=36),
+              cyl("Glass", (0, 0.0532, 0.032), (0, 0.0540, 0.032), 0.0165, "glass", segments=32),
+              cyl("GlassInner", (0, 0.0538, 0.032), (0, 0.0543, 0.032), 0.0070, "bore", segments=24)]
+    # Front windows: flash, finder, light meter, timer lamp.
+    parts += [box("FlashFrame", (-0.054, 0.0160, 0.0560), (-0.026, 0.0182, 0.0685), "slide", bevel=0.0008), box("Flash", (-0.052, 0.0178, 0.0580), (-0.028, 0.0188, 0.0665), "white")]
+    parts += [box("FlashLine", (-0.0515 + k * 0.004, 0.0186, 0.0585), (-0.0510 + k * 0.004, 0.0190, 0.0660), "aluminium") for k in range(6)]
+    parts += [box("FinderFrame", (-0.014, 0.0160, 0.0570), (0.014, 0.0182, 0.0690), "slide", bevel=0.0008), box("FinderGlass", (-0.011, 0.0178, 0.0590), (0.011, 0.0187, 0.0670), "glass"),
+              cyl("Meter", (0.026, 0.0165, 0.0625), (0.026, 0.0182, 0.0625), 0.0042, "glass", segments=20), cyl("TimerLamp", (0.038, 0.0165, 0.0625), (0.038, 0.0180, 0.0625), 0.0024, "red", segments=16)]
+    # Top: shutter, advance dial, rewind knob, flash shoe.
+    parts += [cyl("ShutterBase", (0.040, 0.002, 0.069), (0.040, 0.002, 0.0725), 0.0085, "slide", segments=28), cyl("Shutter", (0.040, 0.002, 0.0720), (0.040, 0.002, 0.0770), 0.0055, "steel", segments=24)]
+    for x, r in ((0.022, 0.0075), (-0.046, 0.0085)):
+        parts.append(cyl("Dial", (x, -0.003, 0.069), (x, -0.003, 0.0750), r, "slide", segments=28))
+        for k in range(20):
+            a = 2 * math.pi * k / 20
+            parts.append(cyl("DialRib", (x + math.cos(a) * r, -0.003 + math.sin(a) * r, 0.0705), (x + math.cos(a) * r, -0.003 + math.sin(a) * r, 0.0745), 0.0007, "slide", segments=4))
+        parts.append(cyl("DialFace", (x, -0.003, 0.0748), (x, -0.003, 0.0753), r * 0.65, "aluminium", segments=24))
+    parts += [box("Shoe", (-0.010, -0.010, 0.0695), (0.010, 0.010, 0.0712), "slide"), box("ShoeL", (-0.010, -0.010, 0.0710), (-0.0075, 0.010, 0.0738), "steel"), box("ShoeR", (0.0075, -0.010, 0.0710), (0.010, 0.010, 0.0738), "steel")]
+    # Back: eyepiece, film window, door seam, screws; side strap lugs.
+    parts += [box("Eyepiece", (-0.013, -0.0215, 0.0560), (0.013, -0.0165, 0.0690), "rubber", bevel=0.0015), box("EyeGlass", (-0.0085, -0.0222, 0.0590), (0.0085, -0.0212, 0.0665), "glass"),
+              box("FilmFrame", (-0.040, -0.0196, 0.018), (-0.018, -0.0184, 0.044), "slide", bevel=0.0005), box("FilmWindow", (-0.0375, -0.0201, 0.021), (-0.0205, -0.0192, 0.041), "glass"),
+              box("DoorSeam", (0.0335, -0.0192, 0.006), (0.0343, -0.0180, 0.054), "bore"), box("DoorLatch", (0.0590, -0.008, 0.024), (0.0612, 0.004, 0.042), "steel", bevel=0.0006)]
+    for side in (-1, 1):
+        parts.append(kit.torus("StrapLug", (side * 0.0615, 0.004, 0.0600), (0, 1, 0), 0.0032, 0.0009, "steel", segments=18, ring=6))
+        parts += [cyl("Screw", (side * 0.050, side_y, 0.0100), (side * 0.050, side_y * 1.04, 0.0100), 0.0015, "steel", segments=12) for side_y in (-0.0185,)]
+    parts.append(cyl("Tripod", (0, 0, -0.0004), (0, 0, -0.0012), 0.0050, "steel", segments=20))
+    return [kit.join("Camera", *parts)]
 
 def time_bomb():
-    pipe = kit.cylinder("Charge", (-0.09, 0, 0.025), (0.09, 0, 0.025), 0.025, "explosive", segments=16)
-    tape = [kit.cylinder("Tape", (x, 0, 0.025), (x + 0.02, 0, 0.025), 0.0258, "polymer", segments=16) for x in (-0.06, 0.04)]
-    timer = kit.box("Timer", (-0.035, -0.015, 0.045), (0.035, 0.015, 0.070), "polymer", bevel=0.003)
-    display = kit.box("Display", (-0.025, -0.0105, 0.0695), (0.025, 0.0105, 0.0705), "red")
-    wires = [kit.cylinder("Wire", (x, 0.012, 0.050), (x * 2.2, 0.018, 0.030), 0.0015, c, segments=6) for x, c in ((-0.02, "red"), (0.02, "blue"))]
-    return [kit.join("TimeBomb", pipe, *tape, timer, display, *wires)]
+    """Prop time bomb: capped charge with straps, and a timer box with a lit display, buttons,
+    warning stripes and looped wires."""
+    C, R = 0.025, 0.025
+    profile = [(0.0, -0.0900), (0.0200, -0.0900), (0.0235, -0.0885), (0.0240, -0.0800), (0.0232, -0.0790), (0.0232, -0.0760), (0.0243, -0.0750),
+               (0.0243, 0.0750), (0.0232, 0.0760), (0.0232, 0.0790), (0.0240, 0.0800), (0.0235, 0.0885), (0.0200, 0.0900), (0.0, 0.0900)]
+    charge = kit.lathe("Charge", profile, "explosive", segments=40)
+    charge.data.transform(Matrix.Translation((0, 0, C)) @ Matrix.Rotation(math.radians(90), 4, 'Y'))
+    parts = [charge]
+    for side in (-1, 1):
+        x = side * 0.0800
+        parts.append(kit.cylinder("EndCap", (x, 0, C), (side * 0.0892, 0, C), R, "slide", segments=40, cap_radius=0.0235))
+        for k in range(28):
+            a = 2 * math.pi * k / 28
+            parts.append(kit.cylinder("CapRib", (x + side * 0.0010, math.cos(a) * 0.0248, C + math.sin(a) * 0.0248), (x + side * 0.0070, math.cos(a) * 0.0242, C + math.sin(a) * 0.0242), 0.0009, "slide", segments=4))
+        parts.append(kit.cylinder("EndPlug", (side * 0.0885, 0, C), (side * 0.0905, 0, C), 0.0095, "steel", segments=6))
+        # Strap with a buckle in front.
+        x0 = side * 0.050
+        parts.append(kit.cylinder("Strap", (x0 - 0.0090, 0, C), (x0 + 0.0090, 0, C), R + 0.0004, "rubber", segments=40))
+        for edge in (-0.0078, 0.0078):
+            parts.append(kit.torus("StrapEdge", (x0 + edge, 0, C), (1, 0, 0), R + 0.0003, 0.0007, "polymer", segments=40, ring=6))
+        parts.append(_box("Buckle", (x0 - 0.0105, R - 0.0020, C - 0.0075), (x0 + 0.0105, R + 0.0030, C + 0.0075), "steel", bevel=0.0012))
+        parts.append(_box("BuckleGap", (x0 - 0.0072, R + 0.0020, C - 0.0045), (x0 + 0.0072, R + 0.0034, C + 0.0045), "bore"))
+    parts += [_box("Stripe", (x - 0.0015, -0.0005, C - R - 0.0002), (x + 0.0015, 0.0005, C - R + 0.0010), "warning") for x in (-0.02, 0.0, 0.02)]
+    # Timer: saddle, case, display with a fixed reading, keys, lamps, screws.
+    parts += [_stack("Saddle", [(0.0330, 0.0170, 0.003, 0.0420), (0.0345, 0.0160, 0.003, 0.0500)], "slide"),
+              _stack("Timer", [(0.0360, 0.0160, 0.004, 0.0475), (0.0375, 0.0175, 0.004, 0.0490), (0.0375, 0.0175, 0.004, 0.0660), (0.0355, 0.0155, 0.004, 0.0690)], "polymer"),
+              _box("DisplayFrame", (-0.0265, -0.0035, 0.0685), (0.0150, 0.0130, 0.0700), "slide", bevel=0.0006), _box("Display", (-0.0245, -0.0018, 0.0698), (0.0130, 0.0113, 0.0704), "bore")]
+    parts.append(kit.text("Reading", "05:00", (-0.0058, 0.0048, 0.0705), 0.0115, 0.0002, "red", rotation=(0, 0, 0)))
+    for k in range(4):
+        parts.append(_box("Key", (-0.0255 + k * 0.0105, -0.0128, 0.0685), (-0.0180 + k * 0.0105, -0.0068, 0.0706), "red" if k == 3 else "rubber", bevel=0.0007))
+    for k, color in enumerate(("red", "warning", "green")):
+        parts.append(kit.sphere("Lamp", (0.0230, 0.0100 - k * 0.0070, 0.0690), 0.0021, color, segments=14, rings=8))
+    for x, y in ((-0.0320, -0.0120), (-0.0320, 0.0120), (0.0320, -0.0120), (0.0320, 0.0120)):
+        parts.append(kit.cylinder("Screw", (x, y, 0.0680), (x, y, 0.0698), 0.0018, "steel", segments=14))
+    # Wires from the case into the end caps, in smooth loops, with terminals.
+    for side, color, y in ((-1, "red", 0.0100), (-1, "warning", -0.0040), (1, "blue", 0.0080), (1, "green", -0.0060)):
+        pts = kit.curve((side * 0.0368, y, 0.0580), (side * 0.0640, y * 1.4, 0.0700), (side * 0.0745, y * 0.9, 0.0475), 8)
+        parts.append(kit.tube("Wire", pts, 0.0013, color))
+        parts.append(kit.cylinder("Terminal", (side * 0.0360, y, 0.0580), (side * 0.0395, y, 0.0585), 0.0022, "brass", segments=14))
+        end = pts[-1]
+        parts.append(kit.cylinder("Terminal", (end[0], end[1], end[2] + 0.0010), (end[0], end[1], end[2] - 0.0030), 0.0022, "brass", segments=14))
+    return [kit.join("TimeBomb", *parts)]
 
 def suppressor():
-    tube = kit.cylinder("Tube", (0, 0, 0), (0, 0.170, 0), 0.0175, "suppressor", segments=24)
-    cap = kit.cylinder("Cap", (0, 0.170, 0), (0, 0.174, 0), 0.016, "suppressor", segments=24)
-    kit.cut(tube, kit.cylinder("Bore", (0, -0.01, 0), (0, 0.18, 0), 0.0062, "bore"))
-    return [kit.join("Suppressor", tube, cap)]
+    return [kit.join("Suppressor", *kit.suppressor(0.0, thread=True))]
 
 def diazepam():
     """One capsule (two-tone, 2 cm), held between the fingers and brought to the mouth."""
@@ -191,18 +322,31 @@ def ketchup():
     return [kit.join("Ketchup", glass, cap, label, text, stripe, stripe2)]
 
 def ration():
-    """Field ration: a yellow sealed tin with rounded corners, pull-ring lid, a dark band with
-    stencilled RATION, and embossed ribs."""
-    tin = _box("Tin", (-0.055, -0.025, 0.0), (0.055, 0.025, 0.072), "warning", bevel=0.010)
-    lid = _box("Lid", (-0.057, -0.027, 0.068), (0.057, 0.027, 0.077), "warning", bevel=0.006)
-    seam = _box("Seam", (-0.0575, -0.0275, 0.066), (0.0575, 0.0275, 0.069), "aluminium", bevel=0.002)
-    ring = kit.torus("PullRing", (0.030, 0.0, 0.078), (0, 0, 1), 0.010, 0.0016, "steel", segments=16, ring=4)
-    tab = _box("Tab", (0.018, -0.003, 0.0772), (0.030, 0.003, 0.0785), "steel")
-    band = _box("Band", (-0.0555, -0.0255, 0.018), (0.0555, 0.0255, 0.050), "polymer")
-    word_f = kit.text("Word", "RATION", (0, 0.0258, 0.034), 0.017, 0.0004, "warning", rotation=(math.radians(90), 0, math.radians(180)))
-    word_b = kit.text("WordB", "RATION", (0, -0.0258, 0.034), 0.017, 0.0004, "warning", rotation=(math.radians(90), 0, 0))
-    ribs = [_box("Rib", (-0.0560, -0.0260, z), (0.0560, 0.0260, z + 0.0015), "warning") for z in (0.008, 0.058)]
-    return [kit.join("Ration", tin, lid, seam, ring, tab, band, word_f, word_b, *ribs)]
+    """Field ration: a yellow tin with rounded corners, rolled seams, pressed ribs, a recessed
+    pull-ring lid and a dark label that wraps the can."""
+    X, Y, R = 0.0550, 0.0250, 0.0110
+    sections = [(X - 0.002, Y - 0.002, R - 0.002, 0.0008), (X + 0.0005, Y + 0.0005, R, 0.0), (X + 0.0015, Y + 0.0015, R + 0.001, 0.0008), (X + 0.0015, Y + 0.0015, R + 0.001, 0.0030), (X, Y, R, 0.0040)]
+    for z in (0.0085, 0.0130, 0.0570, 0.0615):       # pressed ribs
+        sections += [(X, Y, R, z - 0.0016), (X + 0.0007, Y + 0.0007, R, z - 0.0007), (X + 0.0007, Y + 0.0007, R, z + 0.0007), (X, Y, R, z + 0.0016)]
+    sections += [(X, Y, R, 0.0680)]
+    parts = [_stack("Tin", sections, "warning")]
+    parts.append(_stack("RolledSeam", [(X, Y, R, 0.0675), (X + 0.0018, Y + 0.0018, R + 0.001, 0.0688), (X + 0.0022, Y + 0.0022, R + 0.0013, 0.0715), (X + 0.0018, Y + 0.0018, R + 0.001, 0.0742), (X + 0.0006, Y + 0.0006, R, 0.0750), (X - 0.0010, Y - 0.0010, R - 0.001, 0.0742), (X - 0.0014, Y - 0.0014, R - 0.001, 0.0725)], "aluminium"))
+    parts.append(_stack("Lid", [(X - 0.0012, Y - 0.0012, R - 0.001, 0.0718), (X - 0.0012, Y - 0.0012, R - 0.001, 0.0730), (X - 0.0040, Y - 0.0040, R - 0.003, 0.0730), (X - 0.0050, Y - 0.0050, R - 0.004, 0.0737), (X - 0.0080, Y - 0.0080, R - 0.005, 0.0737), (X - 0.0090, Y - 0.0090, R - 0.006, 0.0731)], "warning"))
+    # Rivet, tab and pull ring lying on the lid; the score line around it.
+    parts += [kit.cylinder("Rivet", (0.014, 0, 0.0725), (0.014, 0, 0.0752), 0.0032, "aluminium", segments=24, cap_radius=0.0026),
+              _box("Tab", (0.011, -0.0042, 0.0742), (0.026, 0.0042, 0.0752), "steel", bevel=0.0004), kit.cylinder("TabNose", (0.011, 0, 0.0742), (0.011, 0, 0.0752), 0.0042, "steel", segments=20),
+              kit.torus("PullRing", (0.0335, 0.0, 0.0757), (0, 0, 1), 0.0092, 0.0014, "steel", segments=36, ring=8), _box("Punch", (-0.030, -0.0012, 0.0729), (-0.010, 0.0012, 0.0735), "aluminium")]
+    # Label sleeve, its borders and the stencilled word on both long sides.
+    parts.append(_stack("Label", [(X + 0.0004, Y + 0.0004, R, 0.0180), (X + 0.0004, Y + 0.0004, R, 0.0520)], "polymer"))
+    for z in (0.0205, 0.0485):
+        parts.append(_stack("LabelLine", [(X + 0.0006, Y + 0.0006, R, z), (X + 0.0006, Y + 0.0006, R, z + 0.0009)], "warning"))
+    parts.append(kit.text("Word", "RATION", (0, Y + 0.0006, 0.0350), 0.017, 0.0003, "warning", rotation=(math.radians(90), 0, math.radians(180))))
+    parts.append(kit.text("WordB", "RATION", (0, -Y - 0.0006, 0.0350), 0.017, 0.0003, "warning", rotation=(math.radians(90), 0, 0)))
+    for side in (-1, 1):       # plain data block on the short ends
+        for k, half in enumerate((0.011, 0.009, 0.011, 0.006)):
+            z = 0.0430 - k * 0.0050
+            parts.append(_box("DataLine", (side * (X + 0.0005) - 0.0002, -half, z), (side * (X + 0.0005) + 0.0002, half, z + 0.0018), "warning"))
+    return [kit.join("Ration", *parts)]
 
 def handkerchief():
     """A white cotton handkerchief draped and softly folded, with a blue double border and
@@ -571,9 +715,8 @@ def mine_detector():
     return [kit.join("MineDetector", *parts)]
 
 def body_armor():
-    """Low-poly tactical vest that reads as armour: a rounded torso shell with a scooped neck
-    and arm holes, shoulder straps with quick-release buckles, chest webbing bands, a wide
-    belly band, side cummerbund pads with pouches, the front skirt below the band. Black."""
+    """Tactical vest: plate carrier with front and back plate pockets, webbing rows, magazine
+    pouches, padded shoulders with quick-release buckles, cummerbund, side pouches, drag handle."""
     parts = []
     A, B, H = 0.20, 0.135, 0.50          # half width, half depth, height
 
@@ -581,44 +724,73 @@ def body_armor():
         taper = (1.0 - 0.10 * (z / H)) * grow
         return math.cos(a) * A * taper, math.sin(a) * B * taper
 
-    def torso(u, v):
-        a = 2 * math.pi * u
-        z = v * H
-        x, y = radius(a, z, 1.0)
-        return (x, y, z)
     # Closed tapered elliptic tube (outer minus inner), so the boolean cuts below stay solid.
-    shell = kit.lathe("Shell", [(1.0, 0.0), (0.97, H * 0.5), (0.90, H)], "polymer", segments=20)
+    shell = kit.lathe("Shell", [(0.0, 0.0), (1.0, 0.0), (0.97, H * 0.5), (0.90, H), (0.0, H)], "polymer", segments=48)
     shell.data.transform(kit.Matrix.Scale(A, 4, (1, 0, 0)) @ kit.Matrix.Scale(B, 4, (0, 1, 0)))
-    inner = kit.lathe("Inner", [(1.0, -0.05), (0.97, H * 0.5), (0.90, H + 0.05)], "polymer", segments=20)
+    inner = kit.lathe("Inner", [(0.0, -0.05), (1.0, -0.05), (0.97, H * 0.5), (0.90, H + 0.05), (0.0, H + 0.05)], "polymer", segments=48)
     inner.data.transform(kit.Matrix.Scale(A - 0.014, 4, (1, 0, 0)) @ kit.Matrix.Scale(B - 0.014, 4, (0, 1, 0)))
     kit.cut(shell, inner)
-    kit.cut(shell, kit.cylinder("Neck", (0, -0.3, H + 0.02), (0, 0.3, H + 0.02), 0.085, "polymer", segments=14))
+    kit.cut(shell, kit.cylinder("Neck", (0, -0.3, H + 0.02), (0, 0.3, H + 0.02), 0.085, "polymer", segments=32))
     for s in (-1, 1):
-        kit.cut(shell, kit.cylinder("ArmHole", (s * 0.30, 0, H - 0.07), (s * 0.12, 0, H - 0.07), 0.105, "polymer", segments=14))
+        kit.cut(shell, kit.cylinder("ArmHole", (s * 0.30, 0, H - 0.07), (s * 0.12, 0, H - 0.07), 0.105, "polymer", segments=32))
+    for poly in shell.data.polygons:
+        poly.use_smooth = False
     parts.append(shell)
-    for s in (-1, 1):
-        x = s * 0.105
-        pts = [(x, B * 0.95, H - 0.05), (x, B * 0.75, H + 0.035), (x, 0.0, H + 0.055), (x, -B * 0.75, H + 0.035), (x, -B * 0.95, H - 0.05)]
-        parts.append(kit.strap("Shoulder", pts, 0.050, 0.014, "polymer", across=(1, 0, 0)))
-        parts.append(_box("Buckle", (x - 0.025, B * 0.70, H + 0.018), (x + 0.025, B * 0.85, H + 0.052), "rubber", bevel=0.004))
-        parts.append(_box("BuckleLatch", (x - 0.018, B * 0.82, H + 0.022), (x + 0.018, B * 0.90, H + 0.044), "polymer", bevel=0.002))
 
-    def band(name, z0, z1, grow, color):
+    def panel(name, centre, half, z0, z1, grow, color, thick=0.006, rows=1, n=16):
+        """Curved panel around angle `centre` (degrees, 90 = front, 270 = back)."""
         def fn(u, v):
-            a = math.pi * 0.08 + math.pi * 0.84 * u      # front half (y > 0)
+            a = math.radians(centre + half * (1 - 2 * u))
             z = z0 + (z1 - z0) * v
             x, y = radius(a, z, grow)
             return (x, y, z)
-        return kit.sheet(name, 14, 1, fn, color, thickness=0.006)
-    parts.append(band("ChestBand", 0.355, 0.385, 1.08, "rubber"))
-    parts.append(band("ChestBand2", 0.300, 0.325, 1.08, "rubber"))
-    parts.append(band("BellyBand", 0.090, 0.230, 1.10, "rubber"))
-    for z in (0.120, 0.175):
-        parts.append(band("Molle", z, z + 0.018, 1.14, "polymer"))
+        return kit.sheet(name, n, rows, fn, color, thickness=thick)
+
+    for centre in (90, 270):
+        parts.append(panel("PlatePocket", centre, 50, 0.085, 0.405, 1.06, "polymer", 0.010, rows=2, n=20))
+        parts.append(panel("PocketHem", centre, 50, 0.397, 0.409, 1.09, "rubber", 0.006, n=20))
+        parts.append(panel("PocketFloor", centre, 50, 0.083, 0.095, 1.09, "rubber", 0.006, n=20))
+        rows = (0.345, 0.305) if centre == 90 else (0.345, 0.305, 0.265, 0.225, 0.185, 0.145)
+        for z in rows:          # webbing, with its stitch bars
+            parts.append(panel("Webbing", centre, 46, z, z + 0.020, 1.085, "rubber", 0.004, n=18))
+            for k in range(-4, 5):
+                parts.append(panel("Stitch", centre + k * 10, 0.55, z - 0.0005, z + 0.0205, 1.112, "polymer", 0.0015, n=1))
+    # Chest patch and three magazine pouches with flaps and snaps.
+    parts.append(panel("Patch", 90, 15, 0.368, 0.392, 1.10, "cloth", 0.003, n=8))
+    for centre in (62, 90, 118):
+        a = math.radians(centre)
+        x, y = radius(a, 0.190, 1.12)
+        turn = centre - 90
+        pouch = [_stack("Pouch", [(0.0340, 0.0150, 0.006, 0.105), (0.0370, 0.0180, 0.007, 0.112), (0.0370, 0.0180, 0.007, 0.245), (0.0350, 0.0165, 0.007, 0.252)], "polymer"),
+                 _stack("Flap", [(0.0385, 0.0198, 0.007, 0.222), (0.0388, 0.0200, 0.007, 0.250), (0.0370, 0.0185, 0.007, 0.259)], "rubber"),
+                 _box("PouchStrap", (-0.0090, 0.0170, 0.150), (0.0090, 0.0215, 0.250), "rubber", bevel=0.0010), kit.cylinder("Snap", (0, 0.0205, 0.175), (0, 0.0228, 0.175), 0.0055, "steel", segments=20),
+                 _box("PouchSeam", (-0.0355, 0.0168, 0.125), (0.0355, 0.0186, 0.128), "rubber")]
+        for obj in pouch:
+            obj.data.transform(kit.Matrix.Translation((x, y + 0.004, 0)) @ kit.Matrix.Rotation(math.radians(turn), 4, 'Z'))
+        parts += pouch
+    # Padded shoulders, quick-release buckles, strap tails.
     for s in (-1, 1):
-        parts.append(_box("Cummerbund", (s * A * 1.02 - 0.02, -0.07, 0.07), (s * A * 1.02 + 0.02, 0.09, 0.25), "rubber", bevel=0.012))
-        parts.append(_box("SidePouch", (s * A * 1.10 - 0.018, 0.030, 0.17), (s * A * 1.10 + 0.018, 0.095, 0.27), "polymer", bevel=0.008))
-        parts.append(_box("PouchFlap", (s * A * 1.10 - 0.020, 0.028, 0.25), (s * A * 1.10 + 0.020, 0.097, 0.28), "polymer", bevel=0.005))
+        x = s * 0.105
+        pts = [(x, 0.106, H - 0.075), (x, 0.107, H - 0.020), (x, 0.106, H + 0.012)] + kit.curve((x, B * 0.75, H + 0.035), (x, 0.0, H + 0.066), (x, -B * 0.75, H + 0.035), 8) + [(x, -0.106, H + 0.012), (x, -0.107, H - 0.020), (x, -0.106, H - 0.075)]
+        parts.append(kit.strap("Shoulder", pts, 0.050, 0.014, "polymer", across=(1, 0, 0)))
+        for e in (-0.024, 0.024):   # piped edges
+            parts.append(kit.tube("ShoulderPiping", [(x + e, py, pz + 0.002) for _, py, pz in pts], 0.0035, "rubber"))
+        parts += [_box("Buckle", (x - 0.025, B * 0.72, H + 0.018), (x + 0.025, B * 0.86, H + 0.052), "rubber", bevel=0.004), _box("BuckleLatch", (x - 0.018, B * 0.83, H + 0.022), (x + 0.018, B * 0.91, H + 0.044), "polymer", bevel=0.003),
+                  _box("BuckleGap", (x - 0.012, B * 0.90, H + 0.026), (x + 0.012, B * 0.915, H + 0.030), "bore"), _box("StrapTail", (x - 0.014, 0.108, H - 0.120), (x + 0.014, 0.117, H - 0.030), "rubber", bevel=0.0015),
+                  kit.torus("DRing", (x, 0.119, H - 0.055), (0, 1, 0), 0.011, 0.0020, "steel", segments=24, ring=8)]
+        # Cummerbund wing with ribs, side pouch with flap and snap.
+        parts.append(panel("Cummerbund", 0 if s > 0 else 180, 44, 0.075, 0.245, 1.07, "rubber", 0.010, rows=2, n=16))
+        for z in (0.100, 0.150, 0.200):
+            parts.append(panel("SideWebbing", 0 if s > 0 else 180, 38, z, z + 0.018, 1.105, "polymer", 0.004, n=14))
+        side = [_stack("SidePouch", [(0.0160, 0.0320, 0.006, 0.112), (0.0185, 0.0345, 0.007, 0.120), (0.0185, 0.0345, 0.007, 0.232), (0.0170, 0.0330, 0.007, 0.240)], "polymer"),
+                _stack("SideFlap", [(0.0200, 0.0362, 0.007, 0.208), (0.0204, 0.0366, 0.007, 0.238), (0.0185, 0.0345, 0.007, 0.247)], "rubber"),
+                kit.cylinder("SideSnap", (s * 0.0185, 0, 0.216), (s * 0.0218, 0, 0.216), 0.0055, "steel", segments=20)]
+        for obj in side:
+            obj.data.transform(kit.Matrix.Translation((s * A * 1.135, 0.030, 0)))
+        parts += side
+    # Drag handle on the back, and the lower skirt seam.
+    parts.append(kit.strap("DragHandle", kit.curve((-0.040, -B * 0.97, H - 0.105), (0.0, -B * 1.28, H - 0.060), (0.040, -B * 0.97, H - 0.105), 8), 0.022, 0.006, "rubber", across=(0, 0, 1)))
+    parts += [panel("SkirtHem", centre, 88, 0.004, 0.014, 1.015, "rubber", 0.004, n=28) for centre in (90, 270)]
     return [kit.join("BodyArmor", *parts)]
 
 def tablet():
@@ -742,7 +914,7 @@ def backpack():
     return [kit.join("Backpack", *parts)]
 
 
-PREVIEW_AZIMUTH = {"rope": -40, "nvg": 40, "thermal": 40, "ration": 60, "gas_mask": 50, "body_armor": 50, "backpack": 50, "tablet": 120, "stealth": 60, "card": 120, "pal_key": 120, "disc": 120, "medicine": 50}
+PREVIEW_AZIMUTH = {"scope": 55, "camera": 60, "suppressor": 50, "rope": -40, "nvg": 40, "thermal": 40, "ration": 60, "gas_mask": 50, "body_armor": 50, "backpack": 50, "tablet": 120, "stealth": 60, "card": 120, "pal_key": 120, "disc": 120, "medicine": 50}
 
 ITEMS = {
     "cigs": cigs, "scope": binoculars,
