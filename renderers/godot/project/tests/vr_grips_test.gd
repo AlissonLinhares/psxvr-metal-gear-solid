@@ -73,6 +73,16 @@ func run() -> void:
 	check(is_same(VrGrips.blend(primary, pulled, "right", 0.5), VrGrips.blend(primary, pulled, "right", 0.5)), "Blends are not cached")
 	# The gun follows vr_grips.json's aim.
 	check(VrGuns.gun_in_hand(0).is_equal_approx((VrGrips.aim("weapon/socom") as Transform3D).affine_inverse()), "gun_in_hand ignores the grips aim")
+	# Gun scale from the editor: points and model grow around the origin.
+	var socom: Dictionary = VrGrips.grip("weapon/socom")
+	var had_scale = socom.get("scale")
+	socom["scale"] = 1.5
+	VrGrips.version += 1
+	check(VrGuns.config(0).muzzle.is_equal_approx(VrGuns.MODELS[0].muzzle * 1.5), "Scaled gun muzzle did not grow")
+	check(is_equal_approx(VrGuns.config(0).model_xform.basis.get_scale().x, 1.5), "Scaled gun model did not grow")
+	if had_scale == null: socom.erase("scale")
+	else: socom["scale"] = had_scale
+	VrGrips.version += 1
 	# The left glove rest is the mirror image of the right one.
 	var mirror := Basis(Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1))
 	check((mirror * VrHand.REST_RIGHT.basis * mirror).is_equal_approx(VrHand.REST_LEFT.basis), "Left hand rest is not mirrored")

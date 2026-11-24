@@ -138,7 +138,34 @@ function setQuad(value) {
 	if (quad) placeQuadCameras();
 }
 
+// Fly the camera with WASD (Q down, E up, Shift faster), like a game editor.
+const FLY_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight']);
+const held = new Set();
+let lastFrame = performance.now();
+
+function fly(delta) {
+	if (!held.size) return;
+	const speed = (held.has('ShiftLeft') || held.has('ShiftRight') ? 1.2 : 0.35) * delta;
+	const forward = new THREE.Vector3();
+	camera.getWorldDirection(forward);
+	const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
+	const move = new THREE.Vector3();
+	if (held.has('KeyW')) move.add(forward);
+	if (held.has('KeyS')) move.sub(forward);
+	if (held.has('KeyD')) move.add(right);
+	if (held.has('KeyA')) move.sub(right);
+	if (held.has('KeyE')) move.y += 1;
+	if (held.has('KeyQ')) move.y -= 1;
+	if (move.lengthSq() === 0) return;
+	move.normalize().multiplyScalar(speed);
+	camera.position.add(move);
+	orbit.target.add(move);
+}
+
 function frame() {
+	const now = performance.now();
+	fly(Math.min((now - lastFrame) / 1000, 0.1));
+	lastFrame = now;
 	orbit.update();
 	if (quad) {
 		const width = view.clientWidth, height = view.clientHeight;
@@ -316,7 +343,10 @@ async function select(key, poseName = null) {
 	objectRoot.matrixAutoUpdate = true;
 	const xform = grip.model_xform ? toMatrix(grip.model_xform) : new THREE.Matrix4();
 	xform.decompose(objectRoot.position, objectRoot.quaternion, objectRoot.scale);
+	objectRoot.scale.multiplyScalar(grip.scale ?? 1);
 	scene.add(objectRoot);
+	$('scale-row').style.display = grip.kind === 'weapon' ? '' : 'none';
+	$('scale').value = ((grip.scale ?? 1) * 100).toFixed(1);
 	buildPoseTabs();
 	await selectPose(current.pose);
 }
@@ -411,7 +441,7 @@ function updateMarkers() {
 	}
 	for (const name in grip.markers || {}) {
 		const dot = new THREE.Mesh(new THREE.SphereGeometry(0.004, 10, 8), new THREE.MeshBasicMaterial({ color: name === 'muzzle' ? 0xff7050 : 0xffd060, depthTest: false }));
-		dot.position.fromArray(grip.markers[name]);
+		dot.position.fromArray(grip.markers[name]).multiplyScalar(grip.scale ?? 1);
 		dot.renderOrder = 10;
 		markers.add(dot);
 	}
@@ -1080,11 +1110,33 @@ window.addEventListener('keydown', (event) => {
 	if (event.target.tagName === 'INPUT' && event.target.type !== 'range' && event.target.type !== 'checkbox') return;
 	if (event.ctrlKey && event.key === 's') { event.preventDefault(); save(); }
 	else if (event.ctrlKey && event.key === 'z') { event.preventDefault(); undo(); }
-	else if (event.key === 'w') setMode('translate');
-	else if (event.key === 'e') setMode('rotate');
-	else if (event.key === 'q') toggleSpace();
+	else if (event.ctrlKey || event.altKey) return;
+	else if (FLY_KEYS.has(event.code)) { held.add(event.code); event.preventDefault(); }
+	else if (event.key === 'g') setMode('translate');
+	else if (event.key === 'r') setMode('rotate');
+	else if (event.key === 'x') toggleSpace();
 	else if (event.key === 'f') frameView();
 });
+window.addEventListener('keyup', (event) => held.delete(event.code));
+window.addEventListener('blur', () => held.clear());
+
+// Weapon scale: the whole gun grows around its origin. Hand poses, the aim and the markers
+// move with it so the hands stay on the same spots of the gun (the gloves keep their size).
+function setScale(percent) {
+	const grip = entry();
+	const next = Math.min(3, Math.max(0.25, percent / 100));
+	const previous = grip.scale ?? 1;
+	if (Math.abs(next - previous) < 1e-6) return;
+	pushUndo();
+	const ratio = next / previous;
+	for (const name in grip.poses) grip.poses[name].p = grip.poses[name].p.map((v) => round6(v * ratio));
+	if (grip.aim) grip.aim.p = grip.aim.p.map((v) => round6(v * ratio));
+	if (Math.abs(next - 1) < 1e-6) delete grip.scale; else grip.scale = round6(next);
+	setDirty();
+	select(current.key, current.pose);
+}
+$('scale').addEventListener('change', () => setScale(parseFloat($('scale').value)));
+$('scale-reset').onclick = () => setScale(100);
 window.addEventListener('beforeunload', (event) => { if (dirty) { event.preventDefault(); event.returnValue = ''; } });
 
 // ---------------------------------------------------------------- start

@@ -16,7 +16,12 @@ so the browser needs internet). The server only listens on 127.0.0.1.
 - Lists every grip: guns (main grip, trigger pulled, support hand, slide / charging handle,
   magazine in the left hand), grenades (hand and pin), C4 (charge and detonator), claymore,
   items (right and left hand) and the radar tablet.
-- Gizmo on the glove (`W` move, `E` rotate, `Q` local / object axes) and exact numbers.
+- Camera: `W` `A` `S` `D` fly, `Q` / `E` down / up, `Shift` faster; mouse drag orbits, right
+  drag pans, wheel zooms.
+- Gizmo on the glove (`G` move, `R` rotate, `X` local / object axes) and exact numbers.
+- Gun scale (%): the gun grows around its origin; hand poses, aim and markers move with it,
+  the gloves keep their size. Stored as `scale` in the gun's entry; the game scales the model,
+  muzzle, magazine well, support / slide points and slide travel.
 - Per finger: curl slider, per joint bend / spread / twist, `encaixar` (rest the finger on the
   object: joints that go through it open, joints that float close until they touch).
 - `Encaixar dedos`, `Tirar palma de dentro`, `Encostar palma`, `Ajustar posição`
@@ -42,5 +47,5 @@ so the browser needs internet). The server only listens on 127.0.0.1.
 `Salvar` (`Ctrl+S`) writes `vr_grips.json` (previous version in `vr_grips.json.bak`). The
 launcher runs a copy of the Godot project, so the server also writes
 `user://vr_grips.json` (`%APPDATA%\Godot\app_userdata\<project name>\vr_grips.json`); the game
-prefers that file and reloads it about once a second, so edits show up in the headset while
-playing. Delete that copy to go back to the repository file.
+reads the newer of the two and reloads it about once a second, so edits show up in the headset
+while playing.

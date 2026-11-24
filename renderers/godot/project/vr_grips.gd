@@ -2,7 +2,7 @@ extends RefCounted
 ## VR grips (vr_grips.json): where each glove holds each VR weapon / item and its finger pose.
 ## Edited with the local grip editor (python tools/vr-grip-editor/server.py). The launcher
 ## runs a copy of this project, so the editor also saves user://vr_grips.json (Godot's user data
-## folder of this project); the game prefers that copy, checks it once a second and reloads it,
+## folder of this project); the game reads the newer of the two, checks once a second and reloads it,
 ## so changes show up without restarting.
 ##
 ## A pose is the glove's hand node (vr_hand.gd) in the object's frame (metres, Godot axes,
@@ -26,7 +26,9 @@ static var version := 0
 static func refresh(now: float = -1.0) -> void:
 	if now >= 0.0 and now - _checked_at < CHECK_EVERY and _modified >= 0: return
 	_checked_at = now
-	var path := LIVE_PATH if FileAccess.file_exists(LIVE_PATH) else PATH
+	# The newer of the editor's live copy and the project file (a stale copy never wins).
+	var path := PATH
+	if FileAccess.file_exists(LIVE_PATH) and FileAccess.get_modified_time(LIVE_PATH) > FileAccess.get_modified_time(PATH): path = LIVE_PATH
 	var modified := FileAccess.get_modified_time(path)
 	if modified == _modified: return
 	_modified = modified

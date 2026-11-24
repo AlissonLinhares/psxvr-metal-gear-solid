@@ -120,9 +120,30 @@ var _materials: Dictionary = {}
 static func has_model(weapon: int) -> bool:
 	return MODELS.has(weapon)
 
+static var _scaled: Dictionary = {}
+const SCALED_POINTS := ["muzzle", "muzzle_suppressed", "well", "support", "slide_grab", "sight_eye", "scope_eye"]
+
 static func config(weapon: int) -> Dictionary:
-	if very_easy and VERY_EASY_MODELS.has(weapon): return VERY_EASY_MODELS[weapon]
-	return MODELS.get(weapon, {})
+	var base: Dictionary = VERY_EASY_MODELS[weapon] if very_easy and VERY_EASY_MODELS.has(weapon) else MODELS.get(weapon, {})
+	var scale := scale_of(base)
+	if is_equal_approx(scale, 1.0): return base
+	# vr_grips.json "scale" (set in the grip editor): the gun grows around its origin, so its
+	# points, slide travel and model scale with it.
+	var key := "%s:%d:%f" % [base.file, VrGrips.version, scale]
+	if _scaled.has(key): return _scaled[key]
+	var scaled := base.duplicate()
+	for name in SCALED_POINTS:
+		if scaled.has(name): scaled[name] = (scaled[name] as Vector3) * scale
+	if scaled.has("slide_travel"): scaled.slide_travel = float(scaled.slide_travel) * scale
+	if scaled.has("slide_frame"): scaled.slide_frame = Transform3D((scaled.slide_frame as Transform3D).basis, (scaled.slide_frame as Transform3D).origin * scale)
+	scaled.model_xform = (base.get("model_xform", Transform3D.IDENTITY) as Transform3D).scaled(Vector3.ONE * scale)
+	_scaled[key] = scaled
+	return scaled
+
+## Uniform size factor of a gun from vr_grips.json (1 = real size).
+static func scale_of(settings: Dictionary) -> float:
+	var value = VrGrips.grip(settings.get("grips", "")).get("scale", 1.0)
+	return clampf(float(value), 0.25, 3.0) if value is float or value is int else 1.0
 
 ## Gun frame relative to the controller, as nxr's InteractableGrab places it: the primary
 ## grab point lies on the controller.
