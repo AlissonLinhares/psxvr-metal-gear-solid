@@ -20,12 +20,19 @@ in the headset. Nothing below is a full playthrough.
 | Any button on the title and in cutscenes = Start; left stick click = Start | built |
 | Fist punch → Circle, queued (punch-punch-kick), Ocelot torture | tested |
 | A hold = wall press (walking into walls no longer presses) | built |
-| B = reload (weapon put away and drawn again) | built |
+| Magazines by hand: B drops it, spare in the front belt pouch, push into the well, rack the slide | built |
+| Recoil haptics per shot | built |
 | X crouch, Y Codec | built |
 | Psycho Mantis: automatic controller port swap | built |
 | Animated 3D gloves (CC0 XR Tools hands), trigger/grip finger curl | tested |
-| Grip alone = grab/choke (Square held), shaking = extra presses | built, user could not grab yet |
-| Hand behind back + grip = weapon (right) / item (left) window | built, no screen any more |
+| Grip holds / trigger uses; weapons right hand, items left hand | built |
+| Chest radar tablet (grab turns the screen on, returns to the chest) | built |
+| Backpack behind head/hips, 6 per page, trigger-drag pages, grip picks | built |
+| Hip holsters (items left, weapons right); drop elsewhere returns to backpack | built |
+| Items: mouth (ration, medicine, Diazepam), face (goggles, mask, box, bandana, armour, stealth), trigger equips | built |
+| Grab on real contact with a guard (native targets), fling throw (native), shake neck snap | built |
+| Wall knock when the fist reaches a wall (collision line) | built |
+| A held walks to the nearest wall and presses | built |
 | Held weapon/item drawn in the right hand | tested, orientation heuristic |
 | Weapons aim with the right hand: body yaw + no auto-aim | tested (horizontal only) |
 | Bullets fly along the full 3D controller ray from the muzzle (FAMAS, SOCOM) | built |
@@ -39,11 +46,8 @@ in the headset. Nothing below is a full playthrough.
 - [ ] Correct gun orientation per weapon (SOCOM, FAMAS, grenades, Nikita, Stinger, PSG1,
       Claymore, C4): a per-model grip/barrel offset table instead of the heuristic.
 - [ ] Two-handed support grip (left hand on the FAMAS/PSG1/Stinger steadies the aim).
-- [ ] Magazine: B ejects it as a physical object; insert a new one from the hip/backpack
-      with the left hand; native ammo counter (`GM_Magazine`) driven by that instead of
-      the R2 double-tap.
-- [ ] Charging handle / slide rack after a new magazine.
-- [ ] Recoil kick and haptics per weapon.
+- [ ] Tune magazine well / slide positions per weapon model (now one generic offset).
+- [ ] Visual recoil kick per weapon (haptics done).
 - [ ] Grenades: throw with the real hand velocity (native throw strength and direction).
 - [ ] Claymore / C4: place where the hand puts it; C4 detonation button.
 - [ ] Nikita: steer the missile with the right hand.
@@ -82,3 +86,25 @@ in the headset. Nothing below is a full playthrough.
 - [ ] Commit the work after commit `9e3f25a` (branch `vr-mode`), when the user asks.
 - [ ] Rebuild the launcher once it is closed (height option, help texts).
 - [ ] Integration test for the VR wire layout (native 44-byte state / 68-byte reply).
+
+## Rework requested 2026-11-23 (deliver everything, then review)
+
+User feedback: build the full agreed design before asking for review. Fix first:
+- Holding a weapon uses the grip; the trigger fires (today trigger+grip = fist punch, so the
+  trigger does nothing while holding). Punch only with an empty hand.
+- Spare magazine must NOT be on the left hip (that is the item holster). Move it to the
+  backpack / weapon side.
+- Grab, throw and neck snap do not work: Snake's body faces the wrong way; turn him toward
+  the hand/enemy on grab and verify the native choke/throw/tap logic.
+
+Research notes for the implementation:
+- Equip/use without the native menu: the Godot `inventory_actions` provider already drives
+  the native inventory (`request("open", side)`, then `"equip"`/`"select"`/`"use"`; snapshot
+  `entries` = side, id, quantity, flags; `item`/`weapon` = equipped). Native side:
+  `vendor/mgs/source/menu/inventory_actions.h`.
+- 3D models: in-hand models exist for weapons (socom, famas, grenade/can_gren, nikita,
+  stinger, claymore, c4_bomb, rifle, mpfive) and some items (cb_box, cigar, gas_mask,
+  goggles, nv_ggle, ir_ggle, camera, scope). Model identity = GV_StrCode(name). Other items
+  (rations, medicine, cards) only have 2D inventory sprites (`inventory_art.gd` textures).
+- Bullet ray override: `okajima/bullet.c` (`VrAimedWorld`); auto-reload disabled in
+  `sna_init.c`; magazine events in `camera.c` (`FirstPersonApplyMagazineEvents`).

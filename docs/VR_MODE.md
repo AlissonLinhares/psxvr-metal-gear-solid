@@ -23,9 +23,13 @@ Godot owns the OpenXR session.
   `pad.c` feeds the stick into pad 0 as an analog stick. Snake keeps the original
   sneak/walk/run thresholds (light tilt walks, more than half tilt runs), wall-press
   and collision. A held D-pad direction still wins.
-- **Height.** Tracking is floor-level (OpenXR Stage). The game floor under Snake is the real
-  floor and the player's own height is kept 1:1; crouching or crawling in the game lowers the
-  view by the difference from Snake's standing eye height (learned while playing).
+- **Height and scale.** Tracking is floor-level (OpenXR Stage). The game floor under Snake is the
+  real floor, and the world is shown at Solid Snake's real size: his standing eye height in
+  game units maps to a real 1.70 m eye, independent of the player's height (a shorter player
+  sees a bigger world). Launcher "World size (%)" enlarges/shrinks it. Crouching/crawling lower the view by stance. Launcher
+  height adjustment: positive raises the player (if the feet sink into the floor).
+- **Guns.** SOCOM and FA-MAS use the godot-nxr Glock 17 and M4A1 models (`vr_guns.gd`,
+  `vr_guns_LICENSE.md`), seated on the grip pose with their own magazine well and slide.
 - **Room-scale.** Leaning up to about 15 cm only moves the view. Stepping further moves
   Snake (no walking animation) under your head, at most ~13 cm per frame, through the
   normal collision step in `GM_ActControl`, so walls stop him. The request is the absolute
@@ -39,6 +43,8 @@ Godot owns the OpenXR session.
 - **Virtual screen.** Title, menus, Codec, cutscenes, scripted event cameras and native
   subjective views (scope, binoculars) are shown on a 2.4 m virtual screen in a dark
   room. There is no HUD panel during gameplay (removed at the user's request).
+  In-game cinematics count too: script cut-in cameras (the Dock elevator ride) and any
+  moment where the script takes the pad from the player. Punches still press Circle there.
 - **Held weapon/item.** It stays visible and follows the right controller. Its barrel is
   first guessed as the model's longest axis and corrected to the axis that points along
   Snake's facing after 0.3 s of firing. Auto-aim is replaced by aiming with the right hand.
@@ -55,21 +61,51 @@ Gameplay (first person):
 | Quest Touch | Action |
 | --- | --- |
 | Left stick | analog movement (sneak / walk / run by tilt) |
-| Right stick X | turn |
-| Right stick click | recentre |
-| Closed fist (trigger + grip) moved fast | punch (Circle): punch-punch-kick combo, wall tap, Ocelot's torture |
-| A (hold) | press against the wall you touch; sideways stick slides along it; release to step off |
-| B | reload (puts the weapon away and draws it again, which refills the magazine) |
+| Right stick X / click | turn / recentre |
 | X | crouch / crawl (Cross) |
 | Y | Codec (Select) |
-| Left stick click | Start (pause). On the title screen any button is Start; in cutscenes any button skips. The menu button is left to SteamVR. |
-| Grip alone (either hand) | grab: hold Square (choke from behind, drag); shake the hand to choke harder / snap the neck |
-| Right trigger alone | Square (use weapon); with a weapon drawn and the stick released, Snake faces where the right hand points |
-| Hand behind the head or hips + grip | right: weapon window (R2), left: item window (L2) while held; left stick picks, release equips |
+| Left stick click | Start (pause). On the title screen and in cutscenes any button is Start. |
+| A (hold) | press against the wall you touch; sideways stick slides along it |
+| B | drop the magazine of the weapon in the right hand |
 
-Walking into a wall no longer presses Snake against it; only A does. The window gesture is
-a step towards the backpack and hip holsters. While a window is open the flat image is shown
-on a screen drawn over the world.
+Hands (`vr_inventory.gd`, `vr_firearm.gd`, `vr_guns.gd`, `vr_hand.gd`):
+
+- **Grip holds, trigger uses.** Weapons are held in the right hand and fire with the trigger
+  (bullets follow the controller in 3D). Items are held in the left hand; the trigger switches
+  them on/off (equip). Letting go of the grip returns the object to its hip holster (or to the
+  backpack) and puts it away, so the hand is empty again.
+- **Radar:** tablet on the chest. Grip on it to hold it; its screen turns on with the live radar
+  only (a second radar UI drawn alone on black).
+  Let go and it returns to the chest, screen off.
+- **Backpack:** reach behind your head or hips and press the grip; it stays in that hand and its
+  screen shows what you own, six per page. With the other hand hold the trigger and drag
+  sideways to turn pages; grip on an entry to take it (weapons with the right hand, items with
+  the left).
+- **Holsters:** green box on the left hip (item), orange box on the right hip (weapon). Let go of
+  a picked object inside its box to holster it; anywhere else it goes back to the backpack.
+  Grip near a holster to draw what is in it.
+- **Mouth / face:** rations, cold medicine and Diazepam are used by bringing them to the mouth.
+  Goggles, gas mask, cardboard box, bandana, body armour and stealth camouflage are put on by
+  bringing them to the face; the left trigger at the face takes off what is worn. Scope and camera
+  are on only while held at the eye.
+- **Firearms (`vr_firearm.gd`, godot-nxr style):** SOCOM = Glock 17, FA-MAS = M4A1, seated on
+  the right hand with nxr's hand pose. Left grip on the handguard/under the grip = two-handed
+  aim. B drops the magazine (it falls and stays on the floor for 45 s; grab it again with the
+  left hand). Take a new one from the pouch at the front of the belt, push it into the well,
+  then grab the slide / charging handle and pull it back to chamber a round. The gun can only
+  fire with a chambered round; it cycles from the magazine and locks open when empty. Recoil,
+  muzzle flash and tracers. Other weapons keep the game's model and native reload.
+- **No inventory menu:** taking a weapon/item from a holster or the backpack equips it directly
+  (native `GM_Weapon`/`GM_Item`); rations/medicine at the mouth use the native item effect.
+- **Punch:** empty hand, closed fist (trigger + grip), fast push: punch-punch-kick combo,
+  Ocelot's torture. If the fist reaches a wall (collision line from Snake's chest to the fist),
+  it knocks on it with the wall's own sound and noise, no wall press needed.
+- **Grab:** empty hand, grip or trigger while the hand touches a guard (within 45 cm of a
+  native grabbable target): Snake turns to him and grabs (Square held). The other hand can
+  hold him too (no punches while holding). Swing him: each swing adds three Square taps, so
+  three or four swings snap the neck. Let go right after a swing to throw him (native throw).
+- **Wall (A held):** Snake presses against the wall he touches; if he touches none, he walks to
+  the nearest wall within about 1.2 m first.
 
 Menus, Codec and the cinema screen (the world is hidden while Codec, title, options or
 saves are open): left stick navigates, A = Circle (confirm),

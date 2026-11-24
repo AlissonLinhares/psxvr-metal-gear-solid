@@ -151,3 +151,8 @@ The MakeHuman project makes no claim whatsoever over output such as:
 	Renderings
 	Screenshots
 	Saved model files
+
+---
+
+vr_hand_poses_pistol.tres and vr_hand_poses_rifle.res: godot-nxr hand pose libraries
+(addons/nxr/assets/hands/poses, repository licence MIT, Copyright (c) 2023 Joshuaw and Contributors).

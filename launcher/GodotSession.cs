@@ -101,6 +101,7 @@ namespace ReIntegral
             start.EnvironmentVariables["MGS_VR_TURN"] = settings.VrTurn ?? "smooth";
             start.EnvironmentVariables["MGS_VR_ROOM_SCALE"] = settings.VrRoomScale ? "1" : "0";
             start.EnvironmentVariables["MGS_VR_HEIGHT_CM"] = settings.VrHeightCm.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            start.EnvironmentVariables["MGS_VR_WORLD_SIZE"] = settings.VrWorldSize.ToString(System.Globalization.CultureInfo.InvariantCulture);
             start.EnvironmentVariables["MGS_GODOT_MODS"] = new JavaScriptSerializer().Serialize(GodotProject.Manifests(project, enabledMods));
             start.EnvironmentVariables.Remove("MGS_GODOT_PROFILE");
             if (captureFrame > 0)

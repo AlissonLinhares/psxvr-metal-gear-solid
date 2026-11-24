@@ -77,6 +77,9 @@ var preparing_scene := false
 var render_schedule := preload("res://render_schedule.gd").new()
 const VrRig = preload("res://vr_rig.gd")
 var vr: VrRig
+var vr_radar_viewport: SubViewport
+var vr_radar: Control
+var vr_radar_snapshot: Dictionary = {}
 
 func _ready() -> void:
 	var startup_phase := Time.get_ticks_msec()
@@ -244,6 +247,20 @@ func _ready() -> void:
 	if scene_enabled: gpu.world_texture = world_viewport.get_texture().get_rid()
 	if scene_enabled and VrRig.requested():
 		vr = VrRig.new()
+		vr.inventory_actions = inventory_actions
+		# The chest radar shows only the radar: a second radar UI fed by the same native state,
+		# drawn alone over black in its own viewport.
+		var radar_error := _create_vr_radar()
+		if not radar_error.is_empty():
+			fail(radar_error)
+			return
+		vr.radar_texture = vr_radar_viewport.get_texture()
+		vr.radar_rect = func() -> Rect2:
+			if vr_radar.ui == null or not vr_radar.ui.has_node("Radar"): return Rect2()
+			# The radar UI is scaled into the viewport: take its size through the transform.
+			var panel := vr_radar.ui.get_node("Radar") as Control
+			var xform := panel.get_global_transform()
+			return Rect2(xform.origin, xform.basis_xform(panel.size).abs())
 		var vr_error := vr.initialize(world_viewport, scene_view, get_viewport().get_texture())
 		if not vr_error.is_empty():
 			fail(vr_error)
@@ -388,6 +405,37 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if event.keycode == KEY_F7:
 		var error := scene_view.export_snapshot()
 		if not error.is_empty(): push_error(error)
+
+func _create_vr_radar() -> String:
+	vr_radar_viewport = SubViewport.new()
+	vr_radar_viewport.size = Vector2i(640, 448)
+	vr_radar_viewport.transparent_bg = false
+	vr_radar_viewport.disable_3d = true
+	vr_radar_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	var background := ColorRect.new()
+	background.color = Color.BLACK
+	background.size = Vector2(640, 448)
+	vr_radar_viewport.add_child(background)
+	vr_radar = preload("res://radar_presenter.gd").new()
+	var error: String = vr_radar.initialize(scene_view.mods.ui, scene_view.asset_root, scene_view.catalog, scene_view.current_disc)
+	if not error.is_empty(): return error
+	vr_radar.state = radar.state
+	vr_radar_viewport.add_child(vr_radar)
+	vr_radar.fit_screen(Rect2(0, 0, 640, 448))
+	add_child(vr_radar_viewport)
+	return ""
+
+func _present_vr_radar() -> void:
+	# The flat radar presenter already advanced the shared state this frame; mirror it.
+	# The flat radar is moved (x, y) for widescreen and HUD placement; the tablet always draws
+	# it at its original layout position so the whole panel is inside this viewport.
+	var snapshot: Dictionary = radar.state.current.duplicate(true)
+	if snapshot.has("x"): snapshot.x = 0
+	if snapshot.has("y"): snapshot.y = 0
+	vr_radar.visible = snapshot.get("active", false)
+	if snapshot != vr_radar_snapshot and vr_radar.ui != null:
+		vr_radar_snapshot = snapshot
+		vr_radar.ui.call("apply_native_state", snapshot)
 
 func update_presentation() -> void:
 	var region := Rect2(0, 0, 1024, 512) if legacy_vram else presentation_region
@@ -677,6 +725,7 @@ func completed(operation: int, payload: PackedByteArray, result: PackedByteArray
 			if ui_error.is_empty(): ui_error = bars.select_disc(native_context.current.disc)
 			if ui_error.is_empty(): ui_error = subtitles.select_disc(native_context.current.disc)
 			if ui_error.is_empty(): ui_error = radar.select_disc(native_context.current.disc)
+			if ui_error.is_empty() and vr_radar != null: ui_error = vr_radar.select_disc(native_context.current.disc)
 			if ui_error.is_empty(): ui_error = inventory.select_disc(native_context.current.disc)
 			if ui_error.is_empty(): ui_error = codec.select_disc(native_context.current.disc)
 			if ui_error.is_empty(): ui_error = title.select_disc(native_context.current.disc)
@@ -760,6 +809,7 @@ func completed(operation: int, payload: PackedByteArray, result: PackedByteArray
 		bars.present(native_context.current.get("epoch", -1), hud_enabled)
 		subtitles.present(native_context.current.get("epoch", -1), hud_enabled)
 		radar.present(native_context.current.get("epoch", -1), hud_enabled)
+		if vr_radar != null: _present_vr_radar()
 		inventory.present(native_context.current.get("epoch", -1), hud_enabled)
 		inventory_actions.present_pending(native_context.current.get("epoch",-1),hud_enabled)
 		inventory.visible = inventory.visible or (hud_enabled and inventory_actions.supported and inventory_actions.get_snapshot().get("active",false))

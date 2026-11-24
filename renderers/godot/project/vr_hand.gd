@@ -3,14 +3,28 @@ extends Node3D
 ## Trigger curls the index finger; grip curls the other fingers and the thumb,
 ## blending between the open ("Grip 5") and closed ("Grip") poses per bone.
 
-# Model space: fingers along -Z, thumb up, palm towards +X (left) / -X (right).
-# Move the palm onto the controller's grip pose.
-const OFFSET := Vector3(0.0, 0.0, 0.07)
+# Same layout as godot-nxr: the glove model sits 0.1606 m along the hand node's Z, and the
+# hand node rests at nxr's controller offset (set_rest). Poses can snap the hand node onto a
+# held object (hold_pose), exactly like nxr's HandPose RemoteTransform3D.
+const OFFSET := Vector3(0.0, 0.0, 0.160566)
+# nxr_player.tscn: HandRight / LeftInteractor PhysicsHand (left basis un-mirrored, our left
+# glove is already a mirrored mesh).
+const REST_RIGHT := Transform3D(Basis(Vector3(0.96266, -0.132707, 0.235956), Vector3(0.0989945, 0.983804, 0.149432), Vector3(-0.251965, -0.120494, 0.960206)), Vector3(0, -0.048, 0))
+const REST_LEFT := Transform3D(Basis(Vector3(0.96279, -0.131946, 0.235851), Vector3(0.0982031, 0.983868, 0.149535), Vector3(-0.251777, -0.12081, 0.960215)), Vector3(0, -0.048, 0.00305932))
 
 var skeleton: Skeleton3D
 var bones: Dictionary = {}
 var trigger := 0.0
 var grip := 0.0
+var rest := Transform3D.IDENTITY
+var posed: Animation
+var hand_side := "right"
+# XROrigin world scale: the gloves keep their real size when the world is scaled.
+var world_scale := 1.0
+# Palm centre in the controller frame: interactions (grabs, holsters, magazines) use the
+# visible palm, not the controller's aim-pose origin in front of the fingers.
+var palm_in_controller := Vector3.ZERO
+var holding := false
 
 func load_hand(side: String, layer: int) -> String:
 	var path := "res://vr_hand_%s.gltf" % side
@@ -23,10 +37,16 @@ func load_hand(side: String, layer: int) -> String:
 		return "Cannot build VR hand model " + path
 	model.position = OFFSET
 	add_child(model)
+	hand_side = side
+	rest = REST_RIGHT if side == "right" else REST_LEFT
+	transform = rest
 	var skeletons := model.find_children("*", "Skeleton3D", true, false)
 	if skeletons.is_empty():
 		return "VR hand model has no skeleton: " + path
 	skeleton = skeletons[0]
+	var palm := skeleton.find_bone("Palm_R" if side == "right" else "Palm_L")
+	var palm_point := model.transform * (skeleton.get_bone_global_rest(palm).origin if palm >= 0 else Vector3.ZERO)
+	palm_in_controller = rest * palm_point
 	var material := StandardMaterial3D.new()
 	# Snake's dark tactical gloves.
 	material.albedo_color = Color(0.11, 0.12, 0.12)
@@ -51,7 +71,43 @@ func load_hand(side: String, layer: int) -> String:
 	_apply()
 	return ""
 
+## Snap the hand onto an object's hand pose (global transform of nxr's HandPose node) with a
+## finger pose animation (nxr poses library). Call every frame while held.
+func hold_pose(pose: Transform3D, animation: Animation) -> void:
+	global_transform = pose
+	if holding and animation == posed: return
+	holding = true
+	posed = animation
+	skeleton.reset_bone_poses()
+	# nxr's poses are authored for the right glove; the left glove just closes its fingers.
+	if animation == null or hand_side != "right":
+		trigger = 1.0
+		grip = 1.0
+		_apply()
+		return
+	for track in animation.get_track_count():
+		var bone := skeleton.find_bone(String(animation.track_get_path(track).get_subname(0)))
+		if bone < 0: continue
+		match animation.track_get_type(track):
+			Animation.TYPE_POSITION_3D: skeleton.set_bone_pose_position(bone, animation.position_track_interpolate(track, 0.0))
+			Animation.TYPE_ROTATION_3D: skeleton.set_bone_pose_rotation(bone, animation.rotation_track_interpolate(track, 0.0))
+
+## Back on the controller with the trigger/grip finger curl.
+func set_world_scale(value: float) -> void:
+	if is_equal_approx(value, world_scale): return
+	world_scale = value
+	if not holding: transform = rest.scaled_local(Vector3.ONE * world_scale)
+
+func release_pose() -> void:
+	transform = rest.scaled_local(Vector3.ONE * world_scale)
+	if not holding: return
+	holding = false
+	posed = null
+	skeleton.reset_bone_poses()
+	_apply()
+
 func set_curl(next_trigger: float, next_grip: float) -> void:
+	if holding: return
 	next_trigger = clampf(next_trigger, 0.0, 1.0)
 	next_grip = clampf(next_grip, 0.0, 1.0)
 	if is_equal_approx(next_trigger, trigger) and is_equal_approx(next_grip, grip): return

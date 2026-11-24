@@ -14,11 +14,15 @@ extends Node
 const VR_LAYER := 1 << 16
 const VIEW_GAMEPLAY := 1
 const VIEW_CUTSCENE := 2
+const VIEW_VERY_EASY := 4
 const POSE_VALID := 1
 const STICK_ACTIVE := 2
 const WALL_HOLD := 4
 const AIM_VALID := 8
-const REPLY_BYTES := 68
+const PUNCHED := 64
+const FACE_VALID := 128
+const THROW := 256
+const REPLY_BYTES := 104
 # Muzzle: bullets leave this far in front of the right controller.
 const MUZZLE_DISTANCE := 0.15
 # Punch: a closed fist (trigger + grip) moving faster than this pulses Circle (punch/kick combo,
@@ -31,6 +35,10 @@ const PUNCH_PULSE := 0.07
 const PUNCH_GAP := 0.05
 const PUNCH_COOLDOWN := 0.14
 const VrHand = preload("res://vr_hand.gd")
+const VrWeapon = preload("res://vr_firearm.gd")
+const VrOrdnance = preload("res://vr_ordnance.gd")
+const VrInventory = preload("res://vr_inventory.gd")
+const VrGuns = preload("res://vr_guns.gd")
 const DEAD_ZONE := 0.15
 const MAX_HEAD_OFFSET := 0.45
 # Room-scale: when the player physically steps away from Snake's eye, Snake is moved
@@ -103,7 +111,10 @@ var punch_press_until := 0.0
 var punch_next_at := 0.0
 var punch_ready_at := {}
 # Snake's standing eye height above the floor (native units), learned while playing.
-var standing_height := 1500.0
+var standing_height := 1480.0
+const SNAKE_EYE_METRES := 1.70
+var world_size := clampf(_number("MGS_VR_WORLD_SIZE", 100.0) / 100.0, 0.5, 2.5)
+var scale_pending := false
 # Launcher "height adjustment": positive values lower the game floor (raise the player).
 var height_offset := _number("MGS_VR_HEIGHT_CM", 0.0) * 10.0
 var held_id := 0
@@ -111,7 +122,19 @@ var held_node: Node3D
 var held_axes := {}
 var firing_since := -1.0
 var seated_height := 1.2
-var reload_started := -1.0
+var weapon_handler: VrWeapon
+var ordnance: VrOrdnance
+var inventory: VrInventory
+var guns := VrGuns.new()
+var gun_view: Node3D
+var gun_weapon := -1
+# Set by runtime.gd: the native inventory action provider and the flat radar rectangle.
+var inventory_actions: Node
+var radar_rect := Callable()
+var radar_texture: Texture2D
+var punched := false
+var punch_position := Vector3.ZERO
+var throw_pending := false
 var gameplay_input := false
 
 static func requested() -> bool:
@@ -150,6 +173,21 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 		var hand_error: String = pair[1].load_hand(pair[2], VR_LAYER)
 		if not hand_error.is_empty(): return hand_error
 		pair[0].add_child(pair[1])
+	weapon_handler = VrWeapon.new()
+	weapon_handler.name = "Weapon"
+	origin.add_child(weapon_handler)
+	weapon_handler.setup(VR_LAYER, head, left, right, left_hand, right_hand)
+	ordnance = VrOrdnance.new()
+	ordnance.name = "Ordnance"
+	origin.add_child(ordnance)
+	ordnance.setup(VR_LAYER, left, right, left_hand, right_hand)
+	inventory = VrInventory.new()
+	inventory.name = "Inventory"
+	origin.add_child(inventory)
+	inventory.setup(VR_LAYER, scene_view, inventory_actions, flat_texture, head, left, right)
+	inventory.radar_rect = radar_rect
+	inventory.set_palms(left_hand.palm_in_controller, right_hand.palm_in_controller)
+	inventory.set_radar_texture(radar_texture if radar_texture != null else flat_texture)
 	_build_screen(screen, flat_texture, 2.4)
 	origin.add_child(screen)
 	theater_environment.background_mode = Environment.BG_COLOR
@@ -182,19 +220,42 @@ func _build_screen(target: MeshInstance3D, flat_texture: Texture2D, width: float
 func exchange(payload: PackedByteArray) -> PackedByteArray:
 	if payload.size() >= 32 and payload.decode_u32(0) == 1:
 		native_flags = payload.decode_u32(4)
+		# VERY EASY swaps the FA-MAS for the MP5 SD (vr_guns.gd VERY_EASY_MODELS).
+		VrGuns.very_easy = (native_flags & VIEW_VERY_EASY) != 0
 		if native_flags & VIEW_GAMEPLAY and payload.size() >= 40:
 			var native_eye := Vector3(payload.decode_s32(8), payload.decode_s32(12), payload.decode_s32(16))
 			var native_facing := Vector3(payload.decode_s32(20), 0, payload.decode_s32(24))
 			if native_facing.length_squared() > 0: facing = (native_facing * NATIVE_TO_GODOT).normalized()
 			var floor := payload.decode_s32(28)
-			if floor > -32000:
+			var stance := payload.decode_u32(112) if payload.size() >= 116 else 0
+			if floor > -32000 and stance == 0:
+				# Snake's standing eye height, measured only while he stands on a known floor.
 				var height := float(native_eye.y - floor)
-				if height > standing_height and height < 2200.0: standing_height = height
-			# The headset floor is Snake's floor; crouching or crawling lowers it by the
-			# difference from his standing eye height, so the player's real height stays 1:1.
-			var anchor := Vector3(payload.decode_s32(32), native_eye.y - standing_height - height_offset, payload.decode_s32(36))
+				if height > 1300.0 and height < 1900.0: standing_height = lerpf(standing_height, height, 0.2)
+			# The headset floor is Snake's floor (the world is scaled so the player's standing
+			# head matches his eye); crouching or crawling lowers it by the drop of his eye.
+			# On a known floor the stance decides the drop (robust when Snake stands up again);
+			# otherwise fall back to his eye height.
+			var ground := float(native_eye.y) - standing_height
+			if floor > -32000:
+				ground = float(floor) - standing_height * (0.8 if stance == 2 else 0.42 if stance == 1 else 0.0)
+			var anchor := Vector3(payload.decode_s32(32), ground + height_offset, payload.decode_s32(36))
 			_push_eye(anchor * NATIVE_TO_GODOT)
 			held_id = payload.decode_u32(40) if payload.size() >= 44 else 0
+			if payload.size() >= 60:
+				weapon_handler.set_native(payload.decode_s32(44), payload.decode_s32(48), payload.decode_s32(52), payload.decode_s32(56))
+				inventory.native_weapon = payload.decode_s32(44)
+			if payload.size() >= 120:
+				inventory.native_item = payload.decode_s32(116)
+			if payload.size() >= 112:
+				# Grabbable guards, converted to the origin's local space for hand contact.
+				var centres: Array = []
+				var to_local := origin.global_transform.affine_inverse()
+				for index in mini(payload.decode_s32(60), 4):
+					var at := 64 + index * 12
+					var centre := Vector3(payload.decode_s32(at), payload.decode_s32(at + 4), payload.decode_s32(at + 8)) * NATIVE_TO_GODOT
+					centres.append(to_local * centre)
+				inventory.targets = centres
 		else:
 			have_eye = false
 			held_id = 0
@@ -213,15 +274,28 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 	if stick == Vector2.ZERO and native_flags & VIEW_GAMEPLAY and body_shift != Vector3.ZERO:
 		native_shift = _to_native(body_shift) * 1000.0
 		follow_until = Time.get_ticks_usec() / 1000000.0 + 0.25
+	if throw_pending:
+		flags |= THROW
+		throw_pending = false
 	if stick != Vector2.ZERO: flags |= STICK_ACTIVE
 	if wall_hold: flags |= WALL_HOLD
+	if punched:
+		flags |= PUNCHED
+		punched = false
+	var face := Vector3.ZERO
+	if inventory.face_direction != Vector3.ZERO:
+		face = _to_native(origin.global_transform.basis * inventory.face_direction)
+		face.y = 0
+		if face.length_squared() > 1e-6:
+			face = face.normalized()
+			flags |= FACE_VALID
 	var aim := Vector3.ZERO
 	var muzzle := Vector3.ZERO
 	if right.get_has_tracking_data():
-		var hand := right.global_transform
-		var pointing := -hand.basis.z.normalized()
-		aim = _to_native(pointing)
-		muzzle = _to_native(hand.origin + pointing * MUZZLE_DISTANCE) * 1000.0
+		# Bullets leave the gun's muzzle along its barrel (two-handed aim included).
+		var barrel := weapon_handler.muzzle()
+		aim = _to_native(-barrel.basis.z.normalized())
+		muzzle = _to_native(barrel.origin) * 1000.0
 		if Vector2(aim.x, aim.z).length_squared() > 1e-4: flags |= AIM_VALID
 	var native_forward := _to_native(forward).normalized()
 	var native_move := _to_native(move)
@@ -243,6 +317,17 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 	reply.encode_float(56, muzzle.x)
 	reply.encode_float(60, muzzle.y)
 	reply.encode_float(64, muzzle.z)
+	reply.encode_float(68, face.x)
+	reply.encode_float(72, face.z)
+	var fist := _to_native(punch_position) * 1000.0
+	reply.encode_float(76, fist.x)
+	reply.encode_float(80, fist.y)
+	reply.encode_float(84, fist.z)
+	var wanted := inventory.take_requests()
+	reply.encode_s32(88, int(wanted.weapon))
+	reply.encode_s32(92, int(wanted.item))
+	reply.encode_s32(96, int(wanted.use))
+	reply.encode_s32(100, weapon_handler.take_request())
 	return reply
 
 static func _to_native(direction: Vector3) -> Vector3:
@@ -276,6 +361,19 @@ func _local_yaw(direction: Vector3) -> float:
 
 func _apply_recenter(gameplay: bool) -> void:
 	var local_head := head.transform
+	if gameplay and not scale_pending:
+		# World scale: the game world at Solid Snake's real size. His standing eye height in
+		# game units maps to a real 1.70 m eye, whatever the player's own height, so a shorter
+		# player sees a bigger world (and a taller one a smaller world), as in real life.
+		# The launcher's world size (%) enlarges or shrinks it further.
+		var wanted := clampf((standing_height / 1000.0) / SNAKE_EYE_METRES / world_size, 0.3, 2.0)
+		if absf(wanted - origin.world_scale) > 0.001:
+			origin.world_scale = wanted
+			print("MGS_VR world scale=%.3f (Snake eye %.2f units = %.2f m, world size %d%%)" % [wanted, standing_height / 1000.0, SNAKE_EYE_METRES, int(world_size * 100.0)])
+			# Recentre again next frame with the scaled tracking.
+			scale_pending = true
+			return
+	scale_pending = false
 	# Gameplay keeps the real head height (floor-level tracking); only x/z are recentred.
 	center = Vector3(local_head.origin.x, 0, local_head.origin.z)
 	seated_height = local_head.origin.y
@@ -291,6 +389,15 @@ func _process(delta: float) -> void:
 	var gameplay := (native_flags & VIEW_GAMEPLAY) != 0 and have_eye
 	_update_up()
 	_update_turn(delta)
+	# Hands, guns and magazines keep their real size under the XROrigin world scale.
+	var scale_now := origin.world_scale
+	left_hand.set_world_scale(scale_now)
+	right_hand.set_world_scale(scale_now)
+	weapon_handler.world_scale = scale_now
+	ordnance.world_scale = scale_now
+	weapon_handler.world_parent = scene_view
+	inventory.set_palms(left_hand.palm_in_controller * scale_now, right_hand.palm_in_controller * scale_now)
+	inventory.world_scale = scale_now
 	_update_buttons(gameplay and not menu_active, delta)
 	if gameplay and not previous_gameplay: needs_recenter = true
 	if needs_recenter: _apply_recenter(gameplay)
@@ -359,6 +466,10 @@ func _place_held(active: bool) -> void:
 	if held_node != null and held_node != node and is_instance_valid(held_node):
 		held_node.transform = Transform3D.IDENTITY
 	held_node = node
+	# SOCOM and FA-MAS are VR firearms (vr_firearm.gd); the game's own gun is shrunk out of sight.
+	if active and weapon_handler.held:
+		if node != null: node.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.0001), right.global_transform.origin)
+		return
 	if entry == null or not right.get_has_tracking_data(): return
 	var bone = entry.bones.get("part_000")
 	if bone == null: return
@@ -434,13 +545,10 @@ func _pressed(controller: XRController3D, action: StringName) -> bool:
 
 ## Controls (see docs/VR_MODE.md):
 ##  gameplay: X crouch (Cross), Y Codec (Select), left stick click Start (any button on the title), A hold = press against the wall,
-##            B = reload (quick weapon swap), fist punches = Circle;
+##            B = drop the magazine (see vr_weapon.gd for reloading by hand), fist punches = Circle;
 ##  menus and cinema screen: A = Circle (confirm), B = Cross (cancel), right grip = Triangle.
-##  grab: grip alone (not a fist) holds Square: choke from behind, drag; shaking the hand
-##        while holding taps Square (choke harder / snap the neck);
-##  right trigger alone = Square (use weapon);
-##  hand behind the head or hips + grip opens the weapon (right) / item (left) window
-##  while held; left stick picks, release equips (until the backpack replaces it).
+##  hands: see vr_inventory.gd (radar, backpack, holsters, grip holds / trigger uses,
+##         empty-hand grab, fling throw, shake neck snap) and vr_weapon.gd (magazines).
 func _update_buttons(gameplay: bool, delta: float) -> void:
 	var now := Time.get_ticks_usec() / 1000000.0
 	var bits := 0
@@ -460,11 +568,7 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 	var a := _pressed(right, &"ax_button")
 	var b := _pressed(right, &"by_button")
 	wall_hold = gameplay and a
-	if gameplay:
-		if b and not ui_state.get("reload", false): reload_started = now
-		ui_state["reload"] = b
-		bits |= _reload_bits(now)
-	else:
+	if not gameplay:
 		if a: bits |= PAD_CIRCLE
 		if b: bits |= PAD_CROSS
 		# Cutscenes (native demos): any button skips.
@@ -475,14 +579,27 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 				if controller.get_float(&"trigger") > 0.6 or controller.get_float(&"grip") > 0.6: bits |= PAD_START
 		if right.get_float(&"grip") > 0.6: bits |= PAD_TRIANGLE
 	for pair in [[left, "left"], [right, "right"]]:
-		if _detect_punch(pair[0], pair[1], delta, now): punch_queue = mini(punch_queue + 1, 3)
+		# Punches only with an empty hand.
+		# On the cinema screen of an in-game scene (not a demo, not a menu), a punch is still a
+		# Circle press: Ocelot's torture and other scripted button mashing.
+		var cinema_punch := not gameplay and not menu_active and not title_active and (native_flags & VIEW_CUTSCENE) == 0
+		if _detect_punch(pair[0], pair[1], delta, now) and (cinema_punch or (gameplay and inventory.hand_empty(pair[1]) and not inventory.grabbing())):
+			punch_queue = mini(punch_queue + 1, 3)
+			punched = true
+			punch_position = (pair[0] as XRController3D).global_transform.origin
 	if now >= punch_press_until and punch_queue > 0 and now >= punch_next_at:
 		punch_queue -= 1
 		punch_press_until = now + PUNCH_PULSE
 		punch_next_at = punch_press_until + PUNCH_GAP
 	if now < punch_press_until: bits |= PAD_CIRCLE
-	bits |= _hand_bits(left, "left", PAD_L2, false, now)
-	bits |= _hand_bits(right, "right", PAD_R2, true, now)
+	weapon_handler.update(gameplay and inventory.holding_weapon(), now, delta, b and gameplay)
+	# The gun (magazines, slide, support grip) and ordnance (grenade pin, C4 remote) can claim the left hand.
+	var claims := func(side: String) -> bool: return weapon_handler.claims(side) or ordnance.claims(side)
+	var hand_bits := inventory.update(gameplay, now, delta, claims)
+	ordnance.update(gameplay and inventory.holding_weapon(), weapon_handler.weapon, inventory.hand_empty("left"), now, delta)
+	hand_bits = ordnance.filter(hand_bits, now)
+	if hand_bits & VrInventory.PadBits.THROW: throw_pending = true
+	bits |= hand_bits & 0xffff
 	var recenter_button := _pressed(right, &"primary_click")
 	if recenter_button and not ui_state.get("recenter", false): recenter()
 	ui_state["recenter"] = recenter_button
@@ -510,71 +627,6 @@ func _emit_ui_actions(bits: int) -> void:
 		event.pressed = held
 		event.strength = 1.0 if held else 0.0
 		Input.parse_input_event(event)
-
-const HAND_DELAY := 0.12
-const SHAKE_SPEED := 1.2
-const SHAKE_GAP := 0.07
-
-## Per hand: behind-the-back window, grab (grip) and, for the right hand, trigger = Square.
-## A short delay keeps the first half of a closing fist from grabbing or firing.
-func _hand_bits(controller: XRController3D, side: String, window_bit: int, trigger_fires: bool, now: float) -> int:
-	var grip := controller.get_float(&"grip") > 0.6
-	var trigger := controller.get_float(&"trigger") > 0.6
-	var state: Dictionary = ui_state.get(side + "_hand", {})
-	ui_state[side + "_hand"] = state
-	if not grip:
-		state.erase("window")
-	elif not state.has("window") and not state.get("grab", false) and _behind_body(controller):
-		state["window"] = true
-	if state.has("window"):
-		state.erase("since")
-		return window_bit
-	var single := (grip and controller.get_float(&"trigger") < 0.3) or (trigger_fires and trigger and controller.get_float(&"grip") < 0.3)
-	if not single:
-		state.erase("since")
-		state["grab"] = false
-		return 0
-	if not state.has("since"): state["since"] = now
-	if now - float(state["since"]) < HAND_DELAY: return 0
-	state["grab"] = grip
-	if grip and _shaken(controller, state, now): return 0
-	return PAD_SQUARE
-
-## Behind the head plane, either above the shoulders or low at the hips.
-func _behind_body(controller: XRController3D) -> bool:
-	if not controller.get_has_tracking_data(): return false
-	var head_local := head.transform
-	var forward := -head_local.basis.z
-	forward.y = 0
-	if forward.length_squared() < 1e-4: return false
-	var relative := controller.transform.origin - head_local.origin
-	return relative.dot(forward.normalized()) < -0.05
-
-## A quick change of direction while holding someone releases Square for a moment,
-## which the game reads as another press.
-func _shaken(controller: XRController3D, state: Dictionary, now: float) -> bool:
-	if now < float(state.get("gap_until", 0.0)): return true
-	var velocity: Vector3 = state.get("velocity", Vector3.ZERO)
-	var position := controller.transform.origin
-	var previous: Vector3 = state.get("position", position)
-	var elapsed := now - float(state.get("time", now))
-	var next := (position - previous) / elapsed if elapsed > 0.0 else Vector3.ZERO
-	state["position"] = position
-	state["time"] = now
-	state["velocity"] = next
-	if next.length() > SHAKE_SPEED and velocity.length() > SHAKE_SPEED and next.dot(velocity) < 0.0:
-		state["gap_until"] = now + SHAKE_GAP
-		return true
-	return false
-
-## MGS1 refills the magazine when the weapon is put away and drawn again: tap R2 twice.
-func _reload_bits(now: float) -> int:
-	if reload_started < 0.0: return 0
-	var elapsed := now - reload_started
-	if elapsed > 0.45:
-		reload_started = -1.0
-		return 0
-	return PAD_R2 if elapsed < 0.12 or (elapsed > 0.27 and elapsed < 0.39) else 0
 
 func _detect_punch(controller: XRController3D, side: String, delta: float, now: float) -> bool:
 	var position := controller.transform.origin
