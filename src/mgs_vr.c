@@ -18,6 +18,8 @@ static unsigned held_instance;
 static unsigned events;
 static int throw_frames;
 static int lens;
+static int shutter_frames;
+static int missile_alive, missile_position[3], missile_forward[3];
 static int targets[MGS_VR_TARGETS * 3];
 static int target_count;
 static int requests[4] = {MGS_VR_KEEP, MGS_VR_KEEP, MGS_VR_KEEP, MGS_VR_KEEP};
@@ -28,6 +30,8 @@ void MgsVrConfigure(int requested)
     memset(&pose, 0, sizeof(pose));
     view_flags = 0;
     lens = 0;
+    shutter_frames = 0;
+    missile_alive = 0;
     if (enabled)
         puts("[native] VR head tracking and smooth locomotion enabled.");
 }
@@ -56,6 +60,8 @@ void MgsVrSetPose(const MgsVrPose *next)
     pose = *next;
     if (pose.flags & MGS_VR_LENS)
         lens = 1;
+    if (pose.flags & MGS_VR_SHUTTER)
+        shutter_frames = 6;
     for (index = 0; index < 3; ++index)
         if (!Finite(pose.forward[index]) || !Finite(pose.aim[index]) || !Finite(pose.hand[index]))
             pose.flags = 0;
@@ -79,7 +85,7 @@ void MgsVrSetPose(const MgsVrPose *next)
         if (!Finite(pose.punch[index]))
             pose.punch[index] = 0.0f;
         if (!Finite(pose.lob_from[index]) || !Finite(pose.lob_step[index]))
-            pose.flags &= ~MGS_VR_LOB_VALID;
+            pose.flags &= ~(MGS_VR_LOB_VALID | MGS_VR_LENS_RAY);
     }
 }
 
@@ -309,6 +315,53 @@ int MgsVrLensEnabled(void)
 int MgsVrScoped(void)
 {
     return MgsVrLensEnabled() && (pose.flags & MGS_VR_SCOPED) && MgsVrAimRay(NULL, NULL);
+}
+
+int MgsVrLensRay(float direction[3], int position[3], int *zoom)
+{
+    float length;
+    unsigned index;
+
+    if (!MgsVrLensEnabled() || !MgsVrGetPose(NULL) || !(pose.flags & MGS_VR_LENS_RAY) || (pose.flags & MGS_VR_LOB_VALID))
+        return 0;
+    length = sqrtf(pose.lob_step[0] * pose.lob_step[0] + pose.lob_step[1] * pose.lob_step[1] +
+                   pose.lob_step[2] * pose.lob_step[2]);
+    if (length < 1.0f)
+        return 0;
+    for (index = 0; index < 3; ++index)
+    {
+        if (direction)
+            direction[index] = pose.lob_step[index] / length;
+        if (position)
+            position[index] = (int)lrintf(Clamp(pose.lob_from[index], -32000.0f, 32000.0f));
+    }
+    if (zoom)
+        *zoom = (int)lrintf(Clamp(length, 320.0f, 3200.0f));
+    return 1;
+}
+
+void MgsVrSetMissile(const int position[3], const int forward[3])
+{
+    missile_alive = position && forward;
+    if (!missile_alive)
+        return;
+    memcpy(missile_position, position, sizeof(missile_position));
+    memcpy(missile_forward, forward, sizeof(missile_forward));
+}
+
+int MgsVrGetMissile(int position[3], int forward[3])
+{
+    memcpy(position, missile_position, sizeof(missile_position));
+    memcpy(forward, missile_forward, sizeof(missile_forward));
+    return missile_alive;
+}
+
+int MgsVrTakeShutter(void)
+{
+    int pressed = shutter_frames > 0;
+
+    shutter_frames = 0;
+    return pressed;
 }
 
 int MgsVrWallHeld(void)

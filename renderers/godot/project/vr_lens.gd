@@ -18,6 +18,11 @@ const STEADY_TIME := 0.06
 ## the camera looks from.
 const OPTICS := {
 	"psg1": {"eyes": [Vector3(0.0, 0.0, -0.0062)], "radius": 0.0155, "objective": Vector3(0.0, 0.0, -0.392), "zoom": 3000.0, "reticle": true},
+	# Photo camera: a display on its back shows the photo's own frame (288 x 176 pixels of the
+	# native 320 x 224 picture); continuous zoom with the right stick. "frames" = housing boxes.
+	12: {"eyes": [Vector3(0.0, 0.0305, 0.0219)], "size": Vector2(0.0712, 0.0435), "frames": [[Vector3(0.0, 0.0305, 0.0206), Vector3(0.0770, 0.0492, 0.0022)]], "objective": Vector3(0.0, 0.032, -0.056), "half_width": 144.0, "resolution": Vector2i(864, 528), "free_zoom": true},
+	# Nikita: the screen of its own folding monitor (frame: that part), the missile's view.
+	"nikita": {"eyes": [Vector3(-0.068, 0.010, 0.0215)], "size": Vector2(0.082, 0.052), "objective": Vector3.ZERO, "zoom": 280.0, "resolution": Vector2i(704, 446)},
 	1: {"eyes": [Vector3(-0.032, 0.0, 0.0655), Vector3(0.032, 0.0, 0.0655)], "radius": 0.0098, "objective": Vector3(0.0, 0.0, -0.075)},
 }
 
@@ -27,12 +32,20 @@ var discs: Array[MeshInstance3D] = []
 var material := ShaderMaterial.new()
 var layer := 1
 var level := 0
+var free_zoom := BASE_ZOOM
 var active := false
 var shown_id: Variant = null
 var aim := Basis.IDENTITY
 
 static func requested() -> bool:
 	return OS.get_environment("MGS_VR_LENS") == "1"
+
+static func takes_photos(id: Variant) -> bool:
+	return OPTICS.get(id, {}).get("free_zoom", false)
+
+## Photo camera zoom, like the original's steps of 1/32 per frame. `amount` -1..1.
+func change_zoom(amount: float, delta: float) -> void:
+	free_zoom = clampf(free_zoom * exp(amount * delta), BASE_ZOOM, LEVELS[-1])
 
 static func has_optic(id: Variant) -> bool:
 	return OPTICS.has(id)
@@ -61,9 +74,12 @@ func setup(vr_layer: int, shadow_atlas: int = 0) -> void:
 	camera.current = true
 	var shader := Shader.new()
 	shader.code = "shader_type spatial; render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled; " + \
-		"uniform sampler2D image : source_color, filter_linear; uniform bool reticle = false; " + \
-		"void fragment() { float r = length(UV - vec2(0.5)) * 2.0; if (r > 1.0) discard; " + \
-		"ALBEDO = texture(image, UV).rgb * (1.0 - smoothstep(0.88, 1.0, r)); " + \
+		"uniform sampler2D image : source_color, filter_linear; uniform bool reticle = false; uniform bool rectangle = false; uniform float link = 1.0; uniform vec2 fit = vec2(1.0); " + \
+		"void fragment() { float r = rectangle ? 0.0 : length(UV - vec2(0.5)) * 2.0; if (r > 1.0) discard; " + \
+		"vec2 uv = (UV - vec2(0.5)) * fit + vec2(0.5); float inside = step(0.0, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y))); " + \
+		"ALBEDO = texture(image, uv).rgb * inside * (1.0 - smoothstep(0.88, 1.0, r)); " + \
+		"if (link < 0.5) { float n = fract(sin(dot(floor(UV * vec2(160.0, 96.0)) + vec2(floor(TIME * 24.0)), vec2(12.9898, 78.233))) * 43758.5453); ALBEDO = vec3(n * 0.45); } " + \
+		"if (link < -0.5) ALBEDO = vec3(0.01, 0.012, 0.012); " + \
 		"if (reticle) { vec2 p = abs(UV - vec2(0.5)); if (min(p.x, p.y) < 0.0022 && max(p.x, p.y) > 0.02) ALBEDO = vec3(0.0); } }"
 	material.shader = shader
 	material.set_shader_parameter("image", viewport.get_texture())
@@ -79,20 +95,25 @@ func next_level() -> void:
 	level = (level + 1) % LEVELS.size()
 
 func zoom() -> float:
-	return LEVELS[level]
+	return free_zoom if takes_photos(shown_id) else LEVELS[level]
 
 ## Shows the lens on the optic held at `item` (global transform, world scale included).
-func show_lens(id: Variant, item: Transform3D, world_camera: Camera3D, delta: float) -> void:
+## `view`: where the picture is taken instead of the optic's own objective (the missile).
+## `link`: 1 picture, 0 lost signal, -1 display off.
+func show_lens(id: Variant, item: Transform3D, world_camera: Camera3D, delta: float, view: Variant = null, link := 1) -> void:
 	if not OPTICS.has(id):
 		hide_lens()
 		return
 	if typeof(shown_id) != typeof(id) or shown_id != id: _build(id)
+	material.set_shader_parameter("image", viewport.get_texture())
+	material.set_shader_parameter("fit", Vector2.ONE)
+	material.set_shader_parameter("link", float(link))
 	var rigid := item.orthonormalized().basis
 	if not active:
 		aim = rigid
 		active = true
 		visible = true
-		viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if link == 1 else SubViewport.UPDATE_DISABLED
 	global_transform = item
 	# A gun is never smoothed: the picture must match the shot.
 	if OPTICS[id].has("zoom"):
@@ -104,11 +125,27 @@ func show_lens(id: Variant, item: Transform3D, world_camera: Camera3D, delta: fl
 	if world_camera != null:
 		camera.cull_mask = world_camera.cull_mask & ~layer & ~INTERNAL_LAYERS
 		camera.environment = world_camera.environment
-	camera.fov = fov_of(float(OPTICS[id].get("zoom", zoom())))
+	var distance := float(OPTICS[id].get("zoom", zoom()))
+	camera.keep_aspect = Camera3D.KEEP_WIDTH
+	camera.fov = rad_to_deg(2.0 * atan(float(OPTICS[id].get("half_width", HALF_WIDTH)) / distance))
 	camera.near = 0.02 * scale_now
 	camera.far = 250.0
 	# The camera is in its own viewport: it does not inherit this node's transform.
-	camera.global_transform = Transform3D(aim, item * (OPTICS[id].objective as Vector3))
+	camera.global_transform = view if view is Transform3D else Transform3D(aim, item * (OPTICS[id].objective as Vector3))
+
+## The device's display shows another picture (the flat game screen while a photo is saved).
+func show_picture(id: Variant, item: Transform3D, picture: Texture2D) -> void:
+	if not OPTICS.has(id) or not OPTICS[id].has("size"): return
+	if typeof(shown_id) != typeof(id) or shown_id != id: _build(id)
+	active = false
+	visible = true
+	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	global_transform = item
+	var shape := Vector2(picture.get_size())
+	var ratio: float = (shape.x / maxf(shape.y, 1.0)) / ((OPTICS[id].size as Vector2).x / (OPTICS[id].size as Vector2).y)
+	material.set_shader_parameter("image", picture)
+	material.set_shader_parameter("fit", Vector2(1.0, ratio) if ratio > 1.0 else Vector2(1.0 / ratio, 1.0))
+	material.set_shader_parameter("link", 1.0)
 
 func _build(id: Variant) -> void:
 	for disc in discs: disc.queue_free()
@@ -116,9 +153,25 @@ func _build(id: Variant) -> void:
 	shown_id = id
 	var optic: Dictionary = OPTICS[id]
 	material.set_shader_parameter("reticle", bool(optic.get("reticle", false)))
+	viewport.size = optic.get("resolution", Vector2i(RESOLUTION, RESOLUTION))
+	material.set_shader_parameter("rectangle", optic.has("size"))
+	for housing in optic.get("frames", []):
+		var box := BoxMesh.new()
+		box.size = housing[1]
+		var paint := StandardMaterial3D.new()
+		paint.albedo_color = Color(0.035, 0.037, 0.04)
+		paint.roughness = 0.6
+		box.material = paint
+		var body := MeshInstance3D.new()
+		body.mesh = box
+		body.layers = layer
+		body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		body.position = housing[0]
+		add_child(body)
+		discs.append(body)
 	for at in optic.eyes:
 		var quad := QuadMesh.new()
-		quad.size = Vector2.ONE * float(optic.radius) * 2.0
+		quad.size = optic.size if optic.has("size") else Vector2.ONE * float(optic.radius) * 2.0
 		quad.material = material
 		var disc := MeshInstance3D.new()
 		disc.mesh = quad

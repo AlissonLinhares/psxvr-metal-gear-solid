@@ -25,6 +25,9 @@ const THROW := 256
 const LOB_VALID := 512
 const LENS := 1024
 const SCOPED := 2048
+const LENS_RAY := 4096
+const SHUTTER := 8192
+const VIEW_PHOTO := 64
 const VIEW_CALM := 8
 const REPLY_BYTES := 128
 # Muzzle: bullets leave this far in front of the right controller.
@@ -97,6 +100,9 @@ var center := Vector3.ZERO
 var needs_recenter := true
 var snap_ready := true
 var menu_active := false
+# The native photo is being taken or saved: its flat picture and dialog, like a menu.
+var photo_active := false
+var flat_screen: Texture2D
 var pad_bits := 0
 var ui_state := {}
 var previous_gameplay := false
@@ -162,6 +168,7 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 	if interface == null or not interface.is_initialized():
 		return "VR mode requires an OpenXR runtime and headset (start SteamVR, Oculus/Meta Link or another OpenXR runtime first)"
 	scene_view = view
+	flat_screen = flat_texture
 	if move_reference != "controller": move_reference = "head"
 	name = "VR"
 	viewport.name = "XRViewport"
@@ -241,6 +248,7 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		native_flags = payload.decode_u32(4)
 		# VERY EASY swaps the FA-MAS for the MP5 SD (vr_guns.gd VERY_EASY_MODELS).
 		VrGuns.very_easy = (native_flags & VIEW_VERY_EASY) != 0
+		photo_active = (native_flags & VIEW_PHOTO) != 0
 		weapon_handler.calm = (native_flags & VIEW_CALM) != 0
 		if native_flags & VIEW_GAMEPLAY and payload.size() >= 40:
 			var native_eye := Vector3(payload.decode_s32(8), payload.decode_s32(12), payload.decode_s32(16))
@@ -270,6 +278,11 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 			if payload.size() >= 136:
 				# Where the aimed grenade arc first hits the map (native prediction).
 				ordnance.set_landing(payload.decode_s32(132), Vector3(payload.decode_s32(120), payload.decode_s32(124), payload.decode_s32(128)))
+			if payload.size() >= 164:
+				# The flying Nikita missile, for the launcher's monitor.
+				weapon_handler.set_missile(payload.decode_s32(136) != 0,
+					Vector3(payload.decode_s32(140), payload.decode_s32(144), payload.decode_s32(148)) * NATIVE_TO_GODOT,
+					Vector3(payload.decode_s32(152), -payload.decode_s32(156), -payload.decode_s32(160)))
 			if payload.size() >= 112:
 				# Grabbable guards, converted to the origin's local space for hand contact.
 				var centres: Array = []
@@ -302,6 +315,17 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		throw_pending = false
 	if ordnance.lob_active(): flags |= LOB_VALID
 	if inventory.lens != null: flags |= LENS
+	var lob_from: Vector3 = ordnance.lob_from
+	var lob_step: Vector3 = ordnance.lob_step
+	var photo = inventory.photo_lens()
+	if photo is Transform3D and not ordnance.lob_active():
+		# Photo camera: lens position and direction * zoom in the grenade arc's place.
+		flags |= LENS_RAY
+		lob_from = _to_native((photo as Transform3D).origin) * 1000.0
+		lob_step = _to_native(-(photo as Transform3D).basis.z).normalized() * inventory.lens.zoom()
+	if inventory.shutter:
+		flags |= SHUTTER
+		inventory.shutter = false
 	if stick != Vector2.ZERO: flags |= STICK_ACTIVE
 	if wall_hold: flags |= WALL_HOLD
 	if punched:
@@ -357,8 +381,8 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 	reply.encode_s32(100, weapon_handler.take_request())
 	# Grenade arc: release point (native units) and velocity per game frame (vr_ordnance.gd).
 	for axis in 3:
-		reply.encode_float(104 + axis * 4, ordnance.lob_from[axis])
-		reply.encode_float(116 + axis * 4, ordnance.lob_step[axis])
+		reply.encode_float(104 + axis * 4, lob_from[axis])
+		reply.encode_float(116 + axis * 4, lob_step[axis])
 	return reply
 
 ## The gun and the charges follow the hand that holds the weapon (the last one while empty).
@@ -390,6 +414,13 @@ func _left_stick() -> Vector2:
 	var length := value.length()
 	if length < DEAD_ZONE: return Vector2.ZERO
 	return value / length * minf((length - DEAD_ZONE) / (1.0 - DEAD_ZONE), 1.0)
+
+func _flat_menu() -> bool:
+	return menu_active or photo_active
+
+## A photo is taken and saved on the display of the camera in the hand, not on the cinema screen.
+func _photo_on_camera() -> bool:
+	return photo_active and not inventory.camera_hand().is_empty()
 
 func recenter() -> void:
 	needs_recenter = true
@@ -437,7 +468,9 @@ func _process(delta: float) -> void:
 	weapon_handler.world_camera = scene_view.camera
 	inventory.set_palms(left_hand.palm_in_controller * scale_now, right_hand.palm_in_controller * scale_now)
 	inventory.world_scale = scale_now
-	_update_buttons(gameplay and not menu_active, delta)
+	weapon_handler.world_up = up
+	inventory.photo_screen = flat_screen if photo_active and gameplay else null
+	_update_buttons(gameplay and not _flat_menu(), delta)
 	if gameplay and not previous_gameplay: needs_recenter = true
 	if needs_recenter: _apply_recenter(gameplay)
 	previous_gameplay = gameplay
@@ -468,7 +501,7 @@ func _process(delta: float) -> void:
 	_update_follow(gameplay, basis, anchor, Vector3(horizontal.x, 0, horizontal.y))
 	origin.global_transform = Transform3D(basis, anchor - basis * center)
 	# Codec, title, options and saves open on the cinema screen with the world hidden.
-	var theater := not gameplay or menu_active
+	var theater := not gameplay or (_flat_menu() and not _photo_on_camera())
 	head.environment = theater_environment if theater else null
 	var world_mask: int = scene_view.camera.cull_mask
 	vision.update(not theater, vision_mode, inventory.native_item, vision_tick, origin.world_scale)
@@ -487,7 +520,7 @@ func _process(delta: float) -> void:
 ## repeated requests converge instead of adding up while Snake is still moving.
 func _update_follow(gameplay: bool, basis: Basis, anchor: Vector3, local_offset: Vector3) -> void:
 	body_shift = Vector3.ZERO
-	if not gameplay or not room_scale or menu_active:
+	if not gameplay or not room_scale or _flat_menu():
 		follow_active = false
 		return
 	var target := anchor + basis * local_offset
@@ -568,7 +601,7 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 		if a: bits |= PAD_CIRCLE
 		if b: bits |= PAD_CROSS
 		# Cutscenes (native demos): any button skips.
-		if native_flags & VIEW_CUTSCENE and not menu_active:
+		if native_flags & VIEW_CUTSCENE and not _flat_menu():
 			for controller in [left, right]:
 				for action in [&"ax_button", &"by_button"]:
 					if _pressed(controller, action): bits |= PAD_START
@@ -578,7 +611,7 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 		# Punches only with an empty hand.
 		# On the cinema screen of an in-game scene (not a demo, not a menu), a punch is still a
 		# Circle press: Ocelot's torture and other scripted button mashing.
-		var cinema_punch := not gameplay and not menu_active and not title_active and (native_flags & VIEW_CUTSCENE) == 0
+		var cinema_punch := not gameplay and not _flat_menu() and not title_active and (native_flags & VIEW_CUTSCENE) == 0
 		if _detect_punch(pair[0], pair[1], delta, now) and (cinema_punch or (gameplay and inventory.hand_empty(pair[1]) and not inventory.grabbing())):
 			punch_queue = mini(punch_queue + 1, 3)
 			punched = true

@@ -89,6 +89,16 @@ var radar_screen := MeshInstance3D.new()
 var radar_material := ShaderMaterial.new()
 var backpack := VrBackpackPanel.new()
 var lens: VrLens
+# Set when the photo camera's shutter is pressed; the rig sends and clears it.
+var shutter := false
+# A shot: the native camera follows the lens from the trigger until SHOT_HOLD after the shutter.
+const SHOT_DELAY := 0.15
+const SHOT_HOLD := 0.4
+var shot_armed := false
+var shot_at := -10.0
+var shot_clock := 0.0
+# The flat game screen while the native game takes and saves the photo (set by the rig).
+var photo_screen: Texture2D
 var ordnance_models := VrOrdnance.new()
 # Set by the rig: returns the game's inventory artwork (inventory_art.gd) once the UI is loaded.
 var inventory_art := Callable()
@@ -252,7 +262,7 @@ func _exit_tree() -> void:
 ## A 3D view of an item or weapon at its real size: always our own VR models (vr_models/),
 ## textured. Nothing from the game's 3D models; a missing file shows an empty, plain case.
 func _make_view(side: int, id: int) -> Node3D:
-	var key := "%d:%d" % [side, id]
+	var key := VrGuns.view_key(side, id)
 	var root := Node3D.new()
 	root.set_meta("key", key)
 	var model: Node3D = null
@@ -299,7 +309,7 @@ func _set_view(holder: Node3D, current: Node3D, side: int, id: int) -> Node3D:
 	if id < 0:
 		if current != null: current.queue_free()
 		return null
-	var key := "%d:%d" % [side, id]
+	var key := VrGuns.view_key(side, id)
 	if current != null and current.get_meta("key", "") == key: return current
 	if current != null: current.queue_free()
 	var view := _make_view(side, id)
@@ -346,6 +356,16 @@ func update(active: bool, now: float, delta: float, magazine_busy: Callable) -> 
 	face_direction = Vector3.ZERO
 	_run_jobs(now)
 	visible = active
+	shot_clock = now
+	if shot_armed and now >= shot_at:
+		shot_armed = false
+		shutter = active
+	if not active and photo_screen != null and not camera_hand().is_empty():
+		# The photo is taken and saved on the camera's own display; the hands hold still.
+		visible = true
+		for side in hands: _place_hand_view(side)
+		if lens != null: lens.show_picture(hands[camera_hand()].id, (hand_views[camera_hand()] as Node3D).global_transform, photo_screen)
+		return 0
 	if not active:
 		# Codec, menus and cutscenes pause the hands; what they hold stays held, and the
 		# equipped weapon/item is not re-holstered when gameplay resumes.
@@ -458,15 +478,28 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 				if trigger and _equipped(WEAPON) == hand.id:
 					# The SOCOM fires when Square is released (hold = aim): a trigger pull is
 					# a short tap; the FA-MAS fires while Square is held. With physical
-					# lenses the PSG1 fires like the SOCOM.
+					# lenses the PSG1 and the launchers fire like the SOCOM.
 					if trigger_pressed: hand["pull_at"] = now
-					if (hand.id != 0 and not (hand.id == 9 and lens != null)) or now - float(hand.get("pull_at", now)) < 0.08: bits |= PadBits.SQUARE
+					if (hand.id != 0 and not (hand.id in [3, 4, 9] and lens != null)) or now - float(hand.get("pull_at", now)) < 0.08: bits |= PadBits.SQUARE
 			else:
 				if lens != null and VrLens.has_optic(hand.id):
 					# Physical lens: the native scope is never equipped; the trigger steps the zoom.
 					var reach := LENS_RELEASE if bool(hand.get("at_eye", false)) else FACE_REACH
 					hand["at_eye"] = position.distance_to(_face()) < reach
-					if trigger_pressed and bool(hand.at_eye):
+					if VrLens.takes_photos(hand.id):
+						# Photo camera: on while held (its display shows the picture), never the native
+						# view. The trigger lines the native camera up with the lens, then shoots.
+						hand["at_eye"] = true
+						var wanted: int = hand.id if bool(hand.at_eye) else -1
+						if (bool(hand.at_eye) or _equipped(ITEM) == hand.id) and _equipped(ITEM) != wanted: _queue("equip", ITEM, wanted)
+						if bool(hand.at_eye):
+							var tilt: float = (controllers.right as XRController3D).get_vector2(&"primary").y
+							if absf(tilt) > 0.3: lens.change_zoom(tilt, delta)
+							if trigger_pressed and _equipped(ITEM) == hand.id and now > shot_at + SHOT_HOLD:
+								shot_at = now + SHOT_DELAY
+								shot_armed = true
+								controller.trigger_haptic_pulse(&"haptic", 0.0, 0.4, 0.04, 0.0)
+					elif trigger_pressed and bool(hand.at_eye):
 						lens.next_level()
 						controller.trigger_haptic_pulse(&"haptic", 0.0, 0.2, 0.03, 0.0)
 				elif trigger_pressed and not bool(hand.get("by_trigger", false)):
@@ -722,6 +755,19 @@ func _place_hand_view(side: String) -> void:
 			(hand_views[side] as Node3D).position = (palms[side] as Vector3) + Vector3(0, 0.02, -0.03) * world_scale
 			_fit(hand_views[side], 0.11)
 			(hand_views[side] as Node3D).scale *= world_scale
+
+## The photo camera's lens (global) while a shot is taken, else null.
+func photo_lens() -> Variant:
+	if lens == null or not lens.active or not VrLens.takes_photos(lens.shown_id): return null
+	if shot_clock > shot_at + SHOT_HOLD: return null
+	return lens.camera.global_transform
+
+## The hand holding the photo camera ("" when none, or with lenses off).
+func camera_hand() -> String:
+	if lens == null: return ""
+	for side in hands:
+		if hands[side].state == "object" and hands[side].side == ITEM and VrLens.takes_photos(hands[side].id) and hand_views[side] != null: return side
+	return ""
 
 ## The magnified view in the eyepieces of the optic held at the eye (vr_lens.gd).
 func _update_lens(delta: float) -> void:

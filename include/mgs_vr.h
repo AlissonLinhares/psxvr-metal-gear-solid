@@ -29,13 +29,16 @@ enum {
     MGS_VR_THROW = 256u,        /* event: the held guard was flung: throw him */
     MGS_VR_LOB_VALID = 512u,    /* lob_*: a grenade leaves the hand along this arc when thrown */
     MGS_VR_LENS = 1024u,        /* option: physical lenses replace the native scope views */
-    MGS_VR_SCOPED = 2048u       /* the eye is at the PSG1 scope: hand[]/aim[] are its line of sight */
+    MGS_VR_SCOPED = 2048u,      /* the eye is at the PSG1 scope: hand[]/aim[] are its line of sight */
+    MGS_VR_LENS_RAY = 4096u,    /* photo camera at the eye: lob_from = lens, lob_step = direction * zoom */
+    MGS_VR_SHUTTER = 8192u      /* event: the photo camera's shutter was pressed */
 };
 
 enum {
     MGS_VR_VIEW_GAMEPLAY = 1u,  /* the first-person gameplay view is driving the camera */
     MGS_VR_VIEW_CUTSCENE = 2u,  /* a demo (cutscene) owns the camera; any button skips in VR */
     MGS_VR_VIEW_VERY_EASY = 4u, /* VERY EASY game level: the FA-MAS is the MP5 SD */
+    MGS_VR_VIEW_PHOTO = 64u,    /* a photo is being taken or saved: show the flat screen */
     MGS_VR_VIEW_CALM = 8u       /* Diazepam is working: the sniper follows the hand at half speed */
 };
 
@@ -133,5 +136,12 @@ int MgsVrLensEnabled(void);
 /* The eye is at the PSG1 scope: aim ray and muzzle are the scope's line of sight. */
 int MgsVrScoped(void);
 #define MGS_VR_SCOPE_ZOOM 3000
+/* Photo camera at the eye: where its lens is, its direction and its native zoom (320..3200). */
+int MgsVrLensRay(float direction[3], int position[3], int *zoom);
+/* The flying Nikita missile (the launcher's monitor): position and forward * 4096; NULL = none. */
+void MgsVrSetMissile(const int position[3], const int forward[3]);
+int MgsVrGetMissile(int position[3], int forward[3]);
+/* One-shot: the photo camera's shutter. */
+int MgsVrTakeShutter(void);
 
 #endif

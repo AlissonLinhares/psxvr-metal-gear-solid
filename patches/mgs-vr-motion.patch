@@ -1,5 +1,98 @@
+diff --git a/source/bullet/rmissile.c b/source/bullet/rmissile.c
+index ff01e360..1c1db8cb 100644
+--- a/source/bullet/rmissile.c
++++ b/source/bullet/rmissile.c
+@@ -15,6 +15,9 @@
+ #include "thing/sgtrect3.h"
+ #include "thing/sight.h"
+ #include "strcode.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ static int dword_800BDEF8[ 2 ];
+ 
+@@ -252,6 +255,16 @@ static void rmissile_act_helper_8006BD24(Work *work, int pad_status)
+         return;
+     }
+ 
++#ifdef MGS_NATIVE
++    /* VR lenses: the missile's view is on the launcher's monitor, never the player's view. */
++    if (MgsVrLensEnabled())
++    {
++        if (work->field_118 > 750 && !(work->field_118 % 15))
++            GM_SeSet2(0, 63, SE_SIGNAL02);
++        return;
++    }
++#endif
++
+     if (pad_status & PAD_TRIANGLE)
+     {
+         SetFirstPersonView(work);
+@@ -689,6 +702,9 @@ static void Act(Work *work)
+ 
+         if (work->field_112)
+         {
++#ifdef MGS_NATIVE
++            MgsVrSetMissile(NULL, NULL);
++#endif
+             if (++work->field_118 == 30)
+             {
+                 GV_DestroyActor(&work->actor);
+@@ -701,6 +717,26 @@ static void Act(Work *work)
+ 
+             GM_ActControl(&work->control);
+             svector_8009F478 = vector2 = work->control.mov;
++#ifdef MGS_NATIVE
++            if (!work->field_117)
++            {
++                SVECTOR ahead;
++                int     at[3], forward[3];
++
++                GV_DirVec2(work->control.rot.vy, 4096, &ahead);
++                at[0] = vector2.vx;
++                at[1] = vector2.vy;
++                at[2] = vector2.vz;
++                forward[0] = ahead.vx;
++                forward[1] = 0;
++                forward[2] = ahead.vz;
++                MgsVrSetMissile(at, forward);
++            }
++            else
++            {
++                MgsVrSetMissile(NULL, NULL);
++            }
++#endif
+ 
+             GM_ActObject2((OBJECT *)&work->object);
+             DG_GetLightMatrix2(&vector2, work->light);
+@@ -712,6 +748,14 @@ static void Act(Work *work)
+                     DG_VisibleObjs(GM_PlayerBody->objs);
+                 }
+ 
++#ifdef MGS_NATIVE
++                /* Steered from its own view: left and right turn it. */
++                if (MgsVrLensEnabled())
++                {
++                    SetMissileDir1P(work, pad->status);
++                }
++                else
++#endif
+                 if (work->fpv_mode == FALSE)
+                 {
+                     SetMissileDir3P(work, pad->dir);
+@@ -746,6 +790,9 @@ static void Act(Work *work)
+ 
+ static void Die(Work *work)
+ {
++#ifdef MGS_NATIVE
++    MgsVrSetMissile(NULL, NULL);
++#endif
+     GM_FreeControl(&work->control);
+     GM_FreeObject((OBJECT *)&work->object);
+ 
 diff --git a/source/chara/snake/sna_init.c b/source/chara/snake/sna_init.c
-index 61985eac..c8342e41 100644
+index 61985eac..4958f5ba 100644
 --- a/source/chara/snake/sna_init.c
 +++ b/source/chara/snake/sna_init.c
 @@ -10,6 +10,9 @@
@@ -17,8 +110,8 @@ index 61985eac..c8342e41 100644
  
      work->field_920_tbl = GM_WeaponTypes[GM_Weapon + 1];
 +#ifdef MGS_NATIVE
-+    /* VR lenses: the PSG1 handles like the SOCOM (no prone, no subjective view, no sway). */
-+    if (GM_Weapon == WP_Rifle && MgsVrLensEnabled())
++    /* VR lenses: PSG1 and Stinger handle like the SOCOM (no prone, no subjective view, no sway). */
++    if ((GM_Weapon == WP_Rifle || GM_Weapon == WP_Stinger) && MgsVrLensEnabled())
 +        work->field_920_tbl = GM_WeaponTypes[WP_Socom + 1];
 +#endif
  
@@ -29,7 +122,7 @@ index 61985eac..c8342e41 100644
  
      work->field_90C_pWeaponFn = pWeaponEntry->mStateFn;
 +#ifdef MGS_NATIVE
-+    if (GM_Weapon == WP_Rifle && MgsVrLensEnabled())
++    if ((GM_Weapon == WP_Rifle || GM_Weapon == WP_Stinger) && MgsVrLensEnabled())
 +        work->field_90C_pWeaponFn = &sna_gun_800540D0;
 +#endif
  
@@ -39,13 +132,25 @@ index 61985eac..c8342e41 100644
      work->field_908_weapon_actor = pWeaponActor;
      work->actpack = &weapon_actions_8009ED8C[GM_Weapon];
 +#ifdef MGS_NATIVE
-+    if (GM_Weapon == WP_Rifle && MgsVrLensEnabled())
++    if ((GM_Weapon == WP_Rifle || GM_Weapon == WP_Stinger) && MgsVrLensEnabled())
 +        work->actpack = &weapon_actions_8009ED8C[WP_Famas];
 +#endif
  
      return 0;
  }
-@@ -4578,7 +4594,11 @@ void sna_anim_dying_80055524(SnaInitWork *work, int time)
+@@ -2050,6 +2066,11 @@ void sna_800515BC(SnaInitWork *work, int a2)
+     }
+ 
+     itemType = GM_ItemTypes[GM_Item + 1];
++#ifdef MGS_NATIVE
++    /* VR lenses: the photo camera lives in the hand (no subjective view, no pose). */
++    if (GM_Item == IT_Camera && MgsVrLensEnabled())
++        itemType &= ~3;
++#endif
+ 
+     if ( GM_CheckPlayerStatusFlag(0x300) && ((itemType & 0x8000) != 0) )
+     {
+@@ -4578,7 +4599,11 @@ void sna_anim_dying_80055524(SnaInitWork *work, int time)
                          GM_Weapon = fa3a;
                          GM_WeaponChanged = 1;
  
@@ -58,7 +163,7 @@ index 61985eac..c8342e41 100644
                          {
                              work->field_A26_stance = GROUND;
                          }
-@@ -4721,7 +4741,11 @@ void sna_anim_mini_cutscene_800559D8(SnaInitWork *work, int time)
+@@ -4721,7 +4746,11 @@ void sna_anim_mini_cutscene_800559D8(SnaInitWork *work, int time)
                  GM_Weapon = weapon;
                  GM_WeaponChanged = 1;
  
@@ -71,7 +176,7 @@ index 61985eac..c8342e41 100644
                  {
                      work->field_A26_stance = GROUND;
                  }
-@@ -5080,7 +5104,11 @@ void sna_act_unk_helper3_80055DD8(SnaInitWork *work, int time)
+@@ -5080,7 +5109,11 @@ void sna_act_unk_helper3_80055DD8(SnaInitWork *work, int time)
                  GM_Weapon = weapon;
                  GM_WeaponChanged = 1;
  
@@ -84,7 +189,7 @@ index 61985eac..c8342e41 100644
                  {
                      work->field_A26_stance = GROUND;
                  }
-@@ -5864,6 +5892,14 @@ void sna_auto_aim_800579A0(SnaInitWork *work)
+@@ -5864,6 +5897,14 @@ void sna_auto_aim_800579A0(SnaInitWork *work)
      snake_not_moving = gSnaMoveDir_800ABBA4 < 0;
      work->adjust[7].vx = 3 * out_x_copy / 2; // maybe aim gun/head up/down??
  
@@ -99,7 +204,7 @@ index 61985eac..c8342e41 100644
      if (snake_not_moving && out_y >= 0) // if not moving, set snake turn angle
      {
          work->control.turn.vy = out_y;
-@@ -5963,7 +5999,14 @@ void sub_80057BF0(SnaInitWork *work, int time)
+@@ -5963,7 +6004,14 @@ void sub_80057BF0(SnaInitWork *work, int time)
  
      sna_8004F034(work, var_s4);
  
@@ -115,7 +220,7 @@ index 61985eac..c8342e41 100644
      {
          work->field_90C_pWeaponFn = &sna_80057A90;
          work->field_910 = 0;
-@@ -6892,6 +6935,17 @@ void sna_anim_choke_helper_8005951C(SnaInitWork *work, int time)
+@@ -6892,6 +6940,17 @@ void sna_anim_choke_helper_8005951C(SnaInitWork *work, int time)
  
      sinceLastChoke = ++work->field_904_frames_last_choke;
  
@@ -133,7 +238,7 @@ index 61985eac..c8342e41 100644
      if (((work->field_8E8_pTarget->vital < 1 || sinceLastChoke >= 90) ||
           work->field_8E8_pTarget->captured == 0))
      {
-@@ -7100,6 +7154,22 @@ static inline void sna_init_main_logic_helper_800596FC(SnaInitWork *work)
+@@ -7100,6 +7159,22 @@ static inline void sna_init_main_logic_helper_800596FC(SnaInitWork *work)
          dword_800ABBD0 = dword_800ABBA8;
      }
  
@@ -156,7 +261,7 @@ index 61985eac..c8342e41 100644
      if (dir < 0)
      {
          return;
-@@ -7143,6 +7213,14 @@ static inline void sna_init_main_logic_helper_800596FC(SnaInitWork *work)
+@@ -7143,6 +7218,14 @@ static inline void sna_init_main_logic_helper_800596FC(SnaInitWork *work)
  
      diff = GV_DiffDirS(dir, dword_800ABBD0);
  
@@ -171,8 +276,91 @@ index 61985eac..c8342e41 100644
      if ((diff >= -896) && (diff <= 896))
      {
          dword_800ABBC4 = 1;
+diff --git a/source/equip/jpegcam.c b/source/equip/jpegcam.c
+index febf77fc..070353d7 100644
+--- a/source/equip/jpegcam.c
++++ b/source/equip/jpegcam.c
+@@ -15,6 +15,9 @@
+ #include "memcard/memcard.h"
+ #include "thing/sight.h"
+ #include "strcode.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ typedef signed char TMat8x8B[8][8];     //  8 x  8 byte matrix
+ typedef signed char TMat16x16B[16][16]; // 16 x 16 byte matrix
+@@ -605,12 +608,25 @@ static void JpegcamProcessInput(Work *work)
+     GM_CheckShukanReverse(&status);
+     GM_CheckShukanReverse(&press);
+ 
++#ifdef MGS_NATIVE
++    /* VR lenses: the hand aims and zooms (game/camera.c); its trigger is the shutter. */
++    if (MgsVrLensEnabled())
++    {
++        status = 0;
++        press = MgsVrTakeShutter() && MgsVrLensRay(NULL, NULL, NULL) ? PAD_SQUARE : 0;
++    }
++#endif
++
+     if (GV_PauseLevel != 0)
+     {
+         status = 0;
+         press = 0;
+     }
+ 
++#ifdef MGS_NATIVE
++    if (!MgsVrLensEnabled())
++    {
++#endif
+     if (!(GM_PlayerBody->objs->flag & DG_FLAG_INVISIBLE))
+     {
+         status = 0;
+@@ -629,6 +645,9 @@ static void JpegcamProcessInput(Work *work)
+         press = 0;
+     }
+ 
++#ifdef MGS_NATIVE
++    }
++#endif
+     if (GM_PlayerStatus & PLAYER_PAD_OFF)
+     {
+         status = 0;
+@@ -905,6 +924,10 @@ static void JpegcamTakePhoto(Work *work)
+         GV_PauseLevel &= ~GV_PAUSE_STOP;
+         DG_RestartMainChanlSystem();
+         work->state = 0;
++#ifdef MGS_NATIVE
++        work->field_90_pSight = NULL;
++        if (!MgsVrLensEnabled())
++#endif
+         work->field_90_pSight = NewSight(CAMERA_SIGHT2, CAMERA_SIGHT, &GM_Item, IT_Camera, NULL);
+     }
+ }
+@@ -994,6 +1017,10 @@ static void Act(Work *work)
+ 
+         JpegcamProcessInput(work);
+ 
++#ifdef MGS_NATIVE
++        if (MgsVrLensEnabled())
++            break;
++#endif
+         if (dword_8009F604 != CAMERA_SIGHT)
+         {
+             NewSight(CAMERA_SIGHT, CAMERA_SIGHT, &GM_Item, IT_Camera, NULL);
+@@ -1023,6 +1050,10 @@ static void Act(Work *work)
+ 
+     work->state++;
+ 
++#ifdef MGS_NATIVE
++    if (MgsVrLensEnabled())
++        return;
++#endif
+     GM_PlayerControl->rot = work->field_5C_ang;
+     GM_PlayerControl->turn = work->field_5C_ang;
+ }
 diff --git a/source/game/camera.c b/source/game/camera.c
-index bf11f953..24d0d339 100644
+index bf11f953..cfb48af0 100644
 --- a/source/game/camera.c
 +++ b/source/game/camera.c
 @@ -923,6 +923,10 @@ void GM_PanCamera(SVECTOR *pan)
@@ -186,7 +374,7 @@ index bf11f953..24d0d339 100644
  
  /*
   * Forced first-person gameplay view (see include/mgs_first_person.h).
-@@ -936,6 +940,203 @@ void GM_PanCamera(SVECTOR *pan)
+@@ -936,6 +940,243 @@ void GM_PanCamera(SVECTOR *pan)
  static int first_person_pad_yaw;
  static int first_person_pad_latched;
  
@@ -208,8 +396,37 @@ index bf11f953..24d0d339 100644
 +
 +    if (!MgsVrHeadDirection(&yaw, &pitch) || !MgsVrGetPose(&pose))
 +        return 0;
-+    /* PSG1 scope at the eye: the native view looks through it (Sniper Wolf's fight reads it). */
-+    if (GM_Weapon == WP_Rifle && MgsVrScoped())
++    /* Photo camera at the eye: the photo (and the ghost check) is what its lens sees. */
++    {
++        float direction[3];
++        int   from[3], zoom;
++
++        if (GM_Item == IT_Camera && MgsVrLensRay(direction, from, &zoom))
++        {
++            eye->vx = FirstPersonClampShort(from[0]);
++            eye->vy = FirstPersonClampShort(from[1]);
++            eye->vz = FirstPersonClampShort(from[2]);
++            gUnkCameraStruct2_800B7868.position = *eye;
++            yaw = (int)(atan2f(direction[0], direction[2]) * 651.8986f) & 4095;
++            pitch = (int)(atan2f(-direction[1], sqrtf(direction[0] * direction[0] + direction[2] * direction[2])) * 651.8986f);
++            pose.forward[0] = direction[0];
++            pose.forward[1] = direction[1];
++            pose.forward[2] = direction[2];
++            GM_Camera.zoom = zoom;
++            gUnkCameraStruct2_800B7868.zoom = zoom;
++        }
++        else if (GM_Item == IT_Camera && MgsVrLensEnabled())
++        {
++            GM_Camera.zoom = 320;
++            gUnkCameraStruct2_800B7868.zoom = 320;
++        }
++    }
++    /*
++     * PSG1 scope at the eye: the native view looks through it (Sniper Wolf's fight reads it).
++     * Stinger: it looks along the tube, so the native lock-on follows the hands.
++     */
++    if ((GM_Weapon == WP_Rifle && MgsVrScoped()) ||
++        (GM_Weapon == WP_Stinger && MgsVrLensEnabled() && MgsVrAimRay(NULL, NULL)))
 +    {
 +        float direction[3];
 +        int   from[3];
@@ -224,8 +441,8 @@ index bf11f953..24d0d339 100644
 +        pose.forward[0] = direction[0];
 +        pose.forward[1] = direction[1];
 +        pose.forward[2] = direction[2];
-+        GM_Camera.zoom = MGS_VR_SCOPE_ZOOM;
-+        gUnkCameraStruct2_800B7868.zoom = MGS_VR_SCOPE_ZOOM;
++        GM_Camera.zoom = GM_Weapon == WP_Rifle ? MGS_VR_SCOPE_ZOOM : 320;
++        gUnkCameraStruct2_800B7868.zoom = GM_Camera.zoom;
 +    }
 +    else if (GM_Weapon == WP_Rifle && MgsVrLensEnabled())
 +    {
@@ -387,10 +604,21 @@ index bf11f953..24d0d339 100644
 +    GM_PlayerControl->rot.vy = (short)yaw;
 +}
 +
++/*
++ * VR lenses: a Nikita missile is flying. The native camera belongs to the missile (its trap
++ * cameras included), but the player stays in Snake's eyes and watches the launcher's monitor.
++ */
++static int MissileFromHands(void)
++{
++    extern int dword_8009F46C;
++
++    return MgsVrLensEnabled() && GM_Weapon == WP_Nikita && dword_8009F46C != 0;
++}
++
  static int FirstPersonGameplayActive(void)
  {
      if (!MgsFirstPersonEnabled())
-@@ -945,6 +1146,13 @@ static int FirstPersonGameplayActive(void)
+@@ -945,6 +1186,15 @@ static int FirstPersonGameplayActive(void)
      /* STATE_DEMO already skips the whole camera actor; scripted walks keep the original view. */
      if (GM_GameStatus & (STATE_DEMO | STATE_PADDEMO | STATE_GAME_OVER))
          return 0;
@@ -399,13 +627,20 @@ index bf11f953..24d0d339 100644
 +     * moments where the script takes the pad from the player ("pad -r"). They keep the
 +     * original camera, which VR shows on the cinema screen like a cutscene.
 +     */
++    if (MissileFromHands())
++        return !(GM_GameStatus & STATE_PADRELEASE) && GM_Camera.first_person == 0;
 +    if (GM_GameStatus & (STATE_CUT_IN | STATE_PADRELEASE))
 +        return 0;
      /* Native subjective views (Triangle view, Nikita, binoculars, scopes) are already first person. */
      if (GM_Camera.first_person != 0)
          return 0;
-@@ -973,6 +1181,9 @@ static void FirstPersonApplyView(int shake)
+@@ -971,8 +1221,14 @@ static void FirstPersonApplyView(int shake)
+     {
+         eye.vx = objs->objs[FIRST_PERSON_HEAD_MODEL].world.t[0];
          eye.vz = objs->objs[FIRST_PERSON_HEAD_MODEL].world.t[2];
++        /* GM_SnakeCamera follows the flying missile. */
++        if (MissileFromHands())
++            eye.vy = objs->objs[FIRST_PERSON_HEAD_MODEL].world.t[1];
      }
  
 +    /* The headset gets the steady eye: shaking a VR view is uncomfortable. */
@@ -414,7 +649,7 @@ index bf11f953..24d0d339 100644
      if (GM_NoisePower >= 255)
      {
          eye.vy += (GV_RandS(512) * GM_NoiseLength) / 128;
-@@ -984,6 +1195,17 @@ static void FirstPersonApplyView(int shake)
+@@ -984,6 +1240,17 @@ static void FirstPersonApplyView(int shake)
      gUnkCameraStruct2_800B7868.position = eye;
      gUnkCameraStruct2_800B7868.rotate = rot;
      gUnkCameraStruct2_800B7868.track = track;
@@ -432,7 +667,7 @@ index bf11f953..24d0d339 100644
      MakeTarget(&gUnkCameraStruct2_800B7868.position, &gUnkCameraStruct2_800B7868.target, &rot, &track);
  
      /*
-@@ -1005,11 +1227,31 @@ static void FirstPersonUpdate(int shake)
+@@ -1005,11 +1272,31 @@ static void FirstPersonUpdate(int shake)
      {
          first_person_pad_latched = 0;
          MgsFirstPersonSetHiddenObjects(NULL);
@@ -465,7 +700,7 @@ index bf11f953..24d0d339 100644
  }
  #endif
  
-@@ -1071,6 +1313,7 @@ static void Act(GV_ACT *work)
+@@ -1071,6 +1358,7 @@ static void Act(GV_ACT *work)
      {
          /* Cutscenes own the camera and every actor they draw. */
          MgsFirstPersonSetHiddenObjects(NULL);
@@ -926,18 +1161,19 @@ index a9a874b5..96a9ae70 100644
          {
              GV_DestroyActor(&work->actor);
 diff --git a/source/weapon/aam.c b/source/weapon/aam.c
-index fdaaaf3c..26c547f2 100644
+index fdaaaf3c..0cf30ebf 100644
 --- a/source/weapon/aam.c
 +++ b/source/weapon/aam.c
-@@ -1,4 +1,7 @@
+@@ -1,4 +1,8 @@
  #include "weapon.h"
 +#ifdef MGS_NATIVE
 +#include "mgs_vr.h"
++#include <math.h>
 +#endif
  
  #include <sys/types.h>
  #include <libgte.h>
-@@ -90,6 +93,11 @@ static void Act(Work *work)
+@@ -90,6 +94,11 @@ static void Act(Work *work)
          work->time = 30;
  
          ammo = GM_Weapons[WP_Stinger];
@@ -949,6 +1185,30 @@ index fdaaaf3c..26c547f2 100644
  
          if (ammo > 0)
          {
+@@ -116,6 +125,23 @@ static void Act(Work *work)
+             world.t[1] = pos.t[1];
+             world.t[2] = pos.t[2];
+ 
++#ifdef MGS_NATIVE
++            /* VR lenses: the missile leaves the tube along it. */
++            {
++                float aim[3];
++                int   from[3], axis;
++
++                if (MgsVrLensEnabled() && MgsVrAimRay(aim, from))
++                {
++                    rot.vx = (short)(atan2f(-aim[1], sqrtf(aim[0] * aim[0] + aim[2] * aim[2])) * 651.8986f) - 1024;
++                    rot.vy = (short)((int)(atan2f(aim[0], aim[2]) * 651.8986f) & 4095);
++                    rot.vz = 0;
++                    RotMatrixYXZ(&rot, &world);
++                    for (axis = 0; axis < 3; axis++)
++                        world.t[axis] = from[axis];
++                }
++            }
++#endif
+             if (NewAMissile(&world, work->side))
+             {
+                 GM_Weapons[WP_Stinger] = --ammo;
 diff --git a/source/weapon/grenade.c b/source/weapon/grenade.c
 index de102c62..78b535f5 100644
 --- a/source/weapon/grenade.c

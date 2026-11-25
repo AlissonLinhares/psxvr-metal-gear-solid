@@ -14,7 +14,8 @@
  *   native -> Godot: schema, view flags, native eye (x, y, z), Snake facing (x, z) * 4096,
  *                   floor height, body position (x, z), held weapon/item scene instance,
  *                   weapon, magazine, magazine size, total ammo, grabbable guards (count + 4 centres), stance,
- *                   item, grenade arc hit point (3) and frames | kind
+ *                   item, grenade arc hit point (3) and frames | kind,
+ *                   flying Nikita missile: alive, position (3), forward (3) * 4096
  *   Godot -> native: schema, pose flags, head forward (3), move reference (2), stick (2),
  *                   room-scale body shift (2), right-hand aim (3) and muzzle (3), grab facing (2), punch fist (3),
  *                   requests: weapon, item, use item, magazine count (-2 = none),
@@ -35,6 +36,7 @@ typedef struct {
     int32_t item;    /* equipped item (GM_Item) */
     int32_t lob_land[3]; /* where the aimed grenade arc first hits the map */
     int32_t lob_hit;     /* 0 no hit; else frames to the hit | (1 floor, 2 wall) << 16 */
+    int32_t missile_alive, missile[3], missile_forward[3];
 } VrState;
 
 typedef struct {
@@ -53,7 +55,7 @@ typedef struct {
 } VrReply;
 
 /* The reply fills the transport's whole deferred result buffer (32 words). */
-_Static_assert(sizeof(VrState) == 136 && sizeof(VrReply) == 128, "VR wire layout");
+_Static_assert(sizeof(VrState) == 164 && sizeof(VrReply) == 128, "VR wire layout");
 
 /* Scene captures can repeat before the next exchange (loading); keep one request in flight. */
 static int pending;
@@ -176,8 +178,11 @@ void MgsGodotPublishVr(void)
     state.stance = (GM_PlayerStatus & PLAYER_GROUND) ? 2 : (GM_PlayerStatus & PLAYER_SQUAT) ? 1 : 0;
     state.item = GM_Item;
     state.lob_hit = PredictLob(state.lob_land);
+    state.missile_alive = MgsVrGetMissile(state.missile, state.missile_forward);
     if (GM_GameLevel < 0)
         flags |= MGS_VR_VIEW_VERY_EASY;
+    if ((GM_GameStatus & STATE_TAKING_PHOTO) && MgsVrLensEnabled())
+        flags |= MGS_VR_VIEW_PHOTO;
     if (GM_TranquilizerTimer > 0)
         flags |= MGS_VR_VIEW_CALM;
     state.flags = flags;

@@ -73,6 +73,18 @@ var calm := false
 var world_camera: Camera3D
 var calm_weight := 0.0
 var calm_anchor: Variant = null
+# Nikita monitor (vr_lens.gd): the missile's view, in the tube and in flight.
+const NIKITA := 3
+const MISSILE_NOSE := 0.35
+const MISSILE_LOST := 1.2
+const MISSILE_STEP := 1.0 / 30.0
+var missile_alive := false
+var missile_from := Vector3.ZERO
+var missile_at := Vector3.ZERO
+var missile_way := Vector3.FORWARD
+var missile_time := 0.0
+var missile_lost_until := -1.0
+var world_up := Vector3.UP
 var trigger_pull := 0.0
 var trigger_was := 0.0
 var round_view: MeshInstance3D
@@ -247,6 +259,10 @@ func _calm_frame(frame: Transform3D, delta: float) -> Transform3D:
 ## Eye at the scope: on close behind the eyepiece and looking along the barrel.
 func _update_scope(delta: float) -> void:
 	if lens == null: return
+	if gun != null and weapon == NIKITA:
+		scoped = false
+		_update_missile_display(delta)
+		return
 	if gun == null or weapon != SNIPER or not settings.has("scope_eye"):
 		_end_scope()
 		return
@@ -259,6 +275,36 @@ func _update_scope(delta: float) -> void:
 		return
 	var scale := VrGuns.scale_of(settings)
 	lens.show_lens("psg1", gun.global_transform * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * scale), settings.scope_eye), world_camera, delta)
+
+## Native state of the flying missile (Godot world), once per native frame.
+func set_missile(alive: bool, at: Vector3, way: Vector3) -> void:
+	var now := Time.get_ticks_usec() / 1000000.0
+	if alive and way.length_squared() > 0.0:
+		missile_from = _missile_point(now) if missile_alive else at
+		missile_at = at
+		missile_way = way.normalized()
+		missile_time = now
+	elif missile_alive:
+		missile_lost_until = now + MISSILE_LOST
+	missile_alive = alive
+
+func _missile_point(now: float) -> Vector3:
+	return missile_from.lerp(missile_at, clampf((now - missile_time) / MISSILE_STEP, 0.0, 1.0))
+
+func _missile_view(now: float) -> Transform3D:
+	var side := world_up if absf(missile_way.dot(world_up)) < 0.99 else Vector3.BACK
+	return Transform3D(Basis.looking_at(missile_way, side), _missile_point(now) + missile_way * MISSILE_NOSE)
+
+func _update_missile_display(delta: float) -> void:
+	var monitor: Node3D = (parts.get("moving", {}) as Dictionary).get("monitor")
+	if monitor == null:
+		lens.hide_lens()
+		return
+	var now := Time.get_ticks_usec() / 1000000.0
+	var frame := monitor.global_transform
+	if missile_alive: lens.show_lens("nikita", frame, world_camera, delta, _missile_view(now))
+	elif now < missile_lost_until: lens.show_lens("nikita", frame, world_camera, delta, null, 0)
+	else: lens.show_lens("nikita", frame, world_camera, delta, muzzle().orthonormalized(), 1 if seated != null and chambered else -1)
 
 func _end_scope() -> void:
 	scoped = false

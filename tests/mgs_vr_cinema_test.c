@@ -22,6 +22,8 @@ static OBJECT  body;
 static DG_OBJS objs;
 
 int MgsFirstPersonEnabled(void) { return first_person; }
+static int missile;
+static int MissileFromHands(void) { return missile; }
 
 #include "vr_cinema_helpers.inc"
 
@@ -73,6 +75,15 @@ int main(void)
     Reset();
     first_person = 0;
     assert(!FirstPersonGameplayActive());
+    /* Physical lenses: a flying Nikita missile's trap cameras do not take the player's view. */
+    Reset();
+    missile = 1;
+    GM_GameStatus = STATE_CUT_IN;
+    GM_Camera.flag = 0x2;
+    assert(FirstPersonGameplayActive());
+    ExpectCinema(STATE_PADRELEASE, "a pad-less scene with a missile flying");
+    ExpectCinema(STATE_DEMO, "a recorded demo with a missile flying");
+    missile = 0;
     puts("VR first person gives way to the cinema screen in every cinematic");
     return 0;
 }

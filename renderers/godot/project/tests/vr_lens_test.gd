@@ -56,6 +56,37 @@ func run() -> void:
 	inventory._update_lens(0.016)
 	inventory.update(false, 1.0, 0.016, func(_side: String) -> bool: return false)
 	check(not inventory.lens.active, "Lens stayed on outside gameplay")
+	# Photo camera: the viewfinder frames the photo, zoom is continuous and the lens is reported.
+	inventory.hands.left.state = "empty"
+	inventory._hold("left", 0, 12, "backpack")
+	inventory._place_hand_view("left")
+	check(inventory.photo_lens() == null, "Photo lens reported before the camera is at the eye")
+	inventory.hands.left.at_eye = true
+	inventory._update_lens(0.016)
+	check(inventory.photo_lens() == null and inventory.lens.active and inventory.lens.discs.size() == 2, "Camera display not shown, or the native camera follows it without a shot")
+	inventory.shot_at = 5.0
+	inventory.shot_clock = 4.95
+	check(inventory.photo_lens() is Transform3D, "Native camera does not follow the lens for the shot")
+	inventory.shot_armed = true
+	inventory.photo_screen = ImageTexture.create_from_image(Image.create(16, 9, false, Image.FORMAT_RGBA8))
+	inventory.update(true, 5.01, 0.016, func(_side: String) -> bool: return false)
+	check(inventory.shutter and not inventory.shot_armed, "The shutter did not follow the trigger")
+	inventory.hands.left.state = "object"
+	inventory._place_hand_view("left")
+	inventory.update(false, 5.1, 0.016, func(_side: String) -> bool: return false)
+	check(inventory.visible and inventory.lens.visible and not inventory.lens.active, "Photo is not saved on the camera's display")
+	inventory.photo_screen = null
+	inventory.hands.left.at_eye = true
+	inventory.shutter = false
+	inventory._update_lens(0.016)
+	check(inventory.lens.zoom() == 320.0 and absf(inventory.lens.camera.fov - rad_to_deg(2.0 * atan(144.0 / 320.0))) < 0.01, "Viewfinder does not frame the photo")
+	inventory.lens.change_zoom(1.0, 1.0)
+	check(inventory.lens.zoom() > 800.0, "Photo zoom does not zoom in")
+	inventory.lens.change_zoom(1.0, 10.0)
+	check(is_equal_approx(inventory.lens.zoom(), 3200.0), "Photo zoom passes the game's maximum")
+	inventory.hands.left.at_eye = false
+	inventory._update_lens(0.016)
+	check(inventory.photo_lens() == null, "Photo lens reported after lowering the camera")
 	# PSG1: the scope comes on with the eye behind it; Diazepam halves the hand's movement.
 	var gun = load("res://vr_firearm.gd").new()
 	origin.add_child(gun)
@@ -86,6 +117,23 @@ func run() -> void:
 	head.basis = Basis(Vector3.UP, PI)
 	gun._update_scope(0.016)
 	check(not gun.scoped and not gun.lens.active, "Scope stayed on looking away")
+	# Nikita monitor: off when empty, the tube's view when loaded, the missile's in flight.
+	gun.set_native(3, 0, 0, 3)
+	gun._build_gun()
+	gun._update_scope(0.016)
+	check(gun.lens.visible and float(gun.lens.material.get_shader_parameter("link")) == -1.0, "Monitor of an empty Nikita is not off")
+	gun.seated = Node3D.new()
+	gun.gun.add_child(gun.seated)
+	gun.chambered = true
+	gun._update_scope(0.016)
+	check(float(gun.lens.material.get_shader_parameter("link")) == 1.0, "Loaded Nikita shows no picture")
+	gun.set_missile(true, Vector3(10, 2, -3), Vector3(0, 0, -4096))
+	gun._update_scope(0.016)
+	check(gun.lens.camera.global_transform.origin.distance_to(Vector3(10, 2, -3.35)) < 0.01, "Display does not follow the missile")
+	check((-gun.lens.camera.global_transform.basis.z).dot(Vector3(0, 0, -1)) > 0.99, "Missile view points the wrong way")
+	gun.set_missile(false, Vector3.ZERO, Vector3.ZERO)
+	gun._update_scope(0.016)
+	check(float(gun.lens.material.get_shader_parameter("link")) == 0.0, "No lost signal after the hit")
 	gun.set_native(1, 25, 25, 50)
 	check(not gun.scoped, "Scope stayed on with another gun")
 	gun.free()

@@ -15,7 +15,9 @@ automáticos; o que o usuário aprovou no headset é marcado **(testado)**.
 - **Diazepam:** enquanto durar (`GM_TranquilizerTimer > 0`), o movimento da mão na PSG1 fica
   2 vezes mais lento.
 - **Stinger:** sem luneta; só o bipe de travamento. Trava e míssil seguem o tubo.
-- Nikita, dutos, óculos noturno/térmico, máscara de gás e caixa: fora desta tarefa.
+- **Display (pedido em 25/11):** câmera com display traseiro, foto tirada e salva nele; monitor da
+  Nikita com a visão do míssil. O Stinger **não** tem display (o usuário corrigiu).
+- Dutos, óculos noturno/térmico, máscara de gás e caixa: fora desta tarefa.
 
 ## Regras do usuário
 
@@ -87,20 +89,37 @@ abre e nada do C muda (sem mudança de protocolo nem de `FirstPersonGameplayActi
 - [ ] **[deduzido]** As animações da FA-MAS com a PSG1 devem funcionar (o corpo fica oculto).
 - [ ] Zoom fixo não encurta perto de paredes (o original encurta).
 
-## Etapa 3: Stinger
+## Etapa 3: Stinger **(testado e aprovado pelo usuário)**
 
-- [ ] Não entrar na tela de cinema ao equipar (flag `0x200`).
-- [ ] Câmera nativa segue o tubo enquanto o Stinger está na mão; a trava acompanha.
-- [ ] Míssil sai do tubo na direção dele (`weapon/aam.c`).
-- [ ] Manter `SE_STINGER_LOCKON`; nada de mira ou texto na visão. Conferir o bipe **sem** alvo na flag `param_4`.
-- [ ] Testes, build e teste no headset, incluindo o Hind e o Rex.
+- [x] Com a lente ligada, usa flags e função da SOCOM e animações da FA-MAS, como a PSG1: sem tela de cinema.
+- [x] Câmera nativa segue o tubo (zoom 320) enquanto o Stinger está equipado; a trava nativa acompanha.
+- [x] Míssil sai da boca do tubo na direção dele (`weapon/aam.c`); um disparo por puxada do gatilho.
+- [x] Bipe `SE_STINGER_LOCKON` mantido. A mira e o texto nativos só existem na janela plana.
+- [x] Teste do usuário no headset **(testado)**; Hind e Rex não foram citados em particular.
+- [ ] **[deduzido]** O míssil pode nascer perto de paredes; o áudio e a janela plana seguem o tubo.
 
-## Etapa 4: câmera
+## Etapa 4: câmera com display **(testado e aprovado pelo usuário)**
 
-- [ ] Primeiro, testar no estado atual se a foto salva sai certa no modo Godot.
-- [ ] Reaproveitar a lente da etapa 1, com o gatilho como obturador (Quadrado).
-- [ ] Câmera nativa na mesma direção, para a foto de fantasma.
-- [ ] Se a foto sair errada, tratar como subtarefa própria e avisar o usuário.
+- [x] **[lido]** `renderer.gd` compõe o mundo Godot no quadro que `StoreImage` lê. **[deduzido]** A foto
+      mostra a vista da câmera nativa; nunca vista salva; em widescreen pode sair espremida.
+- [x] Display de 7 cm na traseira (`OPTICS[12]`, moldura por código), ligado enquanto a câmera está na mão.
+- [x] Gatilho: a câmera nativa vai para a lente por 0,15 s, dispara e volta (`SHOT_DELAY`, `SHOT_HOLD`).
+- [x] `MGS_VR_VIEW_PHOTO`: durante a foto e o salvamento, a tela plana aparece no display, não no cinema
+      (`photo_screen`, `show_picture`). A confirma, B cancela. Analógico direito vertical = zoom.
+- [x] `jpegcam.c` e o item nativo sem 1ª pessoa, mira, texto nem giro.
+- [ ] **Teste do usuário no headset**: display, zoom, salvar, voltar ao jogo, foto de fantasma.
+- [ ] **[deduzido]** O mundo fica congelado durante o salvamento; a arma da mão direita some nesse tempo.
+
+## Etapa 5: monitor da Nikita **(testado e aprovado pelo usuário)**
+
+- [x] A peça `Monitor` do modelo recebe a imagem (`OPTICS["nikita"]`); dobra junto com ela.
+- [x] Vazia: apagado. Carregada: vista da boca do tubo. Em voo: vista do míssil. Após o fim: chiado 1,2 s.
+- [x] `bullet/rmissile.c`: sem 1ª pessoa nativa; esquerda/direita do analógico esquerdo gira o míssil
+      (`SetMissileDir1P`); bipe de combustível baixo mantido. Publica posição e direção (`MgsVrSetMissile`).
+- [x] `camera.c` `MissileFromHands`: a visão continua no Snake em voo, mesmo com câmeras de área do míssil.
+- [x] `VrState` foi de 136 para 164 bytes.
+- [ ] **Teste do usuário no headset**: monitor, direção, porta/duto, voltar ao normal.
+- [ ] **[deduzido]** Áreas longe do Snake podem não estar desenhadas na vista do míssil.
 
 ## Fim
 
@@ -124,3 +143,10 @@ abre e nada do C muda (sem mudança de protocolo nem de `FirstPersonGameplayActi
   (configurações antigas não a desligam), e o log `godot-*.log` mostra `lenses=on/off`. Recompilado.
   Se falhar de novo: ler essa linha primeiro; com `on`, o problema está na detecção do olho/arma.
 - 2026-11-25: usuário aprovou as etapas 1 e 2 no headset e mandou commitar. Próximo: etapa 3.
+- 2026-11-25: commit `0f55d73` (etapas 1 e 2, só as lentes). Etapa 3 construída, só o executável nativo
+  foi recompilado (launcher aberto). Sem commit. Próximo: teste da etapa 3, depois etapa 4 (câmera).
+- 2026-11-25: usuário aprovou a etapa 3. Etapa 4 construída e compilada (22:35); 221 testes passam.
+  Sem commit desde `0f55d73`. Próximo: teste da câmera, depois itens de "Fim" e os em aberto.
+- 2026-11-25: display da câmera e monitor da Nikita construídos (o display do Stinger foi desfeito antes de
+  qualquer build). Sem commit desde `0f55d73`. Próximo: teste do usuário.
+- 2026-11-25: usuário disse que tudo funcionou e mandou commitar tudo. Itens em aberto: os `[ ]` acima.

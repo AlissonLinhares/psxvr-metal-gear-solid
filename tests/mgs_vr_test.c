@@ -62,6 +62,17 @@ int main(void)
         assert(!MgsVrLob(from, step) && MgsVrHeadDirection(&yaw, NULL));
     }
 
+    /* Flying missile for the launcher's display. */
+    {
+        int at[3] = {1, 2, 3}, way[3] = {0, 0, 4096}, got[3], got_way[3];
+
+        assert(!MgsVrGetMissile(got, got_way));
+        MgsVrSetMissile(at, way);
+        assert(MgsVrGetMissile(got, got_way) && got[2] == 3 && got_way[2] == 4096);
+        MgsVrSetMissile(NULL, NULL);
+        assert(!MgsVrGetMissile(got, got_way));
+    }
+
     /* Physical lenses: off until asked for, latched; the scope needs the flag and the aim ray. */
     {
         int eye[3] = {0, 0, 0}, facing[2] = {0, 4096};
@@ -78,6 +89,23 @@ int main(void)
         pose.flags |= MGS_VR_LENS;
         MgsVrSetPose(&pose);
         assert(MgsVrLensEnabled() && MgsVrScoped());
+        {
+            float direction[3];
+            int   position[3], zoom;
+
+            assert(!MgsVrLensRay(direction, position, &zoom) && !MgsVrTakeShutter());
+            pose.flags |= MGS_VR_LENS_RAY | MGS_VR_SHUTTER;
+            pose.lob_from[0] = 12.0f; pose.lob_from[1] = -34.0f; pose.lob_from[2] = 56.0f;
+            pose.lob_step[0] = 0.0f; pose.lob_step[1] = 0.0f; pose.lob_step[2] = 640.0f;
+            MgsVrSetPose(&pose);
+            assert(MgsVrLensRay(direction, position, &zoom) && zoom == 640 && direction[2] == 1.0f);
+            assert(position[0] == 12 && position[1] == -34 && position[2] == 56);
+            assert(MgsVrTakeShutter() && !MgsVrTakeShutter());
+            pose.flags |= MGS_VR_LOB_VALID;
+            MgsVrSetPose(&pose);
+            assert(!MgsVrLensRay(direction, position, &zoom) && MgsVrTakeShutter());
+            pose.flags &= ~(MGS_VR_LENS_RAY | MGS_VR_SHUTTER | MGS_VR_LOB_VALID);
+        }
         pose.flags &= ~(MGS_VR_LENS | MGS_VR_SCOPED);
         MgsVrSetPose(&pose);
         assert(MgsVrLensEnabled() && !MgsVrScoped());
