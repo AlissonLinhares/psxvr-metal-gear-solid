@@ -6,6 +6,7 @@ extends Node3D
 ## controls. Sizes are metres in the panel frame (the owner scales the node by world scale).
 ## vr_inventory.gd owns the logic: which entries, hover, page turns and taking an item.
 
+const VrGuns = preload("res://vr_guns.gd")
 const PAGE_SIZE := 6
 const WIDTH := 0.5
 const HEIGHT := 0.36
@@ -190,7 +191,7 @@ func show_page(entries: Array, page: int, pages: int, equipped: Array, hover: in
 		(slot.equip as Node3D).visible = equipped[side] == id
 		(slot.name as Label3D).text = String(names.call(side, id))
 		(slot.count as Label3D).text = count_text(side, id, int(entry.quantity))
-		var key := "%d:%d" % [side, id]
+		var key := VrGuns.view_key(side, id)
 		if slot.view == null or (slot.view as Node3D).get_meta("key", "") != key:
 			_park(slot)
 			var view: Node3D = _views.get(key)
@@ -238,6 +239,7 @@ static func count_text(side: int, id: int, quantity: int) -> String:
 ## Game icon sprite index for an entry (the SOCOM without suppressor has its own sprite).
 static func icon_index(side: int, id: int, suppressed: bool) -> int:
 	if side == 1:
+		if id == 10: id = 1  # The FA-MAS beside the MP5 SD (vr_guns.gd FAMAS).
 		if id == 0 and not suppressed: return SOCOM_BARE_ICON
 		return WEAPON_ICONS[id] if id >= 0 and id < WEAPON_ICONS.size() else -1
 	return ITEM_ICONS[id] if id >= 0 and id < ITEM_ICONS.size() else -1

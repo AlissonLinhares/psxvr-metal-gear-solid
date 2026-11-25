@@ -94,13 +94,13 @@ const MODELS := {
 		"albedo": "res://vr_models/weapons/vr_gun_psg1_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_psg1_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_psg1_metallic.png",
 		"grab_point": Transform3D.IDENTITY,
 		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
-		"secondary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.015, -0.33)), "secondary_anim": "secondary",
+		"secondary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.015, -0.235)), "secondary_anim": "secondary",
 		"two_handed": true, "locks_open": false,
 		"slide": "Charging_Handle", "slide_frame": Transform3D(Basis.IDENTITY, Vector3(-0.045, 0.056, -0.381)), "slide_travel": 0.08,
 		"slide_pose": Transform3D.IDENTITY, "slide_anim": "charging_handle",
 		"slide_grab": Vector3(-0.045, 0.056, -0.381),
 		"magazine": "Magazine", "well": Vector3(0.0, -0.135, -0.092), "mag_anim": "mag",
-		"support": Vector3(0.0, 0.0, -0.33),
+		"support": Vector3(0.0, -0.04, -0.235),
 		"calibre": "762", "bolt": "Bolt", "bolt_travel": 0.075, "chamber": Vector3(0.003, 0.0482, -0.146), "eject": Vector3(0.018, 0.0482, -0.0723),
 		"magazine_round": Vector3(0.0, 0.0094, -0.0857), "magazine_round_pitch": 0.0, "trigger_angle": 10.0,
 		"recoil_rise": 3.0, "recoil_kick": 0.0175,
@@ -135,14 +135,33 @@ static var very_easy := false
 
 var _materials: Dictionary = {}
 
+## The FA-MAS beside the MP5 SD (VERY EASY with all weapons): its own id on the VR side, the
+## native slot 1 with FAMAS_REQUEST in the exchange.
+const FAMAS := 10
+const FAMAS_SLOT := 1
+const FAMAS_REQUEST := 64
+static var both_rifles := false
+
+## Key of a cached view (backpack, holsters, hands): the FA-MAS slot shows another gun on VERY EASY.
+static func view_key(side: int, id: int) -> String:
+	return "%d:%d%s" % [side, id, ":mp5" if side == 1 and id == FAMAS_SLOT and very_easy else ""]
+
 static func has_model(weapon: int) -> bool:
-	return MODELS.has(weapon)
+	return weapon == FAMAS or MODELS.has(weapon)
+
+## VR weapon id for the native one, and the request that equips a VR weapon.
+static func from_native(weapon: int, famas_picked: bool) -> int:
+	return FAMAS if weapon == FAMAS_SLOT and famas_picked else weapon
+
+static func to_native(weapon: int) -> int:
+	return FAMAS_SLOT | FAMAS_REQUEST if weapon == FAMAS else weapon
 
 static var _scaled: Dictionary = {}
 const SCALED_POINTS := ["muzzle", "muzzle_suppressed", "well", "support", "slide_grab", "sight_eye", "scope_eye", "chamber", "eject", "magazine_round", "laser"]
 
 static func config(weapon: int) -> Dictionary:
-	var base: Dictionary = VERY_EASY_MODELS[weapon] if very_easy and VERY_EASY_MODELS.has(weapon) else MODELS.get(weapon, {})
+	var base: Dictionary = MODELS.get(FAMAS_SLOT if weapon == FAMAS else weapon, {})
+	if very_easy and VERY_EASY_MODELS.has(weapon): base = VERY_EASY_MODELS[weapon]
 	var scale := scale_of(base)
 	if is_equal_approx(scale, 1.0): return base
 	# vr_grips.json "scale" (set in the grip editor): the gun grows around its origin, so its
@@ -181,7 +200,7 @@ static func pose_animation(weapon: int, name: String) -> Animation:
 
 ## The model split into the gun body, its slide / charging handle and its magazine mesh.
 func build(weapon: int, layer: int) -> Dictionary:
-	if not MODELS.has(weapon): return {}
+	if not has_model(weapon): return {}
 	var settings: Dictionary = config(weapon)
 	var document := GLTFDocument.new()
 	var state := GLTFState.new()

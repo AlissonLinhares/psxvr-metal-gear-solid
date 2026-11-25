@@ -1,0 +1,68 @@
+diff --git a/source/weapon/famas.c b/source/weapon/famas.c
+index 77fd5f2f..3c03c069 100644
+--- a/source/weapon/famas.c
++++ b/source/weapon/famas.c
+@@ -1,4 +1,7 @@
+ #include "weapon.h"
++#ifdef MGS_NATIVE
++#include "mgs_bonus_items.h"
++#endif
+ 
+ #include <sys/types.h>
+ #include <libgte.h>
+@@ -38,6 +41,23 @@ STATIC SVECTOR stru_800AB850 = { 5, -500, 80, 0 };
+ 
+ /*---------------------------------------------------------------------------*/
+ 
++#ifdef MGS_NATIVE
++/* VR with all weapons on VERY EASY: the hand swapped the MP5 SD and the FA-MAS. */
++static void SwapGun(Work *work)
++{
++    int is_mp5 = MgsFamasIsMp5(GM_GameLevel);
++
++    if (is_mp5 == work->is_mp5)
++        return;
++    work->is_mp5 = is_mp5;
++    work->time = 0;
++    GM_MagazineMax = MAGAZINE_SIZE + 1;
++    GM_Magazine = MAGAZINE_SIZE + 1;
++    if (!is_mp5 && GM_Magazine > GM_Weapons[WP_Famas])
++        GM_Magazine = GM_Weapons[WP_Famas] > 0 ? GM_Weapons[WP_Famas] : 0;
++}
++#endif
++
+ static void Act(Work *work)
+ {
+     int is_mp5;
+@@ -58,6 +78,9 @@ static void Act(Work *work)
+     GM_CurrentMap = work->root_ctrl->map->index;
+     DG_GroupObjsEx(work->obj.objs);
+ 
++#ifdef MGS_NATIVE
++    SwapGun(work);
++#endif
+     is_mp5 = work->is_mp5;
+ 
+     if (work->root_obj->objs->flag & DG_FLAG_INVISIBLE)
+@@ -170,6 +193,11 @@ static int GetResources(Work *work, OBJECT *root_obj, int unit, int is_mp5)
+         id = FAMAS_MODEL;
+     else
+         id = MP5SD_MODEL;
++#ifdef MGS_NATIVE
++    /* VERY EASY stages may carry only the MP5 SD model (VR hides it and shows its own). */
++    if (GM_GameLevel < 0)
++        id = MP5SD_MODEL;
++#endif
+ 
+     GM_InitObjectNoRots(obj, id, BODY_FLAG, 0);
+ 
+@@ -232,5 +260,9 @@ static void *InitFAMAS(CONTROL *root_ctrl, OBJECT *root_obj, int unit, u_long *f
+ 
+ void *NewFAMAS(CONTROL *root_ctrl, OBJECT *root_obj, int unit, u_long *flags, int side)
+ {
++#ifdef MGS_NATIVE
++    return InitFAMAS(root_ctrl, root_obj, unit, flags, MgsFamasIsMp5(GM_GameLevel));
++#else
+     return InitFAMAS(root_ctrl, root_obj, unit, flags, GM_GameLevel < 0);
++#endif
+ }

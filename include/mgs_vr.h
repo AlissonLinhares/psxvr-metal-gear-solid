@@ -38,6 +38,8 @@ enum {
     MGS_VR_VIEW_GAMEPLAY = 1u,  /* the first-person gameplay view is driving the camera */
     MGS_VR_VIEW_CUTSCENE = 2u,  /* a demo (cutscene) owns the camera; any button skips in VR */
     MGS_VR_VIEW_VERY_EASY = 4u, /* VERY EASY game level: the FA-MAS is the MP5 SD */
+    MGS_VR_VIEW_BOTH_RIFLES = 16u, /* VERY EASY with all weapons: FA-MAS and MP5 SD both offered */
+    MGS_VR_VIEW_FAMAS = 32u,    /* ... and the FA-MAS is the one picked */
     MGS_VR_VIEW_PHOTO = 64u,    /* a photo is being taken or saved: show the flat screen */
     MGS_VR_VIEW_CALM = 8u       /* Diazepam is working: the sniper follows the hand at half speed */
 };

@@ -47,7 +47,7 @@ const CONSUMABLES := [13, 14, 15]
 const WEARABLES := [2, 3, 4, 5, 6, 7, 8, 10, 11]
 # Held to the eye: native subjective view while held there.
 const EYE_DEVICES := [1, 12]
-const WEAPON_NAMES := ["SOCOM", "FA-MAS", "GRENADE", "NIKITA", "STINGER", "CLAYMORE", "C4", "STUN G.", "CHAFF G.", "PSG1"]
+const WEAPON_NAMES := ["SOCOM", "FA-MAS", "GRENADE", "NIKITA", "STINGER", "CLAYMORE", "C4", "STUN G.", "CHAFF G.", "PSG1", "FA-MAS"]
 const ITEM_NAMES := ["CIGS", "SCOPE", "C.BOX A", "C.BOX B", "C.BOX C", "N.V.G.", "THERM.G", "GAS MASK",
 	"B.ARMOR", "KETCHUP", "STEALTH", "BANDANA", "CAMERA", "RATION", "MEDICINE", "DIAZEPAM",
 	"PAL KEY", "CARD", "TIME BOMB", "MINE D.", "DISC", "ROPE", "HANDKER.", "SUPPR."]
@@ -332,6 +332,11 @@ func _owned() -> Array:
 		if entry.side == WEAPON and entry.quantity < 0: continue
 		if entry.side == ITEM and entry.quantity <= 0: continue
 		owned.append(entry)
+		# VERY EASY with all weapons: the FA-MAS beside the MP5 SD.
+		if entry.side == WEAPON and entry.id == VrGuns.FAMAS_SLOT and VrGuns.both_rifles:
+			var famas: Dictionary = entry.duplicate()
+			famas.id = VrGuns.FAMAS
+			owned.append(famas)
 	return owned
 
 ## The hands equip and use directly through the VR exchange (no inventory menu).

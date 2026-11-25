@@ -18,6 +18,7 @@ const KEEP := -2
 const REACH := 0.1
 const SEAT_DISTANCE := 0.08
 const SUPPORT_REACH := 0.12
+const SLIDE_PRIORITY := 0.7
 const RACK_THRESHOLD := 0.8
 const FLOOR_LIFETIME := 45.0
 const TRACER_SPEED := 300.0
@@ -763,12 +764,27 @@ func _floor_magazine_at(hand: Vector3) -> int:
 		if point.distance_to(hand) < REACH * 1.5: return index
 	return -1
 
-func _near_support(hand: Vector3) -> bool:
-	return gun != null and (gun.global_transform * (settings.support as Vector3)).distance_to(hand) < SUPPORT_REACH
+## Distance from the palm to where a grip pose (vr_grips.json) puts it, and to the gun's own
+## grab point: the closest counts.
+func _grab_distance(hand: Vector3, pose_name: String, point: Vector3) -> float:
+	var distance := (gun.global_transform * point).distance_to(hand)
+	var pose := grip_pose(pose_name)
+	if pose.is_empty() or left_hand == null: return distance
+	var palm: Vector3 = (left_hand.rest as Transform3D).affine_inverse() * (left_hand.palm_in_controller as Vector3)
+	return minf(distance, (gun.global_transform * (VrGrips.hand(pose) * palm)).distance_to(hand))
 
+func _near_support(hand: Vector3) -> bool:
+	return gun != null and _grab_distance(hand, "secondary", settings.support) < SUPPORT_REACH and not _near_slide(hand)
+
+## The handguard and the charging handle can be within reach of each other (MP5, PSG1): the
+## handle only wins when the palm is clearly nearer to it.
 func _near_slide(hand: Vector3) -> bool:
 	# Guns without a slide / charging handle (launchers) have nothing to rack.
-	return gun != null and settings.has("slide_grab") and (gun.global_transform * (settings.slide_grab as Vector3)).distance_to(hand) < REACH
+	if gun == null or not settings.has("slide_grab"): return false
+	var handle := _grab_distance(hand, "slide", settings.slide_grab)
+	if handle >= REACH: return false
+	var support_at := _grab_distance(hand, "secondary", settings.support)
+	return support_at >= SUPPORT_REACH or handle < support_at * SLIDE_PRIORITY
 
 func _near_pouch(hand: Vector3) -> bool:
 	return pouch != null and (_pouch_transform() * _hold_point()).distance_to(hand) < REACH * 1.4

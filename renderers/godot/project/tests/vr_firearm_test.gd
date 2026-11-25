@@ -2,6 +2,9 @@ extends SceneTree
 ## VR firearm ammunition model (vr_firearm.gd): chamber + magazine, magazine-count requests,
 ## no phantom shots while a request is in flight, slide lock on the last round.
 
+const VrGuns = preload("res://vr_guns.gd")
+const VrGrips = preload("res://vr_grips.gd")
+
 var failures := 0
 
 func check(condition: bool, message: String) -> void:
@@ -98,6 +101,8 @@ func run() -> void:
 	check(not gun.chambered and gun._desired() == 0 and gun.floor_magazines.back().rounds == 1, "Stinger still loaded without its missile")
 	# The belt missile stands nose up.
 	check((gun._pouch_transform().basis * Vector3.FORWARD).y > 0.99, "Belt missile not upright")
+	_grabs(gun)
+	_both_rifles(gun)
 	_launchers(gun)
 	_action(gun)
 	_cartridges()
@@ -105,6 +110,42 @@ func run() -> void:
 	origin.free()
 	print("MGS_VR_FIREARM_TEST failures=%d" % failures)
 	quit(1 if failures else 0)
+
+## The handguard and the charging handle never fight for the hand.
+func _grabs(gun) -> void:
+	var glove = load("res://vr_hand.gd").new()
+	glove.load_hand("left", 1)
+	root.add_child(glove)
+	gun.left_hand = glove
+	for item in [[1, true], [1, false], [9, false], [0, false]]:
+		VrGuns.very_easy = item[1]
+		gun.set_native(-1, 0, 0, 0)
+		gun.set_native(item[0], 10, 25, 100)
+		gun._build_gun()
+		var key: String = gun.settings.grips
+		for pose in ["secondary", "slide"]:
+			var palm: Vector3 = gun.left_hand.rest.affine_inverse() * gun.left_hand.palm_in_controller if gun.left_hand != null else Vector3.ZERO
+			var at: Vector3 = gun.settings.support if pose == "secondary" else gun.settings.slide_grab
+			if gun.left_hand != null: at = VrGrips.hand(VrGrips.pose(key, pose)) * palm
+			check(gun._near_slide(at) == (pose == "slide"), "%s: the %s pose grabs the wrong part" % [key, pose])
+			check(gun._near_support(at) == (pose == "secondary"), "%s: the %s pose misses its part" % [key, pose])
+		gun._drop_gun()
+	VrGuns.very_easy = false
+	gun.left_hand = null
+	glove.free()
+
+## VERY EASY with all weapons: the FA-MAS is its own gun beside the MP5 SD.
+func _both_rifles(gun) -> void:
+	VrGuns.very_easy = true
+	check(VrGuns.config(1).file.ends_with("mp5sd.glb") and VrGuns.config(VrGuns.FAMAS).file.ends_with("famas.glb"), "VERY EASY rifles mixed up")
+	check(VrGuns.from_native(1, true) == VrGuns.FAMAS and VrGuns.from_native(1, false) == 1 and VrGuns.from_native(4, true) == 4, "Native rifle misread")
+	check(VrGuns.to_native(VrGuns.FAMAS) == 65 and VrGuns.to_native(1) == 1 and VrGuns.to_native(-2) == -2, "Rifle request wrong")
+	gun.set_native(-1, 0, 0, 0)
+	gun.set_native(VrGuns.FAMAS, 26, 26, 100)
+	gun._build_gun()
+	check(gun.uses_vr_model() and gun.settings.grips == "weapon/famas", "Picked FA-MAS not built")
+	gun._drop_gun()
+	VrGuns.very_easy = false
 
 ## The missile runs along the tube with the hand, then home; the launch sends it out.
 func _launchers(gun) -> void:

@@ -63,18 +63,15 @@ int MgsGodotSceneEnabled(void) {
 }
 
 /*
- * First person hides the player's body. In VR a weapon or item attached to it stays
- * visible: Godot moves it into the player's hand instead.
+ * First person hides the player's body and everything attached to it, in VR too: the hands
+ * show their own models, and more than one native object can be attached at once.
  */
-static int HiddenInFirstPerson(const DG_OBJS *objects, uint32_t identity) {
-    if (!MgsFirstPersonHidesObjects(objects, objects->root)) return 0;
-    if (!MgsVrEnabled() || MgsFirstPersonIsBody(objects)) return 1;
-    if (identity) MgsVrSetHeldInstance(identity);
-    return 0;
+static int HiddenInFirstPerson(const DG_OBJS *objects) {
+    return MgsFirstPersonHidesObjects(objects, objects->root);
 }
 
 int MgsGodotRetainObjects(const DG_OBJS *objects) {
-    return MgsGodotSceneEnabled() && !(objects->flag & DG_FLAG_INVISIBLE) && !HiddenInFirstPerson(objects, 0) &&
+    return MgsGodotSceneEnabled() && !(objects->flag & DG_FLAG_INVISIBLE) && !HiddenInFirstPerson(objects) &&
         (!objects->group_id || (objects->group_id & DG_CurrentGroupID));
 }
 
@@ -450,7 +447,7 @@ void MgsGodotCaptureScene(DG_CHANL *channel, int buffer_index) {
                 state.matrix[4 + column] *= 64.0f / 58.0f;
             const int active = owner < (unsigned)objects->n_models &&
                 !(objects->flag & DG_FLAG_INVISIBLE) &&
-                !HiddenInFirstPerson(objects, instance->identity) &&
+                !HiddenInFirstPerson(objects) &&
                 (!objects->group_id || (objects->group_id & DG_CurrentGroupID)) &&
                 MgsGodotOwnsPart(objects, part, buffer_index);
             state.flags = active ? MGS_GODOT_PART_SHADOW | MGS_GODOT_PART_VISIBLE : 0;

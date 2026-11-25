@@ -1,6 +1,7 @@
 #include "mgs_native.h"
 #include "mgs_godot_vr.h"
 #include "mgs_vr.h"
+#include "mgs_bonus_items.h"
 #include "transport.h"
 #include "game/game.h"
 #include "libhzd/libhzd.h"
@@ -82,6 +83,7 @@ static void ReceivePose(const void *data)
     memcpy(pose.face, reply.face, sizeof(pose.face));
     memcpy(pose.punch, reply.punch, sizeof(pose.punch));
     memcpy(pose.requests, reply.requests, sizeof(pose.requests));
+    pose.requests[0] = MgsFamasRequest(pose.requests[0]);
     memcpy(pose.lob_from, reply.lob_from, sizeof(pose.lob_from));
     memcpy(pose.lob_step, reply.lob_step, sizeof(pose.lob_step));
     MgsVrSetPose(&pose);
@@ -180,7 +182,8 @@ void MgsGodotPublishVr(void)
     state.lob_hit = PredictLob(state.lob_land);
     state.missile_alive = MgsVrGetMissile(state.missile, state.missile_forward);
     if (GM_GameLevel < 0)
-        flags |= MGS_VR_VIEW_VERY_EASY;
+        flags |= MGS_VR_VIEW_VERY_EASY | (MgsAllWeaponsEnabled() ? MGS_VR_VIEW_BOTH_RIFLES : 0) |
+                 (MgsFamasIsMp5(GM_GameLevel) ? 0 : MGS_VR_VIEW_FAMAS);
     if ((GM_GameStatus & STATE_TAKING_PHOTO) && MgsVrLensEnabled())
         flags |= MGS_VR_VIEW_PHOTO;
     if (GM_TranquilizerTimer > 0)

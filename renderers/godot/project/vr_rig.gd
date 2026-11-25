@@ -29,6 +29,8 @@ const LENS_RAY := 4096
 const SHUTTER := 8192
 const VIEW_PHOTO := 64
 const VIEW_CALM := 8
+const VIEW_BOTH_RIFLES := 16
+const VIEW_FAMAS := 32
 const REPLY_BYTES := 128
 # Muzzle: bullets leave this far in front of the right controller.
 const MUZZLE_DISTANCE := 0.15
@@ -248,6 +250,7 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		native_flags = payload.decode_u32(4)
 		# VERY EASY swaps the FA-MAS for the MP5 SD (vr_guns.gd VERY_EASY_MODELS).
 		VrGuns.very_easy = (native_flags & VIEW_VERY_EASY) != 0
+		VrGuns.both_rifles = (native_flags & VIEW_BOTH_RIFLES) != 0
 		photo_active = (native_flags & VIEW_PHOTO) != 0
 		weapon_handler.calm = (native_flags & VIEW_CALM) != 0
 		if native_flags & VIEW_GAMEPLAY and payload.size() >= 40:
@@ -271,8 +274,9 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 			_push_eye(anchor * NATIVE_TO_GODOT)
 			held_id = payload.decode_u32(40) if payload.size() >= 44 else 0
 			if payload.size() >= 60:
-				weapon_handler.set_native(payload.decode_s32(44), payload.decode_s32(48), payload.decode_s32(52), payload.decode_s32(56))
-				inventory.native_weapon = payload.decode_s32(44)
+				var native_weapon := VrGuns.from_native(payload.decode_s32(44), (native_flags & VIEW_FAMAS) != 0)
+				weapon_handler.set_native(native_weapon, payload.decode_s32(48), payload.decode_s32(52), payload.decode_s32(56))
+				inventory.native_weapon = native_weapon
 			if payload.size() >= 120:
 				inventory.native_item = payload.decode_s32(116)
 			if payload.size() >= 136:
@@ -375,7 +379,7 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 	reply.encode_float(80, fist.y)
 	reply.encode_float(84, fist.z)
 	var wanted := inventory.take_requests()
-	reply.encode_s32(88, int(wanted.weapon))
+	reply.encode_s32(88, VrGuns.to_native(int(wanted.weapon)))
 	reply.encode_s32(92, int(wanted.item))
 	reply.encode_s32(96, int(wanted.use))
 	reply.encode_s32(100, weapon_handler.take_request())
