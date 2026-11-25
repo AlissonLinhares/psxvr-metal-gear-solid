@@ -127,6 +127,7 @@ if ($SkipGpu) {
     return
 }
 Test-GodotScript 'render_schedule_test' -Gpu
+Test-GodotScript 'vr_vision_test' -Gpu
 Test-GodotScript 'snow_gpu_test' -Gpu
 Test-GodotScript 'snow_render_test' -Gpu
 Test-GodotScript 'depth_composition_test' -Gpu

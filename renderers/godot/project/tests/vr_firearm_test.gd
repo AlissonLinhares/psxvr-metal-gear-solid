@@ -27,6 +27,12 @@ func run() -> void:
 	gun._build_gun()
 	check(gun.chambered and gun.seated_rounds == 25, "Drawn gun not chambered with a full magazine")
 	check(gun.take_request() == gun.KEEP, "A freshly drawn gun asked to change the magazine")
+	# The other hand: controllers swap roles, the free hand changes, and it goes back.
+	gun.set_main("left")
+	check(gun.right == left and gun.left == right and gun.off_side() == "right" and not gun.claims("left"), "Gun did not move to the left hand")
+	check(gun.grip_pose("primary").get("hand") == "left" and gun.grip_pose("magazine").get("hand") == "right", "Grip poses did not follow the hand")
+	gun.set_main("right")
+	check(gun.right == right and gun.left == left, "Gun did not go back to the right hand")
 	gun.set_native(1, 23, 26, 117)
 	check(gun.seated_rounds == 22 and gun.chambered, "Three shots not taken from the magazine")
 	# Drop the magazine: only the chambered round can still fire.

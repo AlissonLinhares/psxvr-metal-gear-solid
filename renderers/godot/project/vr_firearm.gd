@@ -104,6 +104,39 @@ var flash_mesh: SphereMesh
 var left_hand: Node3D
 var right_hand: Node3D
 var hands_posed := false
+## The hand that holds the gun. `right` / `right_hand` are always that hand's controller and
+## glove, `left` / `left_hand` the other one's (set_main swaps them).
+var main_side := "right"
+
+func off_side() -> String:
+	return "left" if main_side == "right" else "right"
+
+## The gun goes to the hand of `side` ("right" / "left").
+func set_main(side: String) -> void:
+	if side == main_side or not (side in ["left", "right"]): return
+	if hand_magazine != null:
+		_to_floor(hand_magazine, hand_rounds, Time.get_ticks_usec() / 1000000.0)
+		hand_magazine = null
+		hand_rounds = 0
+	support = false
+	racking = false
+	rack_armed = false
+	main_side = side
+	var controller := left
+	left = right
+	right = controller
+	var glove := left_hand
+	left_hand = right_hand
+	right_hand = glove
+	# A grip already held by the new free hand is not a new press.
+	left_grip_was = left.get_float(&"grip") > 0.6
+
+## A vr_grips.json pose of the gun for the hand that does it now (mirrored in the other hand).
+func grip_pose(pose_name: String) -> Dictionary:
+	var side := main_side if pose_name in ["primary", "trigger"] else off_side()
+	# A charging handle on one side of the gun stays there: mirrored around the handle itself.
+	var plane: float = (settings.get("slide_grab", Vector3.ZERO) as Vector3).x if pose_name == "slide" else 0.0
+	return VrGrips.for_side(VrGrips.pose(settings.get("grips", ""), pose_name), side, Vector3.AXIS_X, plane)
 
 func setup(vr_layer: int, camera: XRCamera3D, left_controller: XRController3D, right_controller: XRController3D, left_glove: Node3D = null, right_glove: Node3D = null) -> void:
 	layer = vr_layer
@@ -240,7 +273,7 @@ func muzzle() -> Transform3D:
 
 ## Whether a left grip press belongs to the gun (support, slide, magazine), checked first.
 func claims(side: String) -> bool:
-	if side != "left" or not held or gun == null: return false
+	if side != off_side() or not held or gun == null: return false
 	if hand_magazine != null or racking or support: return true
 	var hand := _left_palm()
 	return _near_support(hand) or _near_slide(hand) or _near_pouch(hand) or _floor_magazine_at(hand) >= 0
@@ -360,11 +393,11 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 	_pose_hands()
 	if settings.has("rail"): launcher.update(now, delta)
 	if hand_magazine != null and not (settings.has("rail") and launcher.guide(hand)):
-		var mag_pose := VrGrips.pose(settings.get("grips", ""), "magazine")
+		var mag_pose := grip_pose("magazine")
 		if not mag_pose.is_empty() and left_hand != null:
 			# vr_grips.json: the magazine sits in the left glove at its grip pose (gun frame,
 			# seated magazine = identity).
-			left_hand.hold_fingers_at_rest(VrGrips.fingers(mag_pose, "left"))
+			left_hand.hold_fingers_at_rest(VrGrips.fingers(mag_pose, off_side()))
 			hand_magazine.global_transform = left_hand.rest_global() * VrGrips.hand(mag_pose).affine_inverse()
 		else:
 			var palm: Vector3 = (left_hand.palm_in_controller if left_hand != null else Vector3.ZERO) * world_scale
@@ -392,28 +425,27 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 func _pose_hands() -> void:
 	if right_hand == null or left_hand == null: return
 	hands_posed = true
-	var key: String = settings.get("grips", "")
-	var primary := VrGrips.pose(key, "primary")
+	var primary := grip_pose("primary")
 	if not primary.is_empty():
 		# The index finger follows the trigger, like the trigger part itself (_place_action).
-		var pulled := VrGrips.pose(key, "trigger")
-		var fingers := VrGrips.blend(primary, pulled, "right", trigger_pull) if not pulled.is_empty() else VrGrips.fingers(primary, "right")
+		var pulled := grip_pose("trigger")
+		var fingers := VrGrips.blend(primary, pulled, main_side, trigger_pull) if not pulled.is_empty() else VrGrips.fingers(primary, main_side)
 		right_hand.hold_fingers(gun.global_transform * VrGrips.hand(primary), fingers)
 	else:
 		var primary_anim: String = settings.get("primary_anim", "")
 		if settings.has("trigger_anim") and trigger_pull > TRIGGER_BREAK: primary_anim = settings.trigger_anim
 		right_hand.hold_pose(gun.global_transform * (settings.primary_pose as Transform3D), VrGuns.pose_animation(weapon, primary_anim))
 	if support:
-		var secondary := VrGrips.pose(key, "secondary")
+		var secondary := grip_pose("secondary")
 		if not secondary.is_empty():
-			left_hand.hold_fingers(gun.global_transform * VrGrips.hand(secondary), VrGrips.fingers(secondary, "left"))
+			left_hand.hold_fingers(gun.global_transform * VrGrips.hand(secondary), VrGrips.fingers(secondary, off_side()))
 		else:
 			left_hand.hold_pose(gun.global_transform * (settings.secondary_pose as Transform3D), VrGuns.pose_animation(weapon, settings.get("secondary_anim", "")))
 	elif racking:
 		# The hand rides the slide / charging handle back (along the gun's Z).
-		var slide := VrGrips.pose(key, "slide")
+		var slide := grip_pose("slide")
 		if not slide.is_empty():
-			left_hand.hold_fingers(gun.global_transform * Transform3D(Basis.IDENTITY, Vector3(0, 0, slide_back)) * VrGrips.hand(slide), VrGrips.fingers(slide, "left"))
+			left_hand.hold_fingers(gun.global_transform * Transform3D(Basis.IDENTITY, Vector3(0, 0, slide_back)) * VrGrips.hand(slide), VrGrips.fingers(slide, off_side()))
 		else:
 			var slide_frame := (settings.slide_frame as Transform3D).translated(Vector3(0, 0, slide_back))
 			left_hand.hold_pose(gun.global_transform * slide_frame * (settings.slide_pose as Transform3D), VrGuns.pose_animation(weapon, settings.get("slide_anim", "")))
@@ -469,7 +501,7 @@ func _drop_gun() -> void:
 	_reset_action()
 
 func _place_gun(delta: float) -> void:
-	var frame := right.global_transform * VrGuns.gun_in_hand(weapon)
+	var frame := right.global_transform * VrGuns.gun_in_hand(weapon, main_side)
 	if support and settings.get("two_handed", false):
 		# Two hands: aim from the right hand's grip towards the left hand on the handguard.
 		var grip := right.global_transform.origin

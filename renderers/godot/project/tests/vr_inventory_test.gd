@@ -56,7 +56,26 @@ func run() -> void:
 	var slot: Dictionary = inventory.backpack.slots[0]
 	slot.entry = {"side": 1, "id": 0, "quantity": 12}
 	inventory._grab("left", (slot.node as Node3D).position, "right", now)
-	check(inventory.holster[1] == 0, "Weapon picked with the backpack hand's other hand was lost")
+	check(inventory.weapon_hand() == "left" and inventory.hands.left.id == 0, "Left hand could not take a weapon from the backpack")
+	# One weapon at a time: the next one goes to the holster.
+	inventory.hands.left.state = "backpack"
+	inventory.hands.right.state = "object"
+	inventory.hands.right.side = 1
+	inventory.hands.right.id = 0
+	slot.entry = {"side": 1, "id": 1, "quantity": 12}
+	inventory._grab("right", (slot.node as Node3D).position, "left", now)
+	check(inventory.holster[1] == 1 and inventory.hands.right.id == 0, "Second weapon did not go to the holster")
+	# Items in the right hand, weapons from the hip with the left.
+	inventory.hands.left.state = "empty"
+	inventory.hands.right.state = "empty"
+	inventory.holster[0] = 13
+	inventory._grab("right", inventory._hip(0), "", now)
+	check(inventory.hands.right.state == "object" and inventory.hands.right.side == 0, "Right hand could not take the holstered item")
+	inventory._grab("left", inventory._hip(1), "", now)
+	check(inventory.weapon_hand() == "left" and inventory.holding_weapon(), "Left hand could not take the holstered weapon")
+	inventory.hands.left.state = "empty"
+	inventory.hands.right.state = "empty"
+	inventory.holster = [-1, -1]
 	# Grip on the panel between cards takes nothing and grabs nobody.
 	inventory.hands.left.state = "empty"
 	inventory._grab("left", Vector3(0, 0.152, 0.02), "right", now)

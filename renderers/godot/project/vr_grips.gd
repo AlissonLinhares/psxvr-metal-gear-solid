@@ -94,6 +94,33 @@ static func blend(from: Dictionary, to: Dictionary, side: String, weight: float)
 	from[cache_key] = result
 	return result
 
+## The pose for the glove of `side`. A pose made for the other hand is mirrored: across the
+## object's X (or Z) plane at `plane`, fingers included. Cached in the pose.
+static func for_side(entry: Dictionary, side: String, axis: int = Vector3.AXIS_X, plane: float = 0.0) -> Dictionary:
+	if entry.is_empty() or entry.get("hand", side) == side: return entry
+	var cache_key := "_mirror_%d_%f" % [axis, plane]
+	if entry.has(cache_key): return entry[cache_key]
+	var at := mirrored(_transform(entry), axis, plane)
+	var q := at.basis.get_rotation_quaternion()
+	var bones := {}
+	var source = entry.get("fingers", {})
+	if source is Dictionary:
+		for bone in source:
+			var f = source[bone]
+			if f is Array and f.size() == 4: bones[bone] = [float(f[0]), -float(f[1]), -float(f[2]), float(f[3])]
+	var result := {"hand": side, "p": [at.origin.x, at.origin.y, at.origin.z], "q": [q.x, q.y, q.z, q.w], "fingers": bones}
+	entry[cache_key] = result
+	return result
+
+## Where the other hand goes: the hand's own X flips (the gloves mirror each other) and the
+## object's `axis` flips at `plane`.
+static func mirrored(pose_at: Transform3D, axis: int = Vector3.AXIS_X, plane: float = 0.0) -> Transform3D:
+	var flip := Vector3.ONE
+	flip[axis] = -1.0
+	var origin := pose_at.origin
+	origin[axis] = 2.0 * plane - origin[axis]
+	return Transform3D(Basis.from_scale(flip) * pose_at.basis * Basis.from_scale(Vector3(-1, 1, 1)), origin)
+
 static func _transform(entry: Dictionary) -> Transform3D:
 	var p = entry.get("p", [0, 0, 0])
 	var q = entry.get("q", [0, 0, 0, 1])

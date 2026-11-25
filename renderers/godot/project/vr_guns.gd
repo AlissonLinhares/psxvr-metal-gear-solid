@@ -166,7 +166,8 @@ static func scale_of(settings: Dictionary) -> float:
 
 ## Gun frame relative to the controller, as nxr's InteractableGrab places it: the primary
 ## grab point lies on the controller.
-static func gun_in_hand(weapon: int) -> Transform3D:
+static func gun_in_hand(weapon: int, side: String = "right") -> Transform3D:
+	if side == "left": return VrGrips.mirrored(gun_in_hand(weapon).affine_inverse()).affine_inverse()
 	var aim = VrGrips.aim(config(weapon).get("grips", ""))
 	if aim is Transform3D: return (aim as Transform3D).affine_inverse()
 	return (config(weapon).grab_point as Transform3D).affine_inverse()

@@ -9,7 +9,7 @@ extends Node3D
 ##    other hand, hold the trigger and drag sideways to turn pages; grip on an entry to take it.
 ##  - Holsters: a box on each hip, items left and weapons right. Dropping a picked object in its
 ##    box holsters it there; dropping it anywhere else returns it to the backpack.
-##  - Holding: grip holds (weapons in the right hand, items in the left), the trigger uses:
+##  - Holding: grip holds (a weapon and an item, each in either hand), the trigger uses:
 ##    weapons fire (Square), items are switched on (equipped). Rations and medicine are used by
 ##    bringing them to the mouth; goggles, masks, box, bandana, camouflage and armour are put on
 ##    by bringing them to the face (grip at the face takes them off). Releasing the grip sends a
@@ -360,7 +360,7 @@ func update(active: bool, now: float, delta: float, magazine_busy: Callable) -> 
 	if pending_unequip >= 0 and not (keep_weapon.is_valid() and bool(keep_weapon.call())):
 		# The thrown grenade has left: now the empty hand puts the weapon away (unless it took
 		# a weapon again meanwhile).
-		var holding_again: bool = hands.right.state == "object" and hands.right.side == WEAPON
+		var holding_again := holding_weapon()
 		if not holding_again and _equipped(WEAPON) == pending_unequip: _queue("equip", WEAPON, -1)
 		pending_unequip = -1
 	var bits := 0
@@ -377,11 +377,11 @@ func update(active: bool, now: float, delta: float, magazine_busy: Callable) -> 
 ## and is put away, so the hands start empty; worn items stay worn.
 func _adopt_equipped() -> void:
 	var weapon := _equipped(WEAPON)
-	if weapon >= 0 and not (hands.right.state == "object" and hands.right.side == WEAPON and hands.right.id == weapon):
+	if weapon >= 0 and not _in_hand(WEAPON, weapon):
 		holster[WEAPON] = weapon
 		_queue("equip", WEAPON, -1)
 	var item := _equipped(ITEM)
-	if item >= 0 and not worn.has(item) and not (hands.left.state == "object" and hands.left.side == ITEM and hands.left.id == item):
+	if item >= 0 and not worn.has(item) and not _in_hand(ITEM, item):
 		if WEARABLES.has(item):
 			worn[item] = true
 		else:
@@ -414,7 +414,7 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 	if hand.state == "empty" and hands[other].state == "grab" and (grip_pressed or trigger_pressed):
 		# The second hand joins the grab: both hands hold the guard.
 		hand.state = "assist"
-	elif hand.state == "empty" and side == "left" and trigger_pressed and position.distance_to(_face()) < FACE_REACH:
+	elif hand.state == "empty" and trigger_pressed and _hand_with(ITEM).is_empty() and not bool(magazine_busy.call(side)) and position.distance_to(_face()) < FACE_REACH:
 		# Only the trigger takes a worn item off the face, and only one that is really on.
 		var on := _equipped(ITEM)
 		if worn.has(on):
@@ -505,7 +505,7 @@ func _grab(side: String, position: Vector3, backpack_hand: String, now: float) -
 		return
 	# Holstered item (left hip) or weapon (right hip) first: the hips win over the backpack.
 	for index in 2:
-		if holster[index] >= 0 and position.distance_to(_hip(index)) < REACH and _hand_for(index) == side:
+		if holster[index] >= 0 and position.distance_to(_hip(index)) < REACH and _hand_with(index).is_empty():
 			_hold(side, index, holster[index], "hip")
 			return
 	# Backpack behind the head or hips (but not at a holster).
@@ -518,10 +518,10 @@ func _grab(side: String, position: Vector3, backpack_hand: String, now: float) -
 		var card := backpack.card_at(_on_backpack(position))
 		var entry: Dictionary = backpack.slots[card].entry if card >= 0 else {}
 		if not entry.is_empty():
-			if _hand_for(entry.side) == side:
+			if _hand_with(entry.side).is_empty():
 				_hold(side, entry.side, entry.id, "backpack")
 			else:
-				# The other hand holds the backpack: the entry goes straight to its holster.
+				# A hand already holds one of that kind: the entry goes straight to its holster.
 				holster[int(entry.side)] = int(entry.id)
 				(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.3, 0.05, 0.0)
 			return
@@ -548,9 +548,18 @@ func _reach_grab(side: String, position: Vector3, now: float) -> void:
 		hand["gap_until"] = 0.0
 		hand["throw_at"] = -1.0
 
-## Items are held in the left hand, weapons in the right.
-static func _hand_for(object_side: int) -> String:
-	return "right" if object_side == WEAPON else "left"
+## The hand that holds a weapon / an item, "" for none (the game equips one of each).
+func _hand_with(object_side: int) -> String:
+	for side in hands:
+		if hands[side].state == "object" and hands[side].side == object_side: return side
+	return ""
+
+func _in_hand(object_side: int, id: int) -> bool:
+	var side := _hand_with(object_side)
+	return not side.is_empty() and hands[side].id == id
+
+func weapon_hand() -> String:
+	return _hand_with(WEAPON)
 
 func _hold(side: String, object_side: int, id: int, source: String) -> void:
 	var hand: Dictionary = hands[side]
@@ -693,7 +702,7 @@ func hand_empty(side: String) -> bool:
 	return hands[side].state == "empty"
 
 func holding_weapon() -> bool:
-	return hands.right.state == "object" and hands.right.side == WEAPON
+	return not weapon_hand().is_empty()
 
 func _place_hand_view(side: String) -> void:
 	var hand: Dictionary = hands[side]

@@ -87,6 +87,16 @@ func run() -> void:
 	# The left glove rest is the mirror image of the right one.
 	var mirror := Basis(Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1))
 	check((mirror * VrHand.REST_RIGHT.basis * mirror).is_equal_approx(VrHand.REST_LEFT.basis), "Left hand rest is not mirrored")
+	# The other hand: every gun sits in the left hand as the mirror image of the right one.
+	for settings in guns:
+		var key: String = settings.get("grips", "")
+		var main := VrGrips.for_side(VrGrips.pose(key, "primary"), "left")
+		var rested: Transform3D = VrGrips.mirrored(VrGrips.aim(key)) * VrHand.REST_LEFT
+		var at := VrGrips.hand(main)
+		check(at.basis.determinant() > 0.9 and at.origin.distance_to(rested.origin) < 0.001 and at.basis.get_rotation_quaternion().angle_to(rested.basis.get_rotation_quaternion()) < 0.01,
+			key + " left grip is not the left hand's rest on the controller")
+		check(VrGrips.fingers(main, "left").has("Index_Proximal_L"), key + " left grip has no left fingers")
+	check(is_same(VrGrips.for_side(primary, "right"), primary) and is_same(VrGrips.for_side(primary, "left"), VrGrips.for_side(primary, "left")), "Mirrored poses are not cached")
 	# Holding: a glove posed this frame stays posed, one left alone returns to the curl.
 	hand.begin_frame()
 	hand.hold_fingers(Transform3D.IDENTITY, VrGrips.fingers(primary, "right"))

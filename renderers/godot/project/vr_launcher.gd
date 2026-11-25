@@ -81,9 +81,9 @@ func guide(hand: Vector3) -> bool:
 		return true
 	var place := Transform3D(Basis.IDENTITY, Vector3(0, 0, way * out))
 	firearm.hand_magazine.global_transform = firearm.gun.global_transform * place
-	var pose := VrGrips.pose(firearm.settings.get("grips", ""), "magazine")
+	var pose: Dictionary = firearm.grip_pose("magazine")
 	if firearm.left_hand != null and not pose.is_empty():
-		firearm.left_hand.hold_fingers(firearm.gun.global_transform * place * VrGrips.hand(pose), VrGrips.fingers(pose, "left"))
+		firearm.left_hand.hold_fingers(firearm.gun.global_transform * place * VrGrips.hand(pose), VrGrips.fingers(pose, firearm.off_side()))
 	return true
 
 func _place_seated() -> void:

@@ -62,6 +62,8 @@ var left_hand: Node3D
 var right_hand: Node3D
 var world_scale := 1.0
 
+## The hand that holds the charge; `right` is its controller, `left` the other (set_main swaps).
+var main_side := "right"
 var weapon := -1
 var held := false
 var model: Node3D
@@ -103,6 +105,34 @@ func setup(vr_layer: int, left_controller: XRController3D, right_controller: XRC
 	left_hand = left_glove
 	right_hand = right_glove
 
+func off_side() -> String:
+	return "left" if main_side == "right" else "right"
+
+func set_main(side: String) -> void:
+	if side == main_side or not (side in ["left", "right"]): return
+	if state == "pulling": _pin_back()
+	main_side = side
+	var controller := left
+	left = right
+	right = controller
+	var glove := left_hand
+	left_hand = right_hand
+	right_hand = glove
+	left_grip_was = left.get_float(&"grip") > 0.6 or left.get_float(&"trigger") > 0.6
+	left_trigger_was = left.get_float(&"trigger") > 0.6
+	right_trigger_was = right.get_float(&"trigger") > 0.6
+
+## A vr_grips.json pose for the hand that does it now. In the other hand a grenade is turned
+## half round (mirrored across Z) so its ring still faces away from the palm; the C4 remote
+## is mirrored around itself.
+func grip_pose(pose_name: String) -> Dictionary:
+	var side := main_side if pose_name == "right" else off_side()
+	var axis := Vector3.AXIS_Z if _is_grenade() else Vector3.AXIS_X
+	var plane := 0.0
+	if pose_name == "pin" and parts.get("RingGrab") != null: plane = (parts.RingGrab as Node3D).position.z
+	elif pose_name == "remote" and parts.has("remote_at"): plane = (parts.remote_at as Transform3D).origin.x
+	return VrGrips.for_side(VrGrips.pose(_grips_key(), pose_name), side, axis, plane)
+
 ## Called every frame. active: gameplay and the right hand holds the equipped weapon.
 ## left_free: the left hand holds nothing (the C4 remote goes there). gameplay: false while
 ## the Codec, a menu or a cutscene pauses the hands (an armed grenade is not thrown then).
@@ -135,10 +165,10 @@ func update(active: bool, native_weapon: int, left_free: bool, now: float, delta
 	if model == null: _build()
 	if model == null: return
 	model.visible = true
-	var grip := VrGrips.pose(_grips_key(), "right")
+	var grip := grip_pose("right")
 	if not grip.is_empty() and right_hand != null:
 		# vr_grips.json: the glove stays on the controller and the charge sits in it.
-		right_hand.hold_fingers_at_rest(VrGrips.fingers(grip, "right"))
+		right_hand.hold_fingers_at_rest(VrGrips.fingers(grip, main_side))
 		model.global_transform = right_hand.rest_global() * VrGrips.hand(grip).affine_inverse()
 	else:
 		model.global_transform = _in_palm(right, right_hand) * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * world_scale), Vector3.ZERO) * _hold_offset()
@@ -162,7 +192,7 @@ func filter(bits: int, now: float) -> int:
 ## True while the left hand is busy with the pin or the remote (other grabs keep off). A left
 ## hand reaching for the ring is claimed too, so the chest radar or a guard grab never wins.
 func claims(side: String) -> bool:
-	if not held or side != "left": return false
+	if not held or side != off_side(): return false
 	if _is_grenade(): return state == "pulling" or (state == "safe" and _ring_near())
 	return remote != null and remote.visible
 
@@ -205,10 +235,10 @@ func _update_grenade(now: float) -> void:
 			# The pin slides out along its own axis as the hand pulls away.
 			pin.transform = (parts.pin_rest as Transform3D).translated(Vector3(minf(pulled, PIN_PULL), 0, 0))
 			# The left glove pinches the ring and follows the pin (vr_grips.json "pin").
-			var pin_grip := VrGrips.pose(_grips_key(), "pin")
+			var pin_grip := grip_pose("pin")
 			if not pin_grip.is_empty() and left_hand != null:
 				var travel := (pin.get_parent() as Node3D).global_transform * pin.transform * (parts.pin_rest as Transform3D).affine_inverse() * (pin.get_parent() as Node3D).global_transform.affine_inverse()
-				left_hand.hold_fingers(travel * model.global_transform * VrGrips.hand(pin_grip), VrGrips.fingers(pin_grip, "left"))
+				left_hand.hold_fingers(travel * model.global_transform * VrGrips.hand(pin_grip), VrGrips.fingers(pin_grip, off_side()))
 			if pulled > PIN_PULL:
 				state = "armed"
 				armed_at = now
@@ -244,7 +274,7 @@ func _ring_near() -> bool:
 	if model == null or not parts.has("Pin") or left == null or not left.get_has_tracking_data(): return false
 	var reach := RING_REACH * world_scale
 	if _palm(left, left_hand).distance_to(_marker_world("RingGrab")) < reach: return true
-	var pin_grip := VrGrips.pose(_grips_key(), "pin")
+	var pin_grip := grip_pose("pin")
 	if pin_grip.is_empty() or left_hand == null: return false
 	var wanted := (model.global_transform * VrGrips.hand(pin_grip)).origin
 	return left_hand.rest_global().origin.distance_to(wanted) < reach
@@ -430,11 +460,11 @@ func _update_c4(left_free: bool, now: float) -> void:
 	if remote == null: return
 	remote.visible = left_free
 	if not left_free: return
-	var remote_grip := VrGrips.pose(_grips_key(), "remote")
+	var remote_grip := grip_pose("remote")
 	if not remote_grip.is_empty() and left_hand != null:
 		# vr_grips.json "remote" is in the charge's model frame; the remote node is the Remote
 		# part's frame inside it.
-		left_hand.hold_fingers_at_rest(VrGrips.fingers(remote_grip, "left"))
+		left_hand.hold_fingers_at_rest(VrGrips.fingers(remote_grip, off_side()))
 		remote.global_transform = left_hand.rest_global() * VrGrips.hand(remote_grip).affine_inverse() * (parts.remote_at as Transform3D)
 	else:
 		remote.global_transform = _in_palm(left, left_hand) * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * world_scale), Vector3.ZERO) * (parts.remote_offset as Transform3D)

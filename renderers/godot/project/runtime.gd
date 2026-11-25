@@ -248,6 +248,9 @@ func _ready() -> void:
 	if scene_enabled and VrRig.requested():
 		vr = VrRig.new()
 		vr.inventory_actions = inventory_actions
+		vr.flat_night = vision.world
+		vr.flat_thermal = vision.thermal_world
+		vr.vision_failed = fail
 		# Backpack cards show the same icons as the game's item / weapon menus.
 		vr.inventory_art = func() -> RefCounted: return inventory.ui.get("_art") if inventory.ui != null else null
 		# The chest radar shows only the radar: a second radar UI fed by the same native state,
@@ -477,6 +480,9 @@ func shutdown(exit_code: int) -> void:
 	texture.texture_rd_rid = RID()
 	live_vram.texture_rd_rid = RID()
 	RenderingServer.call_on_render_thread(vision.release)
+	if vr != null:
+		vr.head.compositor = null
+		RenderingServer.call_on_render_thread(vr.vision.release)
 	RenderingServer.call_on_render_thread(thermal_viewport.capture.release)
 	RenderingServer.call_on_render_thread(gpu.release.bind(get_tree().quit.bind(exit_code)))
 
@@ -744,6 +750,9 @@ func completed(operation: int, payload: PackedByteArray, result: PackedByteArray
 		if scene_enabled and vision.update(native_context.current):
 			vision_cut = true
 			scene_dirty = true
+		if vr != null:
+			vr.vision_mode = vision.mode if vision.mode != 2 or vision.thermal_enabled else 0
+			vr.vision_tick = native_context.current.get("actor_loop_tick", 0)
 		scene_view.cinematic_context = native_context.current.get("cinematic", {})
 		busy = false
 		parse_commands.call_deferred()

@@ -42,6 +42,7 @@ const VrHand = preload("res://vr_hand.gd")
 const VrWeapon = preload("res://vr_firearm.gd")
 const VrOrdnance = preload("res://vr_ordnance.gd")
 const VrInventory = preload("res://vr_inventory.gd")
+const VrVision = preload("res://vr_vision.gd")
 const VrGrips = preload("res://vr_grips.gd")
 const VrGuns = preload("res://vr_guns.gd")
 const DEAD_ZONE := 0.15
@@ -141,6 +142,13 @@ var punched := false
 var punch_position := Vector3.ZERO
 var throw_pending := false
 var gameplay_input := false
+# Goggles / gas mask in the headset; runtime.gd sets the flat effects and the native state.
+var vision := VrVision.new()
+var flat_night: CompositorEffect
+var flat_thermal: CompositorEffect
+var vision_failed := Callable()
+var vision_mode := 0
+var vision_tick := 0
 
 static func requested() -> bool:
 	return OS.get_environment("MGS_GODOT_VR") == "1"
@@ -168,6 +176,8 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 	head.far = 250.0
 	head.current = true
 	origin.add_child(head)
+	head.add_child(vision)
+	vision.setup(head, VR_LAYER, flat_night, flat_thermal, vision_failed)
 	left.tracker = &"left_hand"
 	right.tracker = &"right_hand"
 	origin.add_child(left)
@@ -306,7 +316,7 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 			flags |= FACE_VALID
 	var aim := Vector3.ZERO
 	var muzzle := Vector3.ZERO
-	if right.get_has_tracking_data():
+	if weapon_handler.right.get_has_tracking_data():
 		# Bullets leave the gun's muzzle along its barrel (two-handed aim included).
 		# At the scope the shot leaves along its line of sight, so it hits the reticle.
 		var barrel := weapon_handler.sight_line()
@@ -350,6 +360,13 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		reply.encode_float(104 + axis * 4, ordnance.lob_from[axis])
 		reply.encode_float(116 + axis * 4, ordnance.lob_step[axis])
 	return reply
+
+## The gun and the charges follow the hand that holds the weapon (the last one while empty).
+func _set_weapon_hand() -> void:
+	var side: String = inventory.weapon_hand()
+	if side.is_empty(): return
+	weapon_handler.set_main(side)
+	ordnance.set_main(side)
 
 static func _to_native(direction: Vector3) -> Vector3:
 	return Vector3(direction.x, -direction.y, -direction.z)
@@ -454,7 +471,8 @@ func _process(delta: float) -> void:
 	var theater := not gameplay or menu_active
 	head.environment = theater_environment if theater else null
 	var world_mask: int = scene_view.camera.cull_mask
-	head.cull_mask = VR_LAYER if theater else (world_mask | VR_LAYER)
+	vision.update(not theater, vision_mode, inventory.native_item, vision_tick, origin.world_scale)
+	head.cull_mask = VR_LAYER if theater else (world_mask | VR_LAYER | vision.extra_layers())
 	var show_screen := theater
 	if show_screen and not screen.visible:
 		# Bring the virtual screen in front of wherever the player is looking now.
@@ -570,11 +588,13 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 		punch_press_until = now + PUNCH_PULSE
 		punch_next_at = punch_press_until + PUNCH_GAP
 	if now < punch_press_until: bits |= PAD_CIRCLE
+	_set_weapon_hand()
 	weapon_handler.update(gameplay and inventory.holding_weapon(), now, delta, b and gameplay)
 	# The gun (magazines, slide, support grip) and ordnance (grenade pin, C4 remote) can claim the left hand.
 	var claims := func(side: String) -> bool: return weapon_handler.claims(side) or ordnance.claims(side)
 	var hand_bits := inventory.update(gameplay, now, delta, claims)
-	ordnance.update(gameplay and inventory.holding_weapon(), weapon_handler.weapon, inventory.hand_empty("left"), now, delta, gameplay)
+	_set_weapon_hand()
+	ordnance.update(gameplay and inventory.holding_weapon(), weapon_handler.weapon, inventory.hand_empty(ordnance.off_side()), now, delta, gameplay)
 	hand_bits = ordnance.filter(hand_bits, now)
 	left_hand.end_frame()
 	right_hand.end_frame()
