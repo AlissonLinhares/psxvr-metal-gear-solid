@@ -19,7 +19,7 @@ namespace ReIntegral
         private readonly CheckBox autoCard = new CheckBox(), overlay = new CheckBox();
         private readonly CheckBox allWeapons = new CheckBox();
         private readonly CheckBox fastLoading = new CheckBox(), codecTurbo = new CheckBox();
-        private readonly CheckBox vrMode = new CheckBox(), vrRoomScale = new CheckBox();
+        private readonly CheckBox vrMode = new CheckBox(), vrRoomScale = new CheckBox(), vrLens = new CheckBox();
         private readonly ComboBox vrMovement = new ComboBox(), vrTurn = new ComboBox();
         private readonly NumericUpDown vrHeight = new NumericUpDown { Minimum = -50, Maximum = 50, Increment = 1 };
         private readonly NumericUpDown vrWorldSize = new NumericUpDown { Minimum = 50, Maximum = 250, Increment = 5, Value = 100 };
@@ -184,6 +184,7 @@ namespace ReIntegral
             LabelAt(page, "Fist punches. A wall, B drops the magazine, X crouch, Y Codec, left stick click Start.", 262);
             LabelAt(page, "Grip holds, trigger uses/fires. Backpack behind you, radar on the chest, holsters on the hips.", 292);
             CheckAt(page, vrRoomScale, "Room-scale: Snake follows you when you step physically", 318);
+            CheckAt(page, vrLens, "Physical lenses: binoculars and PSG1 show the view in their own lens (no cinema screen)", 344);
         }
 
         private void BuildAdvanced()
@@ -254,7 +255,7 @@ namespace ReIntegral
             depthBuffer.Checked = value.DepthBuffer;
             invulnerable.Checked = value.Invulnerable; autoCard.Checked = value.AutoCard;
             fastLoading.Checked = value.FastLoading; codecTurbo.Checked = value.CodecTurbo;
-            vrMode.Checked = value.VrMode; vrRoomScale.Checked = value.VrRoomScale;
+            vrMode.Checked = value.VrMode; vrRoomScale.Checked = value.VrRoomScale; vrLens.Checked = value.VrPhysicalLenses;
             vrHeight.Value = Math.Max(vrHeight.Minimum, Math.Min(vrHeight.Maximum, value.VrHeightCm));
             vrWorldSize.Value = Math.Max(vrWorldSize.Minimum, Math.Min(vrWorldSize.Maximum, value.VrWorldSize));
             vrMovement.SelectedItem = value.VrMovement == "controller" ? "controller" : "head";
@@ -278,7 +279,7 @@ namespace ReIntegral
                 GeometryPrecision = geometryPrecision.Checked, DepthBuffer = depthBuffer.Checked,
                 BonusItems = bonus.Checked, Invulnerable = invulnerable.Checked, AutoCard = autoCard.Checked,
                 FastLoading = fastLoading.Checked, CodecTurbo = codecTurbo.Checked,
-                VrMode = vrMode.Checked, VrRoomScale = vrRoomScale.Checked, VrHeightCm = (int)vrHeight.Value, VrWorldSize = (int)vrWorldSize.Value, VrMovement = (string)vrMovement.SelectedItem ?? "head",
+                VrMode = vrMode.Checked, VrRoomScale = vrRoomScale.Checked, VrPhysicalLenses = vrLens.Checked, VrHeightCm = (int)vrHeight.Value, VrWorldSize = (int)vrWorldSize.Value, VrMovement = (string)vrMovement.SelectedItem ?? "head",
                 VrTurn = (string)vrTurn.SelectedItem ?? "smooth",
                 DebugOverlay = overlay.Checked, AllWeapons = allWeapons.Checked, MantisMemory = mantis.Text.Trim(), Stage = stage.Text.Trim(),
                 Frames = frames.Text.Trim(), Advanced = advanced.Text.Replace("\r", " ").Replace("\n", " "),

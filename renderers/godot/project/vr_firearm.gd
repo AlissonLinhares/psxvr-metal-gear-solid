@@ -8,6 +8,7 @@ extends Node3D
 ## Weapons without a VR model (grenades, Nikita, Stinger, PSG1...) keep the game's own model
 ## and its native reload.
 
+const VrLens = preload("res://vr_lens.gd")
 const VrGuns = preload("res://vr_guns.gd")
 const VrGrips = preload("res://vr_grips.gd")
 const VrLauncher = preload("res://vr_launcher.gd")
@@ -57,6 +58,21 @@ var cases_due := 0
 ## The hand holds the action open: nothing fires until it closes.
 var out_of_battery := false
 var cocked := true
+# Physical scope (MGS_VR_LENS, vr_lens.gd). `calm` = Diazepam: the sniper at the eye follows the
+# hand at half speed. Offsets are limited so the gun never strays far from the hand.
+const SNIPER := 9
+const SCOPE_ON := 0.15
+const SCOPE_OFF := 0.21
+const CALM_RATE := 0.5
+const CALM_ANGLE := 0.2
+const CALM_DISTANCE := 0.03
+const CALM_EASE := 0.25
+var lens: VrLens
+var scoped := false
+var calm := false
+var world_camera: Camera3D
+var calm_weight := 0.0
+var calm_anchor: Variant = null
 var trigger_pull := 0.0
 var trigger_was := 0.0
 var round_view: MeshInstance3D
@@ -96,6 +112,10 @@ func setup(vr_layer: int, camera: XRCamera3D, left_controller: XRController3D, r
 	right = right_controller
 	left_hand = left_glove
 	right_hand = right_glove
+	if VrLens.requested():
+		lens = VrLens.new()
+		add_child(lens)
+		lens.setup(layer)
 
 ## Native weapon state from the VR exchange.
 func set_native(next_weapon: int, next_magazine: int, next_max: int, next_ammo: int) -> void:
@@ -154,6 +174,64 @@ func take_request() -> int:
 	var value := request
 	request = KEEP
 	return value
+
+## Where a shot leaves: the scope's line of sight at the eye, the muzzle otherwise.
+func sight_line() -> Transform3D:
+	if scoped and gun != null: return gun.global_transform * Transform3D(Basis.IDENTITY, (settings.scope_eye as Vector3) + Vector3(0, 0, -0.4))
+	return muzzle()
+
+## Diazepam at the scope: the frame the hand asks for, at half its movement since the anchor.
+## Works in the tracking space, so walking and stick turning are never slowed.
+func _calm_frame(frame: Transform3D, delta: float) -> Transform3D:
+	if lens == null or weapon != SNIPER:
+		calm_anchor = null
+		calm_weight = 0.0
+		return frame
+	var on := calm and scoped
+	calm_weight = move_toward(calm_weight, 1.0 if on else 0.0, delta / CALM_EASE)
+	if calm_weight <= 0.0:
+		calm_anchor = null
+		return frame
+	var space := (get_parent() as Node3D).global_transform
+	var raw := (space.affine_inverse() * frame).orthonormalized()
+	if calm_anchor == null: calm_anchor = raw
+	var anchor: Transform3D = calm_anchor
+	# The anchor trails so the gun stays within the limits (beyond them it follows 1:1).
+	var away := raw.origin - anchor.origin
+	var reach := CALM_DISTANCE * world_scale / (1.0 - CALM_RATE)
+	if away.length() > reach: anchor.origin = raw.origin - away.normalized() * reach
+	var from := anchor.basis.get_rotation_quaternion()
+	var to := raw.basis.get_rotation_quaternion()
+	var angle := from.angle_to(to)
+	var most := CALM_ANGLE / (1.0 - CALM_RATE)
+	if angle > most: from = from.slerp(to, 1.0 - most / angle)
+	anchor.basis = Basis(from)
+	calm_anchor = anchor
+	var rate := lerpf(1.0, CALM_RATE, calm_weight)
+	var rigid := space * Transform3D(Basis(from.slerp(to, rate)), anchor.origin.lerp(raw.origin, rate))
+	return Transform3D(rigid.basis.orthonormalized(), rigid.origin)
+
+## Eye at the scope: on close behind the eyepiece and looking along the barrel.
+func _update_scope(delta: float) -> void:
+	if lens == null: return
+	if gun == null or weapon != SNIPER or not settings.has("scope_eye"):
+		_end_scope()
+		return
+	var at := gun.global_transform * (settings.scope_eye as Vector3)
+	var reach := (SCOPE_OFF if scoped else SCOPE_ON) * world_scale
+	var along := -gun.global_transform.basis.z.normalized()
+	scoped = head.global_transform.origin.distance_to(at) < reach and along.dot(-head.global_transform.basis.z.normalized()) > 0.6
+	if not scoped:
+		lens.hide_lens()
+		return
+	var scale := VrGuns.scale_of(settings)
+	lens.show_lens("psg1", gun.global_transform * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * scale), settings.scope_eye), world_camera, delta)
+
+func _end_scope() -> void:
+	scoped = false
+	calm_anchor = null
+	calm_weight = 0.0
+	if lens != null: lens.hide_lens()
 
 func muzzle() -> Transform3D:
 	if gun != null and settings.has("muzzle"):
@@ -223,6 +301,7 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 	launcher.update_puffs(delta)
 	held = active and weapon >= 0 and VrGuns.has_model(weapon) and right.get_has_tracking_data()
 	if not held:
+		_end_scope()
 		_drop_gun()
 		_release_hands()
 		b_was = b_pressed
@@ -276,6 +355,7 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 		_sync()
 	_place_gun(delta)
 	_place_action(now)
+	_update_scope(delta)
 	_update_laser(now)
 	_pose_hands()
 	if settings.has("rail"): launcher.update(now, delta)
@@ -399,6 +479,7 @@ func _place_gun(delta: float) -> void:
 			# two controllers' combined up vector.
 			var up := (right.global_transform.basis.y + left.global_transform.basis.y).normalized()
 			frame = Transform3D(Basis.looking_at((target - grip).normalized(), up), frame.origin)
+	frame = _calm_frame(frame, delta)
 	recoil = move_toward(recoil, 0.0, delta * 6.0)
 	var kick := Transform3D(Basis(Vector3.RIGHT, recoil * deg_to_rad(float(settings.get("recoil_rise", 3.5)))), Vector3(0, 0, recoil * float(settings.get("recoil_kick", 0.0125))))
 	# Scaled with the world (XROrigin world scale), like the hands.

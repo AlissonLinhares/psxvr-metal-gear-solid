@@ -27,13 +27,16 @@ enum {
     MGS_VR_PUNCHED = 64u,       /* event: an empty-hand punch was thrown */
     MGS_VR_FACE_VALID = 128u,   /* face[]: turn Snake towards the reaching hand (grabs) */
     MGS_VR_THROW = 256u,        /* event: the held guard was flung: throw him */
-    MGS_VR_LOB_VALID = 512u     /* lob_*: a grenade leaves the hand along this arc when thrown */
+    MGS_VR_LOB_VALID = 512u,    /* lob_*: a grenade leaves the hand along this arc when thrown */
+    MGS_VR_LENS = 1024u,        /* option: physical lenses replace the native scope views */
+    MGS_VR_SCOPED = 2048u       /* the eye is at the PSG1 scope: hand[]/aim[] are its line of sight */
 };
 
 enum {
     MGS_VR_VIEW_GAMEPLAY = 1u,  /* the first-person gameplay view is driving the camera */
     MGS_VR_VIEW_CUTSCENE = 2u,  /* a demo (cutscene) owns the camera; any button skips in VR */
-    MGS_VR_VIEW_VERY_EASY = 4u  /* VERY EASY game level: the FA-MAS is the MP5 SD */
+    MGS_VR_VIEW_VERY_EASY = 4u, /* VERY EASY game level: the FA-MAS is the MP5 SD */
+    MGS_VR_VIEW_CALM = 8u       /* Diazepam is working: the sniper follows the hand at half speed */
 };
 
 typedef struct {
@@ -122,5 +125,13 @@ int MgsVrPadSlot(void);
 int MgsVrTakeBodyShift(int *dx, int *dz);
 /* Analog stick bytes (PlayStation convention, 128 = centre, 0 = up/left). */
 int MgsVrStickBytes(unsigned char *lx, unsigned char *ly);
+/*
+ * Physical lenses (MGS_VR_LENS, launcher option): the PSG1 is an ordinary standing gun and the
+ * view through it lives in its scope. Latched for the session once the renderer asks for it.
+ */
+int MgsVrLensEnabled(void);
+/* The eye is at the PSG1 scope: aim ray and muzzle are the scope's line of sight. */
+int MgsVrScoped(void);
+#define MGS_VR_SCOPE_ZOOM 3000
 
 #endif

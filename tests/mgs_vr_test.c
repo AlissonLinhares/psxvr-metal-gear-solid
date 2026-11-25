@@ -62,6 +62,28 @@ int main(void)
         assert(!MgsVrLob(from, step) && MgsVrHeadDirection(&yaw, NULL));
     }
 
+    /* Physical lenses: off until asked for, latched; the scope needs the flag and the aim ray. */
+    {
+        int eye[3] = {0, 0, 0}, facing[2] = {0, 4096};
+
+        MgsVrSetView(MGS_VR_VIEW_GAMEPLAY, eye, facing);
+        pose = Pose(0.0f, 0.0f, 1.0f, 0.0f, 0.0f);
+        pose.flags |= MGS_VR_AIM_VALID;
+        pose.aim[2] = 1.0f;
+        MgsVrSetPose(&pose);
+        assert(!MgsVrLensEnabled() && !MgsVrScoped());
+        pose.flags |= MGS_VR_SCOPED;
+        MgsVrSetPose(&pose);
+        assert(!MgsVrScoped());
+        pose.flags |= MGS_VR_LENS;
+        MgsVrSetPose(&pose);
+        assert(MgsVrLensEnabled() && MgsVrScoped());
+        pose.flags &= ~(MGS_VR_LENS | MGS_VR_SCOPED);
+        MgsVrSetPose(&pose);
+        assert(MgsVrLensEnabled() && !MgsVrScoped());
+        MgsVrSetView(0, eye, facing);
+    }
+
     /* Non-finite poses are rejected. */
     pose = Pose(NAN, 0.0f, 1.0f, 0.5f, 0.5f);
     MgsVrSetPose(&pose);

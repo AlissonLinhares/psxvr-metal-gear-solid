@@ -178,6 +178,8 @@ void MgsGodotPublishVr(void)
     state.lob_hit = PredictLob(state.lob_land);
     if (GM_GameLevel < 0)
         flags |= MGS_VR_VIEW_VERY_EASY;
+    if (GM_TranquilizerTimer > 0)
+        flags |= MGS_VR_VIEW_CALM;
     state.flags = flags;
     MgsGodotRequest(MGS_GODOT_VR, &state, sizeof(state), sizeof(VrReply), ReceivePose);
 }

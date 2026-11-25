@@ -17,6 +17,7 @@ static int body[3];
 static unsigned held_instance;
 static unsigned events;
 static int throw_frames;
+static int lens;
 static int targets[MGS_VR_TARGETS * 3];
 static int target_count;
 static int requests[4] = {MGS_VR_KEEP, MGS_VR_KEEP, MGS_VR_KEEP, MGS_VR_KEEP};
@@ -26,6 +27,7 @@ void MgsVrConfigure(int requested)
     enabled = requested != 0;
     memset(&pose, 0, sizeof(pose));
     view_flags = 0;
+    lens = 0;
     if (enabled)
         puts("[native] VR head tracking and smooth locomotion enabled.");
 }
@@ -52,6 +54,8 @@ void MgsVrSetPose(const MgsVrPose *next)
     if (!enabled || !next)
         return;
     pose = *next;
+    if (pose.flags & MGS_VR_LENS)
+        lens = 1;
     for (index = 0; index < 3; ++index)
         if (!Finite(pose.forward[index]) || !Finite(pose.aim[index]) || !Finite(pose.hand[index]))
             pose.flags = 0;
@@ -295,6 +299,16 @@ int MgsVrAimRay(float direction[3], int position[3])
             position[index] = (int)lrintf(pose.hand[index]);
     }
     return 1;
+}
+
+int MgsVrLensEnabled(void)
+{
+    return enabled && lens;
+}
+
+int MgsVrScoped(void)
+{
+    return MgsVrLensEnabled() && (pose.flags & MGS_VR_SCOPED) && MgsVrAimRay(NULL, NULL);
 }
 
 int MgsVrWallHeld(void)

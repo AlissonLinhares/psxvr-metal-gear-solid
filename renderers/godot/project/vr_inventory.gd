@@ -23,6 +23,7 @@ const VrGuns = preload("res://vr_guns.gd")
 const VrItems = preload("res://vr_items.gd")
 const VrGrips = preload("res://vr_grips.gd")
 const VrOrdnance = preload("res://vr_ordnance.gd")
+const VrLens = preload("res://vr_lens.gd")
 const VrBackpackPanel = preload("res://vr_backpack_panel.gd")
 const WEAPON := 1
 const REACH := 0.16
@@ -30,6 +31,8 @@ const PAGE_SIZE := 6
 const PAGE_DRAG := 0.06
 const MOUTH_REACH := 0.11
 const FACE_REACH := 0.16
+# Physical lens (MGS_VR_LENS): leaves the eye a little further out than it comes on.
+const LENS_RELEASE := 0.21
 const SWING_SPEED := 1.4
 const SHAKE_SPEED := 1.0
 const TAPS_PER_SHAKE := 3
@@ -85,6 +88,7 @@ var radar := Node3D.new()
 var radar_screen := MeshInstance3D.new()
 var radar_material := ShaderMaterial.new()
 var backpack := VrBackpackPanel.new()
+var lens: VrLens
 var ordnance_models := VrOrdnance.new()
 # Set by the rig: returns the game's inventory artwork (inventory_art.gd) once the UI is loaded.
 var inventory_art := Callable()
@@ -109,6 +113,10 @@ func setup(vr_layer: int, view: Node3D, inventory_actions: Node, texture: Textur
 		hand_views[side] = null
 	_build_radar()
 	_build_backpack()
+	if VrLens.requested():
+		lens = VrLens.new()
+		add_child(lens)
+		lens.setup(layer)
 	for index in 2:
 		var box := MeshInstance3D.new()
 		var mesh := BoxMesh.new()
@@ -342,6 +350,7 @@ func update(active: bool, now: float, delta: float, magazine_busy: Callable) -> 
 		# Codec, menus and cutscenes pause the hands; what they hold stays held, and the
 		# equipped weapon/item is not re-holstered when gameplay resumes.
 		_release_all()
+		if lens != null: lens.hide_lens()
 		return 0
 	entries = _sorted(_owned())
 	if backpack.art == null and inventory_art.is_valid(): backpack.art = inventory_art.call()
@@ -361,6 +370,7 @@ func update(active: bool, now: float, delta: float, magazine_busy: Callable) -> 
 	for side in ["left", "right"]:
 		bits |= _update_hand(side, now, delta, backpack_hand, magazine_busy)
 	_place_static(now)
+	_update_lens(delta)
 	return bits
 
 ## Something equipped outside the hands (save, cutscene, start of a stage) goes to its holster
@@ -447,11 +457,19 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 				# Grip holds the weapon, the trigger fires.
 				if trigger and _equipped(WEAPON) == hand.id:
 					# The SOCOM fires when Square is released (hold = aim): a trigger pull is
-					# a short tap; the FA-MAS fires while Square is held.
+					# a short tap; the FA-MAS fires while Square is held. With physical
+					# lenses the PSG1 fires like the SOCOM.
 					if trigger_pressed: hand["pull_at"] = now
-					if hand.id != 0 or now - float(hand.get("pull_at", now)) < 0.08: bits |= PadBits.SQUARE
+					if (hand.id != 0 and not (hand.id == 9 and lens != null)) or now - float(hand.get("pull_at", now)) < 0.08: bits |= PadBits.SQUARE
 			else:
-				if trigger_pressed and not bool(hand.get("by_trigger", false)):
+				if lens != null and VrLens.has_optic(hand.id):
+					# Physical lens: the native scope is never equipped; the trigger steps the zoom.
+					var reach := LENS_RELEASE if bool(hand.get("at_eye", false)) else FACE_REACH
+					hand["at_eye"] = position.distance_to(_face()) < reach
+					if trigger_pressed and bool(hand.at_eye):
+						lens.next_level()
+						controller.trigger_haptic_pulse(&"haptic", 0.0, 0.2, 0.03, 0.0)
+				elif trigger_pressed and not bool(hand.get("by_trigger", false)):
 					_queue("equip", ITEM, -1 if _equipped(ITEM) == hand.id else hand.id)
 				if CONSUMABLES.has(hand.id) and position.distance_to(_mouth()) < MOUTH_REACH and not hand.get("used", false):
 					hand["used"] = true
@@ -465,7 +483,7 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 					controller.trigger_haptic_pulse(&"haptic", 0.0, 0.5, 0.1, 0.0)
 					hand.state = "empty"
 					if holster[ITEM] == hand.id: holster[ITEM] = -1
-				elif EYE_DEVICES.has(hand.id):
+				elif EYE_DEVICES.has(hand.id) and not (lens != null and VrLens.has_optic(hand.id)):
 					# Scope / camera: on while held at the eye, off when lowered.
 					var at_eye := position.distance_to(_face()) < FACE_REACH
 					if at_eye != bool(hand.get("at_eye", false)):
@@ -540,6 +558,7 @@ func _hold(side: String, object_side: int, id: int, source: String) -> void:
 	hand["side"] = object_side
 	hand["id"] = id
 	hand["source"] = source
+	hand.erase("at_eye")
 	if object_side == WEAPON: _queue("equip", WEAPON, id)
 	(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.3, 0.05, 0.0)
 
@@ -694,6 +713,17 @@ func _place_hand_view(side: String) -> void:
 			(hand_views[side] as Node3D).position = (palms[side] as Vector3) + Vector3(0, 0.02, -0.03) * world_scale
 			_fit(hand_views[side], 0.11)
 			(hand_views[side] as Node3D).scale *= world_scale
+
+## The magnified view in the eyepieces of the optic held at the eye (vr_lens.gd).
+func _update_lens(delta: float) -> void:
+	if lens == null: return
+	for side in hands:
+		var hand: Dictionary = hands[side]
+		if hand.state != "object" or hand.side != ITEM or not VrLens.has_optic(hand.id) or not bool(hand.get("at_eye", false)): continue
+		if hand_views[side] == null: continue
+		lens.show_lens(hand.id, (hand_views[side] as Node3D).global_transform, scene_view.camera if scene_view != null else null, delta)
+		return
+	lens.hide_lens()
 
 func _place_static(now: float) -> void:
 	# Radar: on the chest unless a hand holds it.

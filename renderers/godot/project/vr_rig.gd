@@ -23,6 +23,9 @@ const PUNCHED := 64
 const FACE_VALID := 128
 const THROW := 256
 const LOB_VALID := 512
+const LENS := 1024
+const SCOPED := 2048
+const VIEW_CALM := 8
 const REPLY_BYTES := 128
 # Muzzle: bullets leave this far in front of the right controller.
 const MUZZLE_DISTANCE := 0.15
@@ -201,7 +204,7 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 	scene_view.camera.cull_mask &= ~VR_LAYER
 	scene_view.metadata_camera.cull_mask &= ~VR_LAYER
 	if interface.has_signal("pose_recentered"): interface.pose_recentered.connect(recenter)
-	print("MGS_VR OpenXR session ready; movement reference=%s turn=%s" % [move_reference, "snap" if snap_turn else "smooth"])
+	print("MGS_VR OpenXR session ready; movement reference=%s turn=%s lenses=%s" % [move_reference, "snap" if snap_turn else "smooth", "on" if inventory.lens != null else "off"])
 	return ""
 
 func _build_screen(target: MeshInstance3D, flat_texture: Texture2D, width: float) -> void:
@@ -228,6 +231,7 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		native_flags = payload.decode_u32(4)
 		# VERY EASY swaps the FA-MAS for the MP5 SD (vr_guns.gd VERY_EASY_MODELS).
 		VrGuns.very_easy = (native_flags & VIEW_VERY_EASY) != 0
+		weapon_handler.calm = (native_flags & VIEW_CALM) != 0
 		if native_flags & VIEW_GAMEPLAY and payload.size() >= 40:
 			var native_eye := Vector3(payload.decode_s32(8), payload.decode_s32(12), payload.decode_s32(16))
 			var native_facing := Vector3(payload.decode_s32(20), 0, payload.decode_s32(24))
@@ -287,6 +291,7 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		flags |= THROW
 		throw_pending = false
 	if ordnance.lob_active(): flags |= LOB_VALID
+	if inventory.lens != null: flags |= LENS
 	if stick != Vector2.ZERO: flags |= STICK_ACTIVE
 	if wall_hold: flags |= WALL_HOLD
 	if punched:
@@ -303,7 +308,9 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 	var muzzle := Vector3.ZERO
 	if right.get_has_tracking_data():
 		# Bullets leave the gun's muzzle along its barrel (two-handed aim included).
-		var barrel := weapon_handler.muzzle()
+		# At the scope the shot leaves along its line of sight, so it hits the reticle.
+		var barrel := weapon_handler.sight_line()
+		if weapon_handler.scoped: flags |= SCOPED
 		aim = _to_native(-barrel.basis.z.normalized())
 		muzzle = _to_native(barrel.origin) * 1000.0
 		if Vector2(aim.x, aim.z).length_squared() > 1e-4: flags |= AIM_VALID
@@ -410,6 +417,7 @@ func _process(delta: float) -> void:
 	weapon_handler.world_scale = scale_now
 	ordnance.world_scale = scale_now
 	weapon_handler.world_parent = scene_view
+	weapon_handler.world_camera = scene_view.camera
 	inventory.set_palms(left_hand.palm_in_controller * scale_now, right_hand.palm_in_controller * scale_now)
 	inventory.world_scale = scale_now
 	_update_buttons(gameplay and not menu_active, delta)
