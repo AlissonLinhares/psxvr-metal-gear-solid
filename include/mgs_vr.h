@@ -143,6 +143,16 @@ int MgsVrLensRay(float direction[3], int position[3], int *zoom);
 /* The flying Nikita missile (the launcher's monitor): position and forward * 4096; NULL = none. */
 void MgsVrSetMissile(const int position[3], const int forward[3]);
 int MgsVrGetMissile(int position[3], int forward[3]);
+/*
+ * Effects the game starts this frame, drawn again in the headset (the original sprites exist
+ * only in the flat window): position, and for bullet hits the direction back along the shot.
+ */
+enum { MGS_VR_FX_BLAST = 1, MGS_VR_FX_BLAST_MINI, MGS_VR_FX_BLAST_TINY, MGS_VR_FX_BLAST_HIGH, MGS_VR_FX_IMPACT };
+#define MGS_VR_EFFECTS 6
+typedef struct { int kind, position[3], back[3]; } MgsVrFx;
+void MgsVrEffect(int kind, const short position[3], const short back[3]);
+/* Moves up to MGS_VR_EFFECTS queued effects to out; returns how many. */
+int MgsVrTakeEffects(MgsVrFx out[MGS_VR_EFFECTS]);
 /* One-shot: the photo camera's shutter. */
 int MgsVrTakeShutter(void);
 

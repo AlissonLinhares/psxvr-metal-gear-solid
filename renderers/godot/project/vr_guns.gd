@@ -127,6 +127,8 @@ const VERY_EASY_MODELS := {
 		"calibre": "9", "cycle_scale": 0.65, "bolt": "Bolt", "bolt_travel": 0.04, "chamber": Vector3(0.003, 0.0497, -0.0622), "eject": Vector3(0.017, 0.0497, -0.0274),
 		"magazine_round": Vector3(0.0, 0.0213, -0.0517), "magazine_round_pitch": 0.0, "trigger_angle": 14.0,
 		"recoil_rise": 1.25, "recoil_kick": 0.0075,
+		# Integral suppressor: hardly any flame.
+		"flash": 0.15,
 		"muzzle": Vector3(0.0, 0.034, -0.405)},
 }
 

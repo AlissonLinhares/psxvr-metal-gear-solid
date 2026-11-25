@@ -76,6 +76,22 @@ func run() -> void:
 	inventory.hands.left.state = "empty"
 	inventory.hands.right.state = "empty"
 	inventory.holster = [-1, -1]
+	# Taking the worn item from the backpack again takes it off, and the hand stays empty.
+	inventory.hands.left.state = "backpack"
+	inventory.worn = {7: true}
+	inventory.native_item = 7
+	slot.entry = {"side": 0, "id": 7, "quantity": 1}
+	inventory.take_requests()
+	inventory._grab("right", (slot.node as Node3D).position, "left", now)
+	check(inventory.hands.right.state == "empty" and not inventory.worn.has(7) and inventory.take_requests().item == -1, "Taking the worn item again did not take it off")
+	inventory.native_item = -1
+	inventory._grab("right", (slot.node as Node3D).position, "left", now)
+	check(inventory.hands.right.state == "object" and inventory.hands.right.id == 7, "An item that is off was not taken from the backpack")
+	inventory.hands.left.state = "empty"
+	inventory.hands.right.state = "empty"
+	# Head: face and top take worn items off, the space behind is the backpack's.
+	check(inventory._on_head(inventory._face()) and inventory._on_head(head.position + Vector3(0, 0.18, 0)), "Head not recognised")
+	check(not inventory._on_head(head.position + Vector3(0, 0, 0.2)) and not inventory._on_head(head.position + Vector3(0, -0.4, -0.3)), "Head zone too large")
 	# Grip on the panel between cards takes nothing and grabs nobody.
 	inventory.hands.left.state = "empty"
 	inventory._grab("left", Vector3(0, 0.152, 0.02), "right", now)

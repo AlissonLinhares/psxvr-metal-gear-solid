@@ -22,6 +22,8 @@ static int shutter_frames;
 static int missile_alive, missile_position[3], missile_forward[3];
 static int targets[MGS_VR_TARGETS * 3];
 static int target_count;
+static MgsVrFx effects[24];
+static int effect_count;
 static int requests[4] = {MGS_VR_KEEP, MGS_VR_KEEP, MGS_VR_KEEP, MGS_VR_KEEP};
 
 void MgsVrConfigure(int requested)
@@ -32,6 +34,7 @@ void MgsVrConfigure(int requested)
     lens = 0;
     shutter_frames = 0;
     missile_alive = 0;
+    effect_count = 0;
     if (enabled)
         puts("[native] VR head tracking and smooth locomotion enabled.");
 }
@@ -354,6 +357,34 @@ int MgsVrGetMissile(int position[3], int forward[3])
     memcpy(position, missile_position, sizeof(missile_position));
     memcpy(forward, missile_forward, sizeof(missile_forward));
     return missile_alive;
+}
+
+void MgsVrEffect(int kind, const short position[3], const short back[3])
+{
+    unsigned index;
+    MgsVrFx *fx;
+
+    /* Only the headset's gameplay view draws them; cutscenes show the flat picture. */
+    if (!enabled || !position || !(view_flags & MGS_VR_VIEW_GAMEPLAY) ||
+        effect_count == (int)(sizeof(effects) / sizeof(effects[0])))
+        return;
+    fx = &effects[effect_count++];
+    fx->kind = kind;
+    for (index = 0; index < 3; ++index)
+    {
+        fx->position[index] = position[index];
+        fx->back[index] = back ? back[index] : 0;
+    }
+}
+
+int MgsVrTakeEffects(MgsVrFx out[MGS_VR_EFFECTS])
+{
+    int count = effect_count < MGS_VR_EFFECTS ? effect_count : MGS_VR_EFFECTS;
+
+    memcpy(out, effects, (size_t)count * sizeof(out[0]));
+    effect_count -= count;
+    memmove(effects, effects + count, (size_t)effect_count * sizeof(effects[0]));
+    return count;
 }
 
 int MgsVrTakeShutter(void)

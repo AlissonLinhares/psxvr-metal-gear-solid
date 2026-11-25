@@ -23,6 +23,9 @@ const RACK_THRESHOLD := 0.8
 const FLOOR_LIFETIME := 45.0
 const TRACER_SPEED := 300.0
 const TRACER_LIFE := 0.35
+const TRACER_LENGTH := 1.2
+## The streak starts well ahead of the muzzle: never a glowing dot at the gun.
+const TRACER_FROM := 3.0
 ## One automatic cycle of the action (s): bolt or slide back, then forward again.
 const CYCLE_BACK := 0.03
 const CYCLE_FORWARD := 0.06
@@ -112,7 +115,8 @@ var left_grip_was := false
 var b_was := false
 var tracers: Array = []
 var tracer_mesh: BoxMesh
-var flash_mesh: SphereMesh
+## Muzzle flash, explosions and hits (vr_effects.gd); null without a headset.
+var effects: Node3D
 
 var left_hand: Node3D
 var right_hand: Node3D
@@ -808,47 +812,35 @@ func _pouch_transform() -> Transform3D:
 		pose = Transform3D(facing, position + Vector3(0, 0.12, 0)) * Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3.ZERO) * Transform3D(Basis.IDENTITY, -_hold_point())
 	return parent.global_transform * pose if parent != null else pose
 
-## Visible shot: a muzzle flash and a tracer streak flying along the barrel.
+## Visible shot: burning gas at the muzzle and a faint, quick streak along the barrel.
 func _fire_tracer() -> void:
+	var start := muzzle()
+	if effects != null: effects.flash(start, world_scale, float(settings.get("flash", 1.0)))
 	if tracer_mesh == null:
 		tracer_mesh = BoxMesh.new()
-		tracer_mesh.size = Vector3(0.012, 0.012, 1.2)
+		tracer_mesh.size = Vector3(0.004, 0.004, TRACER_LENGTH)
 		var glow := StandardMaterial3D.new()
 		glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		glow.albedo_color = Color(1.0, 0.85, 0.45)
+		glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		glow.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		glow.albedo_color = Color(1.0, 0.8, 0.5, 0.3)
 		tracer_mesh.material = glow
-		flash_mesh = SphereMesh.new()
-		flash_mesh.radius = 0.05
-		flash_mesh.height = 0.1
-		flash_mesh.material = glow
-	var now := Time.get_ticks_usec() / 1000000.0
-	var start := muzzle()
 	var tracer := MeshInstance3D.new()
 	tracer.mesh = tracer_mesh
 	tracer.layers = layer
 	tracer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(tracer)
-	tracer.global_transform = start.translated_local(Vector3(0, 0, -0.6))
-	tracer.set_meta("born", now)
+	tracer.global_transform = start.translated_local(Vector3(0, 0, -TRACER_FROM))
+	tracer.set_meta("born", Time.get_ticks_usec() / 1000000.0)
 	tracer.set_meta("start", start)
 	tracers.append(tracer)
-	var flash := MeshInstance3D.new()
-	flash.mesh = flash_mesh
-	flash.layers = layer
-	add_child(flash)
-	flash.global_transform = start
-	flash.set_meta("born", now)
-	flash.set_meta("flash", true)
-	tracers.append(flash)
 
 func _update_tracers(now: float) -> void:
 	for tracer in tracers.duplicate():
 		var age: float = now - float(tracer.get_meta("born"))
-		var limit: float = 0.04 if tracer.get_meta("flash", false) else TRACER_LIFE
-		if age > limit:
+		if age > TRACER_LIFE:
 			tracers.erase(tracer)
 			tracer.queue_free()
 			continue
-		if not tracer.get_meta("flash", false):
-			var start: Transform3D = tracer.get_meta("start")
-			tracer.global_transform = start.translated_local(Vector3(0, 0, -0.6 - age * TRACER_SPEED))
+		var start: Transform3D = tracer.get_meta("start")
+		tracer.global_transform = start.translated_local(Vector3(0, 0, -TRACER_FROM - age * TRACER_SPEED))

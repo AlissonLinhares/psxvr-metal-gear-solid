@@ -1,0 +1,168 @@
+diff --git a/source/bullet/blast.c b/source/bullet/blast.c
+index a174cc0..f2e53db 100644
+--- a/source/bullet/blast.c
++++ b/source/bullet/blast.c
+@@ -10,6 +10,9 @@
+ #include "anime/animconv/anime.h"
+ #include "game/game.h"
+ #include "strcode.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ /*---------------------------------------------------------------------------*/
+ 
+@@ -334,6 +337,10 @@ void AN_Blast_Single(SVECTOR *pos)
+     ANIMATION *anm;
+     PRESCRIPT  pre;
+ 
++#ifdef MGS_NATIVE
++    MgsVrEffect(MGS_VR_FX_BLAST, &pos->vx, NULL);
++#endif
++
+     pre.pos = *pos;
+     pre.speed = DG_ZeroVector;
+     pre.s_anim = 0;
+@@ -350,6 +357,10 @@ void AN_Blast_Mini(SVECTOR *pos)
+     ANIMATION *anm;
+     PRESCRIPT  pre;
+ 
++#ifdef MGS_NATIVE
++    MgsVrEffect(MGS_VR_FX_BLAST_MINI, &pos->vx, NULL);
++#endif
++
+     pre.pos = *pos;
+     pre.speed = DG_ZeroVector;
+ 
+@@ -367,6 +378,10 @@ void AN_Blast_Minimini(SVECTOR *pos)
+     ANIMATION *anm;
+     PRESCRIPT  pre;
+ 
++#ifdef MGS_NATIVE
++    MgsVrEffect(MGS_VR_FX_BLAST_TINY, &pos->vx, NULL);
++#endif
++
+     pre.pos = *pos;
+     pre.speed = DG_ZeroVector;
+ 
+@@ -395,6 +410,9 @@ void AN_Blast_Rand(SVECTOR *pos)
+ 
+     pre.speed = DG_ZeroVector;
+     pre.speed.vy += GV_RandS(64);
++#ifdef MGS_NATIVE
++    MgsVrEffect(MGS_VR_FX_BLAST, &pre.pos.vx, NULL);
++#endif
+ 
+     pre.s_anim = 0;
+ 
+@@ -432,6 +450,10 @@ void AN_Blast_high(SVECTOR *pos)
+     PRESCRIPT  pre;
+     ANIMATION *anm;
+ 
++#ifdef MGS_NATIVE
++    MgsVrEffect(MGS_VR_FX_BLAST_HIGH, &pos->vx, NULL);
++#endif
++
+     pre.pos = *pos;
+     pre.pos.vy += 600;
+     pre.speed = DG_ZeroVector;
+@@ -489,6 +511,9 @@ void AN_Blast_high2(SVECTOR *pos, SVECTOR *offset)
+     pre.pos.vx += offset->vx;
+     pre.pos.vy += offset->vy;
+     pre.pos.vz += offset->vz;
++#ifdef MGS_NATIVE
++    MgsVrEffect(MGS_VR_FX_BLAST_HIGH, &pre.pos.vx, NULL);
++#endif
+     pre.speed = DG_ZeroVector;
+     pre.speed.vx += offset->vx / 3;
+     pre.speed.vy += offset->vy / 3;
+diff --git a/source/chara/snake/sna_init.c b/source/chara/snake/sna_init.c
+index 4958f5b..45f2a89 100644
+--- a/source/chara/snake/sna_init.c
++++ b/source/chara/snake/sna_init.c
+@@ -3653,6 +3653,20 @@ void sna_gun_800540D0(SnaInitWork *work, int time)
+     int iVar1;
+     int a4;
+ 
++#ifdef MGS_NATIVE
++    /* VR: the hand already aims, so the gun fires at once (no eight frame raise before it). */
++    if (MgsVrEnabled())
++    {
++        work->field_90C_pWeaponFn = sub_80057BF0;
++        work->field_910 = 1;
++        work->field_926 = 0;
++        work->field_924 = 0;
++        work->field_A38_local_data = ((work->field_9B0_pad_ptr->status | work->field_9B0_pad_ptr->press) & PAD_SQUARE) != 0;
++        sub_80057BF0(work, 0);
++        return;
++    }
++#endif
++
+     if (time == 0)
+     {
+         iVar1 = GM_CheckPlayerStatusFlag(PLAYER_MOVE);
+@@ -5742,6 +5756,10 @@ void sna_anim_shoot_weapon_helper_80057590(SnaInitWork *work, int time)
+     status = work->field_9B0_pad_ptr->status;
+ 
+     if ((sub_8004E458(work->control.turn.vy, gSnaMoveDir_800ABBA4) == 3) &&
++#ifdef MGS_NATIVE
++        /* VR: stepping back never interrupts the shot with the turn-around animation. */
++        !MgsVrEnabled() &&
++#endif
+         sna_anim_shoot_weapon_helper_helper_80057590(work))
+     {
+         work->field_A54.prone_bool_thing = gSnaMoveDir_800ABBA4;
+@@ -5991,6 +6009,9 @@ void sub_80057BF0(SnaInitWork *work, int time)
+     if (time == 0)
+     {
+         sna_8004E260(work, SET, 4, var_s4);
++#ifdef MGS_NATIVE
++        if (!MgsVrEnabled())
++#endif
+         GM_SeSet(&work->control.mov, SE_READY_WEAPON);
+ 
+         var_s2 = work->field_A38_local_data;
+@@ -6027,6 +6048,11 @@ void sub_80057BF0(SnaInitWork *work, int time)
+ 
+     status = work->field_9B0_pad_ptr->status;
+     release = work->field_9B0_pad_ptr->release;
++#ifdef MGS_NATIVE
++    /* VR: single shots leave on the trigger pull, not when it is let go. */
++    if (MgsVrEnabled())
++        release = work->field_9B0_pad_ptr->press;
++#endif
+ 
+     trg = 1;
+ 
+diff --git a/source/okajima/bullet.c b/source/okajima/bullet.c
+index 96a9ae7..10e0cf4 100644
+--- a/source/okajima/bullet.c
++++ b/source/okajima/bullet.c
+@@ -12,6 +12,9 @@
+ #include "anime/animconv/anime.h"
+ 
+ #include "okajima/spark.h"      // for NewSpark
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ /*---------------------------------------------------------------------------*/
+ 
+@@ -434,6 +437,17 @@ static void Act(Work *work)
+ 
+     if ((work->hit == 1) && ((work->seg_flag != 1) || !(work->seg_atr & HZD_SEG_NO_BULLET)))
+     {
++#ifdef MGS_NATIVE
++        {
++            /* Back along the shot: the side of the surface the headset shows the hit on. */
++            short back[3];
++
++            back[0] = -work->step.vx;
++            back[1] = -work->step.vy;
++            back[2] = -work->step.vz;
++            MgsVrEffect(MGS_VR_FX_IMPACT, &work->hitpos.vx, back);
++        }
++#endif
+         if ((GM_GameStatus & GAME_FLAG_BIT_09) && (work->seg_flag == 2))
+         {
+             AN_RecoilSmoke(&work->hitpos);

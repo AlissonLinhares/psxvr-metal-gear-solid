@@ -1,12 +1,14 @@
 extends Node3D
 ## What the worn goggles and gas mask do to the headset view: night vision and thermal colours on
 ## both eyes (the flat camera's effects never reached the headset camera) and the rim of the
-## eyepieces / visor around each eye. Child of the headset camera.
+## eyepieces / visor around each eye; the cardboard boxes put their inside around the head. Child of the headset camera.
 
 const NightVision = preload("res://night_vision_effect.gd")
 const VrThermal = preload("res://vr_thermal_effect.gd")
 const ThermalSources = preload("res://thermal_sources.gd")
+const VrBoxView = preload("res://vr_box_view.gd")
 const GAS_MASK := 7
+const BOXES := [2, 3, 4]
 const COPIED := ["tint", "gain", "black_lift", "contrast", "grain_strength", "hot_tint", "heat_curve"]
 ## Edge of the view per eye, as tangents from straight ahead: x, y half sizes.
 const RIMS := {"goggles": Vector2(0.80, 0.80), "mask": Vector2(0.88, 0.74)}
@@ -16,6 +18,7 @@ var thermal: CompositorEffect
 var compositor := Compositor.new()
 var rim := MeshInstance3D.new()
 var rim_material := ShaderMaterial.new()
+var box := VrBoxView.new()
 var mode := 0
 var shown := ""
 
@@ -51,6 +54,8 @@ func setup(camera: Camera3D, layer: int, flat_night: CompositorEffect = null, fl
 	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(rim)
 	rim.visible = false
+	box.setup(layer)
+	add_child(box)
 
 ## active: the headset shows the game world (not the cinema screen). native_mode: 1 night vision,
 ## 2 thermal. item: the item the game has equipped.
@@ -60,6 +65,10 @@ func update(active: bool, native_mode: int, item: int, tick: int, world_scale: f
 		if effect != null: effect.call("set_native_state", mode, tick)
 	shown = "" if not active else "goggles" if mode != 0 else "mask" if item == GAS_MASK else ""
 	rim.visible = not shown.is_empty()
+	box.visible = active and BOXES.has(item)
+	if box.visible:
+		scale = Vector3.ONE * world_scale
+		box.follow((get_parent() as Node3D).transform)
 	if rim.visible:
 		rim_material.set_shader_parameter("half_size", RIMS[shown])
 		scale = Vector3.ONE * world_scale

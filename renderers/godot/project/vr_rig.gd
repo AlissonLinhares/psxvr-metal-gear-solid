@@ -45,6 +45,7 @@ const PUNCH_GAP := 0.05
 const PUNCH_COOLDOWN := 0.14
 const VrHand = preload("res://vr_hand.gd")
 const VrWeapon = preload("res://vr_firearm.gd")
+const VrEffects = preload("res://vr_effects.gd")
 const VrOrdnance = preload("res://vr_ordnance.gd")
 const VrInventory = preload("res://vr_inventory.gd")
 const VrVision = preload("res://vr_vision.gd")
@@ -81,6 +82,7 @@ var right := XRController3D.new()
 var screen := MeshInstance3D.new()
 var theater_environment := Environment.new()
 var scene_view: Node3D
+var effects := VrEffects.new()
 
 var move_reference := OS.get_environment("MGS_VR_MOVE").to_lower()
 var snap_turn := OS.get_environment("MGS_VR_TURN").to_lower() == "snap"
@@ -201,6 +203,10 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 	weapon_handler.name = "Weapon"
 	origin.add_child(weapon_handler)
 	weapon_handler.setup(VR_LAYER, head, left, right, left_hand, right_hand)
+	effects.name = "Effects"
+	viewport.add_child(effects)
+	effects.setup(VR_LAYER)
+	weapon_handler.effects = effects
 	ordnance = VrOrdnance.new()
 	ordnance.name = "Ordnance"
 	origin.add_child(ordnance)
@@ -287,6 +293,13 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 				weapon_handler.set_missile(payload.decode_s32(136) != 0,
 					Vector3(payload.decode_s32(140), payload.decode_s32(144), payload.decode_s32(148)) * NATIVE_TO_GODOT,
 					Vector3(payload.decode_s32(152), -payload.decode_s32(156), -payload.decode_s32(160)))
+			if payload.size() >= 336:
+				# Explosions and bullet hits: the game's own sprites never reach the headset.
+				for index in mini(payload.decode_s32(164), 6):
+					var at := 168 + index * 28
+					var where := Vector3(payload.decode_s32(at + 4), payload.decode_s32(at + 8), payload.decode_s32(at + 12)) * NATIVE_TO_GODOT
+					var back := Vector3(payload.decode_s32(at + 16), payload.decode_s32(at + 20), payload.decode_s32(at + 24)) * NATIVE_TO_GODOT
+					effects.start(payload.decode_s32(at), where, back, up)
 			if payload.size() >= 112:
 				# Grabbable guards, converted to the origin's local space for hand contact.
 				var centres: Array = []
@@ -473,6 +486,7 @@ func _process(delta: float) -> void:
 	inventory.set_palms(left_hand.palm_in_controller * scale_now, right_hand.palm_in_controller * scale_now)
 	inventory.world_scale = scale_now
 	weapon_handler.world_up = up
+	effects.update(delta)
 	inventory.photo_screen = flat_screen if photo_active and gameplay else null
 	_update_buttons(gameplay and not _flat_menu(), delta)
 	if gameplay and not previous_gameplay: needs_recenter = true

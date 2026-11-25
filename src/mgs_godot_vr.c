@@ -16,7 +16,8 @@
  *                   floor height, body position (x, z), held weapon/item scene instance,
  *                   weapon, magazine, magazine size, total ammo, grabbable guards (count + 4 centres), stance,
  *                   item, grenade arc hit point (3) and frames | kind,
- *                   flying Nikita missile: alive, position (3), forward (3) * 4096
+ *                   flying Nikita missile: alive, position (3), forward (3) * 4096,
+ *                   effects started: count, then 6 x kind, position (3), back along the shot (3)
  *   Godot -> native: schema, pose flags, head forward (3), move reference (2), stick (2),
  *                   room-scale body shift (2), right-hand aim (3) and muzzle (3), grab facing (2), punch fist (3),
  *                   requests: weapon, item, use item, magazine count (-2 = none),
@@ -38,6 +39,8 @@ typedef struct {
     int32_t lob_land[3]; /* where the aimed grenade arc first hits the map */
     int32_t lob_hit;     /* 0 no hit; else frames to the hit | (1 floor, 2 wall) << 16 */
     int32_t missile_alive, missile[3], missile_forward[3];
+    int32_t effect_count;
+    MgsVrFx effects[MGS_VR_EFFECTS];
 } VrState;
 
 typedef struct {
@@ -56,7 +59,7 @@ typedef struct {
 } VrReply;
 
 /* The reply fills the transport's whole deferred result buffer (32 words). */
-_Static_assert(sizeof(VrState) == 164 && sizeof(VrReply) == 128, "VR wire layout");
+_Static_assert(sizeof(VrState) == 336 && sizeof(VrReply) == 128, "VR wire layout");
 
 /* Scene captures can repeat before the next exchange (loading); keep one request in flight. */
 static int pending;
@@ -181,6 +184,7 @@ void MgsGodotPublishVr(void)
     state.item = GM_Item;
     state.lob_hit = PredictLob(state.lob_land);
     state.missile_alive = MgsVrGetMissile(state.missile, state.missile_forward);
+    state.effect_count = MgsVrTakeEffects(state.effects);
     if (GM_GameLevel < 0)
         flags |= MGS_VR_VIEW_VERY_EASY | (MgsAllWeaponsEnabled() ? MGS_VR_VIEW_BOTH_RIFLES : 0) |
                  (MgsFamasIsMp5(GM_GameLevel) ? 0 : MGS_VR_VIEW_FAMAS);

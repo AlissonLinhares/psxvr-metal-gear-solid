@@ -116,5 +116,24 @@ int main(void)
     pose = Pose(NAN, 0.0f, 1.0f, 0.5f, 0.5f);
     MgsVrSetPose(&pose);
     assert(!MgsVrHeadDirection(&yaw, NULL) && !MgsVrStickBytes(&lx, &ly));
+    /* Effects: only during the gameplay view, queued in order, six per exchange. */
+    {
+        const short at[3] = {1, -2, 3}, back[3] = {4, 5, 6};
+        MgsVrFx fx[MGS_VR_EFFECTS];
+        int index;
+
+        MgsVrSetView(0, NULL, NULL);
+        MgsVrEffect(MGS_VR_FX_BLAST, at, NULL);
+        assert(MgsVrTakeEffects(fx) == 0);
+        MgsVrSetView(MGS_VR_VIEW_GAMEPLAY, NULL, NULL);
+        MgsVrEffect(MGS_VR_FX_BLAST, at, NULL);
+        for (index = 0; index < 40; ++index)
+            MgsVrEffect(MGS_VR_FX_IMPACT, at, back);
+        assert(MgsVrTakeEffects(fx) == 6 && fx[0].kind == MGS_VR_FX_BLAST && fx[0].position[1] == -2 && fx[0].back[0] == 0);
+        assert(fx[5].kind == MGS_VR_FX_IMPACT && fx[5].back[2] == 6);
+        for (index = 0; index < 3; ++index)
+            assert(MgsVrTakeEffects(fx) == 6);
+        assert(MgsVrTakeEffects(fx) == 0);
+    }
     return 0;
 }

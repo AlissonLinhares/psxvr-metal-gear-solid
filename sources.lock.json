@@ -189,7 +189,8 @@
         "patches/mgs-vr-motion.patch",
         "patches/mgs-near-zones-buffer.patch",
         "patches/mgs-gcl-option-without-command.patch",
-        "patches/mgs-vr-famas.patch"
+        "patches/mgs-vr-famas.patch",
+        "patches/mgs-vr-fire.patch"
       ]
     },
     {

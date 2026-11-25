@@ -69,7 +69,16 @@ func run() -> void:
 	var masked: Image = await shot(viewport, "mask")
 	print("mask middle %s corner %s" % [masked.get_pixel(128, 128), masked.get_pixel(3, 3)])
 	check(masked.get_pixel(3, 3).get_luminance() < 0.05 and masked.get_pixel(128, 128).b > 0.2, "Gas mask visor missing")
+	vision.update(true, 0, 2, 1)
+	var boxed: Image = await shot(viewport, "box")
+	check(vision.box.visible and not vision.rim.visible, "Cardboard box not shown")
+	check(boxed.get_pixel(128, 128).b > boxed.get_pixel(128, 128).r * 1.2 and boxed.get_pixel(128, 10).r > boxed.get_pixel(128, 10).b * 1.5 and boxed.get_pixel(128, 240).r > boxed.get_pixel(128, 240).b * 1.5, "Cardboard walls or slit wrong")
+	camera.rotation = Vector3(-0.9, 0, 0)
+	vision.update(true, 0, 4, 1)
+	await shot(viewport, "box_down")
+	camera.rotation = Vector3.ZERO
 	vision.update(false, 2, VrVision.GAS_MASK, 1)
+	check(not vision.box.visible, "Box stayed over the cinema screen")
 	check(not vision.rim.visible and not vision.night.enabled and not vision.thermal.enabled and vision.extra_layers() == 0, "Goggles stayed on over the cinema screen")
 	camera.compositor = null
 	RenderingServer.call_on_render_thread(vision.release)

@@ -171,6 +171,11 @@ func _behind_body(position: Vector3) -> bool:
 	# Behind the head plane: above the shoulders, or low at the hips.
 	return local.z > 0.04 and (local.y > -0.25 or position.y < head.transform.origin.y * 0.62)
 
+## A hand at the face or on top of the head (where worn items are taken off), never behind it.
+func _on_head(position: Vector3) -> bool:
+	if position.distance_to(_face()) < FACE_REACH: return true
+	return (_yaw_frame().affine_inverse() * position).z < 0.1 and position.distance_to(_body_point(Vector3(0, 0.1, 0.02))) < FACE_REACH
+
 func _mouth() -> Vector3:
 	return _body_point(Vector3(0, -0.09, -0.07))
 
@@ -439,15 +444,15 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 	if hand.state == "empty" and hands[other].state == "grab" and (grip_pressed or trigger_pressed):
 		# The second hand joins the grab: both hands hold the guard.
 		hand.state = "assist"
-	elif hand.state == "empty" and trigger_pressed and _hand_with(ITEM).is_empty() and not bool(magazine_busy.call(side)) and position.distance_to(_face()) < FACE_REACH:
-		# Only the trigger takes a worn item off the face, and only one that is really on.
+	elif hand.state == "empty" and (grip_pressed or trigger_pressed) and worn.has(_equipped(ITEM)) and _hand_with(ITEM).is_empty() and not bool(magazine_busy.call(side)) and _on_head(position):
+		# Grip or trigger at the head takes the worn item back into the hand.
 		var on := _equipped(ITEM)
-		if worn.has(on):
-			worn.erase(on)
-			_queue("equip", ITEM, -1)
-			_hold(side, ITEM, on, "backpack")
-			hand["by_trigger"] = true
-			hand["used"] = true
+		worn.erase(on)
+		_queue("equip", ITEM, -1)
+		_hold(side, ITEM, on, "backpack")
+		if grip_pressed: hand.erase("by_trigger")
+		else: hand["by_trigger"] = true
+		hand["used"] = true
 	elif hand.state == "empty" and not bool(magazine_busy.call(side)):
 		if grip_pressed: _grab(side, position, backpack_hand, now)
 		# The trigger alone also grabs an enemy (spec: trigger or grip on contact).
@@ -480,11 +485,12 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 			var object_side: int = hand.side
 			if object_side == WEAPON:
 				# Grip holds the weapon, the trigger fires.
-				if trigger and _equipped(WEAPON) == hand.id:
-					# The SOCOM fires when Square is released (hold = aim): a trigger pull is
-					# a short tap; the FA-MAS fires while Square is held. With physical
+				if trigger_pressed: hand["pull_at"] = now
+				# A quick pull still lasts long enough for the 30 Hz game to see it.
+				if (trigger or now - float(hand.get("pull_at", -1.0)) < 0.08) and _equipped(WEAPON) == hand.id:
+					# Native single shots leave as Square goes down (sna_init.c, VR): a pull is a
+					# short tap; the FA-MAS fires while Square is held. With physical
 					# lenses the PSG1 and the launchers fire like the SOCOM.
-					if trigger_pressed: hand["pull_at"] = now
 					if (hand.id != 0 and not (hand.id in [3, 4, 9] and lens != null)) or now - float(hand.get("pull_at", now)) < 0.08: bits |= PadBits.SQUARE
 			else:
 				if lens != null and VrLens.has_optic(hand.id):
@@ -509,6 +515,8 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 						controller.trigger_haptic_pulse(&"haptic", 0.0, 0.2, 0.03, 0.0)
 				elif trigger_pressed and not bool(hand.get("by_trigger", false)):
 					_queue("equip", ITEM, -1 if _equipped(ITEM) == hand.id else hand.id)
+				# A worn item taken off can be put on again once it has left the face.
+				if WEARABLES.has(hand.id) and position.distance_to(_face()) > FACE_REACH * 1.6: hand.erase("used")
 				if CONSUMABLES.has(hand.id) and position.distance_to(_mouth()) < MOUTH_REACH and not hand.get("used", false):
 					hand["used"] = true
 					_queue("use", ITEM, hand.id)
@@ -556,7 +564,12 @@ func _grab(side: String, position: Vector3, backpack_hand: String, now: float) -
 		var card := backpack.card_at(_on_backpack(position))
 		var entry: Dictionary = backpack.slots[card].entry if card >= 0 else {}
 		if not entry.is_empty():
-			if _hand_with(entry.side).is_empty():
+			if _equipped(entry.side) == entry.id and not _in_hand(entry.side, entry.id):
+				# Taking what is already on takes it off: it stays in the backpack.
+				worn.erase(entry.id)
+				_queue("equip", entry.side, -1)
+				(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.3, 0.05, 0.0)
+			elif _hand_with(entry.side).is_empty():
 				_hold(side, entry.side, entry.id, "backpack")
 			else:
 				# A hand already holds one of that kind: the entry goes straight to its holster.
