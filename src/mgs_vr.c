@@ -20,6 +20,7 @@ static int throw_frames;
 static int lens;
 static int scripted_scene;
 static int shutter_frames;
+static int use_pending;
 static int missile_alive, missile_position[3], missile_forward[3];
 static int targets[MGS_VR_TARGETS * 3];
 static int target_count;
@@ -35,6 +36,7 @@ void MgsVrConfigure(int requested)
     lens = 0;
     scripted_scene = 0;
     shutter_frames = 0;
+    use_pending = 0;
     missile_alive = 0;
     effect_count = 0;
     if (enabled)
@@ -67,6 +69,8 @@ void MgsVrSetPose(const MgsVrPose *next)
         lens = 1;
     if (pose.flags & MGS_VR_SHUTTER)
         shutter_frames = 6;
+    if (pose.flags & MGS_VR_USE)
+        use_pending = 1;
     for (index = 0; index < 3; ++index)
         if (!Finite(pose.forward[index]) || !Finite(pose.aim[index]) || !Finite(pose.hand[index]))
             pose.flags = 0;
@@ -404,6 +408,14 @@ int MgsVrTakeShutter(void)
     int pressed = shutter_frames > 0;
 
     shutter_frames = 0;
+    return pressed;
+}
+
+int MgsVrTakeUse(void)
+{
+    int pressed = enabled && use_pending;
+
+    use_pending = 0;
     return pressed;
 }
 

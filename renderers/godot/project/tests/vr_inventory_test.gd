@@ -44,6 +44,18 @@ func run() -> void:
 	hand.state = "grab"
 	hand.swing_at = now - 2.0
 	check(inventory._end_grab("right", hand, now) == 0, "Letting go without a swing threw")
+	# Reaching for a guard: his shoulder at arm's length grabs, empty air beside or above him does not.
+	inventory.targets = [Vector3(0, 1.0, -1.0)]
+	hand.state = "empty"
+	inventory._reach_grab("right", Vector3(0.1, 1.55, -0.5), now)
+	check(hand.state == "grab", "A hand on the guard's shoulder did not grab him")
+	hand.state = "empty"
+	inventory._reach_grab("right", Vector3(0, 1.0, -0.3), now)
+	check(hand.state == "empty", "A hand 0.7 m from the guard grabbed him")
+	inventory._reach_grab("right", Vector3(0, 2.2, -1.0), now)
+	check(hand.state == "empty", "A hand above the guard's head grabbed him")
+	inventory.targets = []
+	hand.state = "empty"
 	# A hand at the right hip takes the holstered weapon, never the backpack.
 	inventory.holster[1] = 1
 	var hip: Vector3 = inventory._hip(1)

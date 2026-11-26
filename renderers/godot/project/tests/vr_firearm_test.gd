@@ -107,6 +107,7 @@ func run() -> void:
 	_action(gun)
 	_cartridges()
 	_laser(gun, right)
+	_two_hands(gun)
 	origin.free()
 	print("MGS_VR_FIREARM_TEST failures=%d" % failures)
 	quit(1 if failures else 0)
@@ -285,3 +286,36 @@ func _laser(gun, right: XRController3D) -> void:
 	check(gun.laser == null, "FA-MAS has a laser")
 	gun._drop_gun()
 	XRServer.remove_tracker(tracker)
+
+## Two-handed aim: the barrel points at the support hand, the roll stays the gun hand's, and
+## the filter smooths small motion without lagging a quick swing.
+func _two_hands(gun) -> void:
+	var held := Basis(Vector3.FORWARD, 0.3)
+	gun.two_hand_rotation = null
+	var aimed: Basis = gun._two_hand_basis(held, Vector3.FORWARD, 0.0)
+	check((-aimed.z).dot(Vector3.FORWARD) > 0.9999, "Two hands: barrel not towards the support hand")
+	check(aimed.y.dot(held.y) > 0.9999, "Two hands: roll not taken from the gun hand")
+	# Barrel along the gun's own up: still a valid frame.
+	gun.two_hand_rotation = null
+	aimed = gun._two_hand_basis(Basis.IDENTITY, Vector3.UP, 0.0)
+	check(aimed.is_finite() and (-aimed.z).dot(Vector3.UP) > 0.9999, "Two hands: barrel straight up broke the frame")
+	# Small steady motion is smoothed; a fast swing mostly follows within one frame.
+	var step := 1.0 / 90.0
+	gun.two_hand_rotation = null
+	gun._two_hand_basis(Basis.IDENTITY, Vector3.FORWARD, step)
+	var small := Vector3.FORWARD.rotated(Vector3.UP, 0.002)
+	var moved := acos(clampf((-(gun._two_hand_basis(Basis.IDENTITY, small, step) as Basis).z).dot(Vector3.FORWARD), -1.0, 1.0))
+	check(moved > 0.0 and moved < 0.001, "Two hands: tracking noise not smoothed (%.5f rad)" % moved)
+	gun.two_hand_rotation = null
+	gun._two_hand_basis(Basis.IDENTITY, Vector3.FORWARD, step)
+	var swing := Vector3.FORWARD.rotated(Vector3.UP, 0.5)
+	moved = acos(clampf((-(gun._two_hand_basis(Basis.IDENTITY, swing, step) as Basis).z).dot(Vector3.FORWARD), -1.0, 1.0))
+	check(moved > 0.2, "Two hands: a quick swing lags (%.3f of 0.5 rad)" % moved)
+	# Letting go of the handguard drops the filter, so the next grab starts fresh.
+	gun.set_native(-1, 0, 0, 0)
+	gun.set_native(1, 10, 25, 100)
+	gun._build_gun()
+	gun.support = false
+	gun._place_gun(step)
+	check(gun.two_hand_rotation == null, "Two hands: filter kept after letting go")
+	gun._drop_gun()

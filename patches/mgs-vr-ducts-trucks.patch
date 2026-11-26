@@ -1,0 +1,77 @@
+diff --git a/source/game/camera.c b/source/game/camera.c
+index 1639fd8..3ef18f6 100644
+--- a/source/game/camera.c
++++ b/source/game/camera.c
+@@ -1252,6 +1252,21 @@ static void VrScriptedEquipment(void)
+     }
+ }
+ 
++/*
++ * The map camera now in use (the highest active camera event) is a hiding-place camera: the
++ * stage script set it as a cut-in (pad bit 1) without an alert mask (bit 2), with a fixed
++ * position. The truck backs use these (heliport s01a); cinematic cut-ins carry the alert mask.
++ */
++static int HidingPlaceCamera(void)
++{
++    int index;
++
++    for (index = 7; index >= 0; index--)
++        if (dword_800ABA90 & (1 << index))
++            return (GM_CameraList[index].trg.pad & 3) == 1 && GM_CameraList[index].field_10_param1 == 1;
++    return 0;
++}
++
+ static int FirstPersonGameplayActive(void)
+ {
+     if (!MgsFirstPersonEnabled())
+@@ -1268,8 +1283,18 @@ static int FirstPersonGameplayActive(void)
+      */
+     if (MissileFromHands())
+         return !(GM_GameStatus & STATE_PADRELEASE) && GM_Camera.first_person == 0;
+-    if (GM_GameStatus & (STATE_CUT_IN | STATE_PADRELEASE))
++    if (GM_GameStatus & STATE_PADRELEASE)
++        return 0;
++    /*
++     * Hiding in the back of a truck (the behind trap's camera, slot 3, with no script camera
++     * above it) is played, not watched: first person, whatever its cut-in bit says.
++     */
++    if ((GM_GameStatus & STATE_CUT_IN) && !(MgsVrEnabled() && !(GM_PlayerStatus & PLAYER_PAD_OFF) &&
++        (((GM_GameStatus & STATE_BEHIND_CAMERA) && (dword_800ABA90 & 0xF8) == 8) || HidingPlaceCamera())))
+         return 0;
++    /* Crawling through a duct: its native view is already Snake's own; VR plays it too. */
++    if (GM_Camera.first_person != 0 && (GM_PlayerStatus & PLAYER_INTRUDE) && MgsVrEnabled())
++        return !(GM_Camera.flag & 0x202);
+     /* Native subjective views (Triangle view, Nikita, binoculars, scopes) are already first person. */
+     if (GM_Camera.first_person != 0)
+         return 0;
+diff --git a/source/libgv/pad.c b/source/libgv/pad.c
+index 9fa97ac..11e205e 100644
+--- a/source/libgv/pad.c
++++ b/source/libgv/pad.c
+@@ -207,6 +207,26 @@ static void VrApplyStick( void )
+     stick.vy = 0;
+     stick.vz = ( ly - 128 ) << 4;
+ 
++    /*
++     * Ducts steer like a tank (up/down crawl, left/right turn), which spun Snake under a
++     * head-relative stick. In VR the stick points where to crawl: Snake turns towards it at
++     * the duct's own turning speed and crawls forwards, or backwards when it points behind him.
++     */
++    if ( ( GM_PlayerStatus & PLAYER_INTRUDE ) && GM_PlayerControl && bits )
++    {
++        int want = 4095 & ( GV_VecDir2( &stick ) + PadOrg );
++        int diff = ( ( want - GM_PlayerControl->turn.vy + 2048 ) & 4095 ) - 2048;
++        int back = diff > 1536 || diff < -1536;
++
++        if ( back )
++            diff = ( ( diff + 4096 ) & 4095 ) - 2048;
++        bits = back ? PAD_DOWN : PAD_UP;
++        if ( diff > 48 )
++            bits |= PAD_LEFT;
++        else if ( diff < -48 )
++            bits |= PAD_RIGHT;
++    }
++
+     /* Pads n and n + 2 hold the configured and raw views of the same controller. */
+     for ( i = MgsVrPadSlot(); i <= 3; i += 2 )
+     {

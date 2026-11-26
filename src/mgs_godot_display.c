@@ -4,10 +4,23 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+/*
+ * Weak fallback for executables that link this module without the transport (the display
+ * unit test). The renderer build links transport.c, whose definition replaces this one.
+ */
+__attribute__((weak)) bool MgsGodotFramePipelining(void) { return false; }
+
 void MgsGodotDisplayTick(void)
 {
     static uint32_t acknowledged, status;
+    static unsigned skipped;
     if (!MgsGodotHasCapability(MGS_GODOT_DISPLAY_CAPABILITY)) return;
+    /*
+     * VR: each exchange waits for the headset's next frame. Display changes are rare, so
+     * check about once a second (30 game frames) instead of on every actor update.
+     */
+    if (MgsGodotFramePipelining() && ++skipped < 30) return;
+    skipped = 0;
     for (unsigned attempt = 0; attempt < 4; ++attempt) {
         MgsVideoOptions options = MgsVideoGetOptions();
         struct {

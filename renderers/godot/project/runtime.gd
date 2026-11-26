@@ -77,6 +77,9 @@ var preparing_scene := false
 var render_schedule := preload("res://render_schedule.gd").new()
 const VrRig = preload("res://vr_rig.gd")
 var vr: VrRig
+# VR composes with the latest world render instead of waiting for a whole OpenXR frame;
+# this records the world viewport state that render belongs to.
+var vr_world_key := []
 var vr_radar_viewport: SubViewport
 var vr_radar: Control
 var vr_radar_snapshot: Dictionary = {}
@@ -629,6 +632,7 @@ func submit_commands(batch: Array, operation: int, payload: PackedByteArray) -> 
 	# Native loading can still submit an empty world pass with the previous camera.
 	if scene_enabled and not scene_view.world_ready:
 		batch = batch.filter(func(command): return command[0] != 10)
+		vr_world_key = []
 	if scene_enabled and scene_dirty and batch.any(func(command): return command[0] == 10):
 		scene_dirty = false
 		var cut := scene_view.cinematic_camera.consume_history_reset()
@@ -645,7 +649,13 @@ func submit_commands(batch: Array, operation: int, payload: PackedByteArray) -> 
 		thermal_viewport.render(scene_view.camera, Vector2i(Vector2(world_viewport.size) * world_viewport.scaling_3d_scale), thermal_active)
 		world_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		metadata_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-		await render_schedule.world()
+		# VR: waiting for a whole OpenXR frame per native frame halves the game rate (60 -> 30).
+		# Wait only when no usable world render exists yet: first frame after a stage load,
+		# a camera cut, a resized/rescaled world viewport or missing depth targets.
+		var world_key := [scene_view.scene_stage, world_viewport.size, world_viewport.scaling_3d_scale]
+		if vr == null or cut or world_key != vr_world_key or not gpu.world_inputs_ready():
+			await render_schedule.world()
+			vr_world_key = world_key
 		if cut: camera_history.finish(scene_view.camera)
 	if not shutting_down:
 		var water_override := scene_enabled and scene_view.world_ready and scene_view.mod_api.owns_underwater_view()

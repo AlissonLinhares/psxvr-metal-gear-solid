@@ -27,6 +27,7 @@ const LENS := 1024
 const SCOPED := 2048
 const LENS_RAY := 4096
 const SHUTTER := 8192
+const USE := 16384
 const VIEW_PHOTO := 64
 const VIEW_CALM := 8
 const VIEW_BOTH_RIFLES := 16
@@ -149,6 +150,8 @@ var radar_texture: Texture2D
 # Returns the game inventory artwork (icons) once the inventory UI is loaded.
 var inventory_art := Callable()
 var punched := false
+# An empty hand pulled the trigger this frame: calls elevators (native libhzd/trap.c).
+var use_pressed := false
 var punch_position := Vector3.ZERO
 var throw_pending := false
 var gameplay_input := false
@@ -348,6 +351,9 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 	if punched:
 		flags |= PUNCHED
 		punched = false
+	if use_pressed:
+		flags |= USE
+		use_pressed = false
 	var face := Vector3.ZERO
 	if inventory.face_direction != Vector3.ZERO:
 		face = _to_native(origin.global_transform.basis * inventory.face_direction)
@@ -634,6 +640,12 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 			punch_queue = mini(punch_queue + 1, 3)
 			punched = true
 			punch_position = (pair[0] as XRController3D).global_transform.origin
+		# The trigger of an empty hand is the "use" button: an elevator call button answers it.
+		var use_key: String = str(pair[1]) + "_use"
+		var trigger_down := (pair[0] as XRController3D).get_float(&"trigger") > 0.6
+		if trigger_down and not ui_state.get(use_key, false) and gameplay and inventory.hand_empty(pair[1]) and not inventory.grabbing():
+			use_pressed = true
+		ui_state[use_key] = trigger_down
 	if now >= punch_press_until and punch_queue > 0 and now >= punch_next_at:
 		punch_queue -= 1
 		punch_press_until = now + PUNCH_PULSE

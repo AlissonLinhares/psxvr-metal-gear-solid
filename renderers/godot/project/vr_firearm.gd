@@ -71,6 +71,13 @@ const CALM_RATE := 0.5
 const CALM_ANGLE := 0.2
 const CALM_DISTANCE := 0.03
 const CALM_EASE := 0.25
+## Two-handed aim filter: slow hand motion (tracking noise, the hands steadying each other)
+## is smoothed at TWO_HAND_SLOW_RATE (1/s); swinging the gun quickly follows at TWO_HAND_FAST_RATE,
+## reached at TWO_HAND_FAST_SPEED (rad/s), so turning never lags.
+const TWO_HAND_SLOW_RATE := 12.0
+const TWO_HAND_FAST_RATE := 60.0
+const TWO_HAND_FAST_SPEED := 3.0
+var two_hand_rotation: Variant = null
 var lens: VrLens
 var scoped := false
 var calm := false
@@ -553,15 +560,15 @@ func _drop_gun() -> void:
 
 func _place_gun(delta: float) -> void:
 	var frame := right.global_transform * VrGuns.gun_in_hand(weapon, main_side)
+	var two_hands := false
 	if support and settings.get("two_handed", false):
 		# Two hands: aim from the right hand's grip towards the left hand on the handguard.
 		var grip := right.global_transform.origin
 		var target := _left_palm()
 		if (target - grip).length() > 0.05:
-			# nxr GetTwoHandXform: look from the primary grip towards the secondary hand, with the
-			# two controllers' combined up vector.
-			var up := (right.global_transform.basis.y + left.global_transform.basis.y).normalized()
-			frame = Transform3D(Basis.looking_at((target - grip).normalized(), up), frame.origin)
+			frame = Transform3D(_two_hand_basis(frame.basis.orthonormalized(), (target - grip).normalized(), delta), frame.origin)
+			two_hands = true
+	if not two_hands: two_hand_rotation = null
 	frame = _calm_frame(frame, delta)
 	recoil = move_toward(recoil, 0.0, delta * 6.0)
 	var kick := Transform3D(Basis(Vector3.RIGHT, recoil * deg_to_rad(float(settings.get("recoil_rise", 3.5)))), Vector3(0, 0, recoil * float(settings.get("recoil_kick", 0.0125))))
@@ -569,6 +576,25 @@ func _place_gun(delta: float) -> void:
 	gun.global_transform = (frame * kick).scaled_local(Vector3.ONE * world_scale)
 	if parts.get("slide") != null:
 		(parts.slide as Node3D).transform = (parts.slide_rest as Transform3D).translated((parts.slide_axis as Vector3) * slide_back)
+
+## The barrel points at the support hand; the roll stays the gun hand's, as most VR shooters
+## do. Averaging both controllers' up vectors (nxr) let the support wrist, usually turned on
+## the handguard, roll the gun, and the sum gets noisy or flips when the two nearly cancel.
+## The rotation then goes through a light speed-adaptive filter (two_hand_rotation).
+func _two_hand_basis(held: Basis, forward: Vector3, delta: float) -> Basis:
+	var up := held.y - forward * held.y.dot(forward)
+	# Barrel along the gun's own up (straight up or down): keep the roll from its back instead.
+	if up.length_squared() < 1e-4: up = held.z - forward * held.z.dot(forward)
+	var wanted := Basis.looking_at(forward, up.normalized()).get_rotation_quaternion()
+	if two_hand_rotation == null or delta <= 0.0:
+		two_hand_rotation = wanted
+		return Basis(wanted)
+	var from: Quaternion = two_hand_rotation
+	if from.dot(wanted) < 0.0: wanted = -wanted
+	var speed := from.angle_to(wanted) / delta
+	var rate := lerpf(TWO_HAND_SLOW_RATE, TWO_HAND_FAST_RATE, clampf(speed / TWO_HAND_FAST_SPEED, 0.0, 1.0))
+	two_hand_rotation = from.slerp(wanted, 1.0 - exp(-rate * delta)).normalized()
+	return Basis(two_hand_rotation)
 
 func _reset_action() -> void:
 	cycle = -1.0

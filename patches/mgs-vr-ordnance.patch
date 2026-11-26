@@ -1,0 +1,373 @@
+diff --git a/source/bullet/jirai.c b/source/bullet/jirai.c
+--- a/source/bullet/jirai.c
++++ b/source/bullet/jirai.c
+@@ -12,6 +12,9 @@
+ #include "game/game.h"
+ #include "okajima/claymore.h"
+ #include "chara/snake/sna_init.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ HITTABLE GM_ClayDatas[ 8 ];
+ 
+@@ -318,6 +321,25 @@
+         target2->class |= TARGET_PUSH;
+     }
+ 
++#ifdef MGS_NATIVE
++    /*
++     * VR: the hand sets the claymore down while the player stands over it and room-scale moves
++     * Snake with their head. Snake's own push does not set it off until he has once stepped
++     * clear of it; after that it is as dangerous to him as in the original.
++     */
++    if (MgsVrEnabled() && !work->vr_armed)
++    {
++        if ((target2->damaged & TARGET_PUSH) && (target2->push_side & PLAYER_SIDE))
++        {
++            target2->damaged &= ~TARGET_PUSH;
++        }
++        else if (!(target2->damaged & TARGET_PUSH))
++        {
++            work->vr_armed = 1;
++        }
++    }
++#endif
++
+     if (((target2->damaged & TARGET_PUSH) || (dword_8009F444 != 0)) && (work->field_10E == FALSE))
+     {
+         if (dword_8009F440 == 1)
+@@ -538,6 +560,9 @@
+     work->field_138_gcl = -1;
+     work->field_134_gcl_arg = 0;
+     work->field_140 = 0;
++#ifdef MGS_NATIVE
++    work->vr_armed = 0;
++#endif
+ 
+     if (InitJiraiTarget(work, world, 0) < 0)
+     {
+@@ -647,6 +672,9 @@
+     work->field_134_gcl_arg = 0;
+     work->field_13C_idx = -1;
+     work->field_140 = 0;
++#ifdef MGS_NATIVE
++    work->vr_armed = 1;
++#endif
+ 
+     r_param = &ctrl->radar_param;
+     r_param->dis = 2000;
+diff --git a/source/bullet/jirai.h b/source/bullet/jirai.h
+--- a/source/bullet/jirai.h
++++ b/source/bullet/jirai.h
+@@ -40,6 +40,9 @@
+ #ifdef VR_EXE
+     int            field_154;
+ #endif
++#ifdef MGS_NATIVE
++    int            vr_armed;   /* VR: Snake has stepped clear of his own claymore once */
++#endif
+ } JiraiWork;
+ 
+ void *NewJirai(MATRIX *world, HZD_FLR *floor);
+diff --git a/source/chara/snake/sna_init.c b/source/chara/snake/sna_init.c
+--- a/source/chara/snake/sna_init.c
++++ b/source/chara/snake/sna_init.c
+@@ -3719,6 +3719,140 @@
+     }
+ }
+ 
++#ifdef MGS_NATIVE
++/*
++ * VR: the C4 sticks to the wall the right hand touches, else where it points, on the first
++ * wall or floor within reach, without Snake having to press against the wall. On a wall it stands flat on it the way
++ * bakudan.c stands a charge up on a guard's back (3072 about X, facing into the surface);
++ * on a floor it lies flat, turned the way the hand points. Walls that refuse C4
++ * (HZD_SEG_NO_HARITSUKI) buzz. Returns 0 when nothing is in reach: the native drop follows.
++ */
++#define SNA_VR_C4_REACH 2000
++#define SNA_VR_C4_TOUCH 300
++#define SNA_VR_C4_SURFACE 30
++
++static short sna_vr_short(float value)
++{
++    return value < -32000.0f ? -32000 : value > 32000.0f ? 32000 : (short)value;
++}
++
++static int sna_vr_place_c4(SnaInitWork *work)
++{
++    float    aim[3];
++    float    dir[3];
++    float    length;
++    int      hand[3];
++    int      yaw, touch, i;
++    SVECTOR  from, to, through, normal, rot;
++    MATRIX   world;
++    HZD_HDL *hzd;
++    void    *hit;
++    void    *seg = NULL;
++
++    if (!MgsVrEnabled() || !MgsVrAimRay(aim, hand))
++        return 0;
++    if (GM_Weapons[WP_C4] <= 0 || bakudan_count_8009F42C >= C4_COUNT)
++        return 0;
++
++    hzd = work->control.map->hzd;
++
++    /*
++     * A hand touching the wall: in VR it often reaches into or through it, so a ray starting at
++     * the hand misses it. First look from Snake (at the hand's height) to a little past the hand.
++     */
++    from.vx = work->control.mov.vx;
++    from.vy = sna_vr_short((float)hand[1]);
++    from.vz = work->control.mov.vz;
++    from.pad = 0;
++    to.vx = sna_vr_short(hand[0] + aim[0] * SNA_VR_C4_TOUCH);
++    to.vy = sna_vr_short((float)hand[1]);
++    to.vz = sna_vr_short(hand[2] + aim[2] * SNA_VR_C4_TOUCH);
++    to.pad = 0;
++    through = to;
++    touch = HZD_OnlineHazardCheck(hzd, &from, &to, HZD_CHK_SEGMENT, SEGMENT_ATR);
++    if (touch)
++    {
++        dir[0] = (float)(through.vx - from.vx);
++        dir[1] = 0.0f;
++        dir[2] = (float)(through.vz - from.vz);
++        /* normalised below */
++    }
++    else
++    {
++        /* Otherwise the first wall or floor the hand points at, within reach. */
++        from.vx = sna_vr_short((float)hand[0]);
++        from.vy = sna_vr_short((float)hand[1]);
++        from.vz = sna_vr_short((float)hand[2]);
++        to.vx = sna_vr_short(hand[0] + aim[0] * SNA_VR_C4_REACH);
++        to.vy = sna_vr_short(hand[1] + aim[1] * SNA_VR_C4_REACH);
++        to.vz = sna_vr_short(hand[2] + aim[2] * SNA_VR_C4_REACH);
++        through = to;
++        if (!HZD_OnlineHazardCheck(hzd, &from, &to, HZD_CHK_ALL, SEGMENT_ATR))
++            return 0;
++        for (i = 0; i < 3; ++i)
++            dir[i] = aim[i];
++    }
++    if (touch)
++    {
++        normal.vx = through.vx - from.vx;
++        normal.vy = 0;
++        normal.vz = through.vz - from.vz;
++        normal.pad = 0;
++        length = (float)GV_VecLen3(&normal);
++        if (length < 1.0f)
++            return 0;
++        for (i = 0; i < 3; ++i)
++            dir[i] /= length;
++    }
++
++    HZD_GetOnlinePoint(&to);
++    hit = HZD_GetOnlineHazard();
++
++    rot.vz = 0;
++    rot.pad = 0;
++    if (HZD_HAZARD_IS_WALL(hit))
++    {
++        /* The same ray, skipping walls that refuse C4: a different first hit means this one does. */
++        if (!HZD_OnlineHazardCheck(hzd, &from, &through, touch ? HZD_CHK_SEGMENT : HZD_CHK_ALL,
++                                   SEGMENT_ATR | HZD_SEG_NO_HARITSUKI) ||
++            HZD_GetOnlineHazard() != hit)
++        {
++            GM_SeSet2(0, 63, SE_BUZZER);
++            return 1;
++        }
++        HZD_NormalVector(hit, &normal);
++        /* Face into the wall, away from Snake. */
++        if (normal.vx * dir[0] + normal.vz * dir[2] > 0.0f)
++        {
++            normal.vx = -normal.vx;
++            normal.vz = -normal.vz;
++        }
++        rot.vx = 3072;
++        rot.vy = ratan2(-normal.vx, -normal.vz) & 4095;
++        seg = hit;
++    }
++    else
++    {
++        rot.vx = 0;
++        rot.vy = MgsVrAimDirection(&yaw) ? yaw : work->control.rot.vy;
++    }
++
++    /* Back off the surface a little, towards Snake, so the charge sits on it. */
++    to.vx = sna_vr_short(to.vx - dir[0] * SNA_VR_C4_SURFACE);
++    to.vy = sna_vr_short(to.vy - dir[1] * SNA_VR_C4_SURFACE);
++    to.vz = sna_vr_short(to.vz - dir[2] * SNA_VR_C4_SURFACE);
++
++    DG_SetPos2(&to, &rot);
++    ReadRotMatrix(&world);
++    if (!NewBakudan(&world, NULL, 0, 0, seg))
++        return 0;
++
++    GM_Weapons[WP_C4]--;
++    GM_SeSet(&work->control.mov, SE_C4_PUT);
++    return 1;
++}
++#endif
++
+ void sna_bomb_800541A8(SnaInitWork *work, int time)
+ {
+     void *pFn; // $a1
+@@ -3731,6 +3865,14 @@
+         // c4 is attached to a moving target
+         pFn = sna_800571B8;
+     }
++#ifdef MGS_NATIVE
++    else if (sna_vr_place_c4(work))
++    {
++        // VR: stuck where the hand points (or refused with a buzz); no animation
++        sna_clear_flags1_8004E308(work, SNA_FLAG1_UNK3);
++        pFn = sna_anim_idle_8005275C;
++    }
++#endif
+     else
+     {
+         // c4 is placed on a static surface
+diff --git a/source/weapon/mine.c b/source/weapon/mine.c
+--- a/source/weapon/mine.c
++++ b/source/weapon/mine.c
+@@ -5,6 +5,9 @@
+ #include "libdg/libdg.h"
+ #include "game/game.h"
+ #include "bullet/jirai.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ extern int        counter_8009F448;
+ extern void      *GM_BombSeg;
+@@ -31,6 +34,89 @@
+ 
+ /*---------------------------------------------------------------------------*/
+ 
++#ifdef MGS_NATIVE
++/*
++ * VR: Snake's hand (the unit the original sets the claymore down from) does not follow the
++ * player's hand, so the claymore is set on the floor under the VR hand instead, its front
++ * towards where the hand points (away from the player). The orientation is the one
++ * jirai.c gives scenario claymores (-1024 about X, yaw + 1024), so the blast and its trigger
++ * box face that way too. A wall between Snake and the hand keeps it on Snake's side.
++ */
++#define MINE_VR_REACH 1200
++#define MINE_VR_WALL_GAP 150
++
++static int mine_vr_world(HZD_HDL *hzd, MATRIX *out, int *yaw_out)
++{
++    float   aim[3];
++    int     hand[3];
++    int     yaw, dx, dz, length, floor;
++    SVECTOR from, to, rot, step;
++
++    if (!MgsVrEnabled() || !MgsVrAimRay(aim, hand))
++        return 0;
++    /* A hand pointing almost straight down gives no clear heading: face where the head looks. */
++    if (aim[0] * aim[0] + aim[2] * aim[2] < 0.09f || !MgsVrAimDirection(&yaw))
++    {
++        if (!MgsVrHeadDirection(&yaw, NULL))
++            return 0;
++    }
++    floor = GM_PlayerControl->levels[0];
++
++    /* Within reach of Snake. */
++    dx = hand[0] - GM_PlayerPosition.vx;
++    dz = hand[2] - GM_PlayerPosition.vz;
++    if (dx < -MINE_VR_REACH * 4 || dx > MINE_VR_REACH * 4 || dz < -MINE_VR_REACH * 4 || dz > MINE_VR_REACH * 4)
++        return 0;
++    step.vx = dx;
++    step.vy = 0;
++    step.vz = dz;
++    length = GV_VecLen3(&step);
++    if (length > MINE_VR_REACH)
++    {
++        dx = dx * MINE_VR_REACH / length;
++        dz = dz * MINE_VR_REACH / length;
++    }
++
++    from.vx = GM_PlayerPosition.vx;
++    from.vy = floor + 300;
++    from.vz = GM_PlayerPosition.vz;
++    from.pad = 0;
++    to.vx = from.vx + dx;
++    to.vy = from.vy;
++    to.vz = from.vz + dz;
++    to.pad = 0;
++    if (HZD_OnlineHazardCheck(hzd, &from, &to, HZD_CHK_SEGMENT, HZD_SEG_NO_COLLIDE))
++    {
++        HZD_GetOnlinePoint(&to);
++        dx = to.vx - from.vx;
++        dz = to.vz - from.vz;
++        step.vx = dx;
++        step.vz = dz;
++        length = GV_VecLen3(&step);
++        if (length > MINE_VR_WALL_GAP)
++        {
++            to.vx = from.vx + dx * (length - MINE_VR_WALL_GAP) / length;
++            to.vz = from.vz + dz * (length - MINE_VR_WALL_GAP) / length;
++        }
++        else
++        {
++            to.vx = from.vx;
++            to.vz = from.vz;
++        }
++    }
++    to.vy = floor;
++
++    rot.vx = -1024;
++    rot.vy = (yaw + 1024) & 4095;
++    rot.vz = 0;
++    rot.pad = 0;
++    DG_SetPos2(&to, &rot);
++    ReadRotMatrix(out);
++    *yaw_out = yaw;
++    return 1;
++}
++#endif
++
+ static void Act(Work *work)
+ {
+     int map;
+@@ -38,6 +124,11 @@
+     int weapon_flags;
+     int local_54;
+     DG_OBJ *obj;
++#ifdef MGS_NATIVE
++    MATRIX vr_world;
++    int    vr_yaw;
++    void  *vr_jirai;
++#endif
+ 
+     map = work->root_ctrl->map->index;
+     DG_GroupObjsEx(work->object.objs);
+@@ -56,6 +147,26 @@
+     weapon_state = GM_Weapons[ WP_Claymore ];
+     weapon_flags = *work->flags;
+ 
++#ifdef MGS_NATIVE
++    if ((weapon_flags & 1) != 0
++      && weapon_state > 0
++      && (weapon_flags & 2) != 0
++      && counter_8009F448 < 8
++      && mine_vr_world(work->root_ctrl->map->hzd, &vr_world, &vr_yaw))
++    {
++        vr_jirai = NewJirai(&vr_world, GM_BombSeg);
++        if (vr_jirai)
++        {
++            /* The radar cone faces the way the claymore does. */
++            ((JiraiWork *)vr_jirai)->control.radar_param.dir = vr_yaw;
++            GM_SeSet(&work->root_ctrl->mov, SE_C4_PUT);
++            GM_Weapons[ WP_Claymore ] = --weapon_state;
++            work->time = 21;
++            DG_InvisibleObjs(work->object.objs);
++        }
++    }
++    else
++#endif
+     if ((weapon_flags & 1) != 0
+       && weapon_state > 0
+       && (weapon_flags & 2) != 0

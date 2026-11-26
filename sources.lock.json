@@ -192,7 +192,10 @@
         "patches/mgs-vr-famas.patch",
         "patches/mgs-vr-fire.patch",
         "patches/mgs-vr-scripted-scenes.patch",
-        "patches/mgs-null-object-packets.patch"
+        "patches/mgs-null-object-packets.patch",
+        "patches/mgs-vr-ducts-trucks.patch",
+        "patches/mgs-vr-ordnance.patch",
+        "patches/mgs-vr-reach-grab.patch"
       ]
     },
     {

@@ -163,6 +163,9 @@ void MgsGodotPublishVr(void)
 
     if (!MgsVrEnabled())
         return;
+    /* VR: do not hold the native game clock on each FRAME reply (see transport.h). */
+    if (!MgsGodotFramePipelining())
+        MgsGodotSetFramePipelining(true);
     FollowControllerPort();
     if (pending)
         return;

@@ -57,6 +57,14 @@ unsigned MgsGodotButtons(void);
 bool MgsGodotInputCaptured(void);
 void MgsGodotFilterPad(unsigned port, unsigned char *frame);
 double MgsGodotTakeExchangeTimeUs(void);
+/*
+ * VR: FRAME no longer waits for its own reply. The reply to frame N is collected when
+ * frame N+1 is presented, so the game clock keeps its native 30/60 Hz pace instead of
+ * waiting for the headset's next frame. Deferred requests are still answered before
+ * MgsGodotExchange returns.
+ */
+void MgsGodotSetFramePipelining(bool enabled);
+bool MgsGodotFramePipelining(void);
 bool MgsGodotQuitRequested(void);
 void MgsGodotWorldBegin(unsigned near_depth, unsigned far_depth);
 void MgsGodotWaterEffect(int active);

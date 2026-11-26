@@ -40,7 +40,10 @@ const TAP_UP := 0.05
 const TAP_DOWN := 0.05
 const THROW_WINDOW := 0.35
 const JOB_TIMEOUT := 2.5
-const CONTACT_DISTANCE := 0.45
+# Guard contact, shaped like his native target box (300 wide, 1000 up and down from his
+# centre): the hand may touch anywhere from his feet to his head, up to GUARD_REACH from his axis.
+const GUARD_REACH := 0.6
+const GUARD_HEIGHT := 1.0
 
 const CONSUMABLES := [13, 14, 15]
 # Put on at the face/head and kept on after letting go.
@@ -586,13 +589,15 @@ func _grab(side: String, position: Vector3, backpack_hand: String, now: float) -
 func _reach_grab(side: String, position: Vector3, now: float) -> void:
 	var hand: Dictionary = hands[side]
 	var touched := Vector3.ZERO
-	var nearest := CONTACT_DISTANCE
+	var nearest := GUARD_REACH
 	for centre in targets:
-		var distance: float = (centre as Vector3).distance_to(position)
+		var offset: Vector3 = position - (centre as Vector3)
+		if absf(offset.y) > GUARD_HEIGHT: continue
+		var distance := Vector2(offset.x, offset.z).length()
 		if distance < nearest:
 			nearest = distance
 			touched = centre
-	if nearest < CONTACT_DISTANCE:
+	if nearest < GUARD_REACH:
 		hand["toward"] = touched - head.transform.origin
 		hand.state = "grab"
 		hand["grab_since"] = now

@@ -11,8 +11,14 @@
 #include "game/game.h"
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 
 int          GM_GameStatus;
+int          GM_PlayerStatus;
+static int   dword_800ABA90;
+CAMERA       GM_CameraList[8];
+static int   vr = 1;
+static int   MgsVrEnabled(void) { return vr; }
 GM_CameraSystemWork GM_Camera;
 CONTROL     *GM_PlayerControl;
 OBJECT      *GM_PlayerBody;
@@ -30,6 +36,10 @@ static int MissileFromHands(void) { return missile; }
 static void Reset(void)
 {
     GM_GameStatus = 0;
+    GM_PlayerStatus = 0;
+    dword_800ABA90 = 0;
+    memset(GM_CameraList, 0, sizeof(GM_CameraList));
+    vr = 1;
     GM_Camera.first_person = 0;
     GM_Camera.flag = 0;
     body.objs = &objs;
@@ -84,6 +94,49 @@ int main(void)
     ExpectCinema(STATE_PADRELEASE, "a pad-less scene with a missile flying");
     ExpectCinema(STATE_DEMO, "a recorded demo with a missile flying");
     missile = 0;
+    /* Ducts: their first-person view is played in VR, not shown on the cinema screen. */
+    Reset();
+    GM_Camera.first_person = 1;
+    GM_PlayerStatus = PLAYER_INTRUDE;
+    assert(FirstPersonGameplayActive());
+    vr = 0;
+    assert(!FirstPersonGameplayActive());
+    Reset();
+    GM_Camera.first_person = 1;
+    GM_PlayerStatus = PLAYER_INTRUDE;
+    GM_GameStatus = STATE_PADRELEASE;
+    assert(!FirstPersonGameplayActive());
+    /* The camera behind a truck is played; a script camera above it is not. */
+    Reset();
+    GM_GameStatus = STATE_BEHIND_CAMERA | STATE_CUT_IN;
+    dword_800ABA90 = 8;
+    assert(FirstPersonGameplayActive());
+    dword_800ABA90 = 8 | 0x20;
+    assert(!FirstPersonGameplayActive());
+    Reset();
+    GM_GameStatus = STATE_CUT_IN;
+    dword_800ABA90 = 8;
+    assert(!FirstPersonGameplayActive());
+    /* Heliport truck: map camera 2 set as a cut-in without alert mask. */
+    Reset();
+    GM_GameStatus = STATE_CUT_IN;
+    dword_800ABA90 = 4 | 2;
+    GM_CameraList[2].field_10_param1 = 1;
+    GM_CameraList[2].trg.pad = 1;
+    assert(FirstPersonGameplayActive());
+    vr = 0;
+    assert(!FirstPersonGameplayActive());
+    vr = 1;
+    /* Cinematic cut-ins carry the alert mask, or take the pad: they stay on the cinema screen. */
+    GM_CameraList[2].trg.pad = 3;
+    assert(!FirstPersonGameplayActive());
+    GM_CameraList[2].trg.pad = 1;
+    GM_GameStatus = STATE_CUT_IN | STATE_PADRELEASE;
+    assert(!FirstPersonGameplayActive());
+    GM_GameStatus = STATE_CUT_IN;
+    GM_PlayerStatus = PLAYER_PAD_OFF;
+    assert(!FirstPersonGameplayActive());
+    GM_CameraList[2].trg.pad = 0;
     puts("VR first person gives way to the cinema screen in every cinematic");
     return 0;
 }

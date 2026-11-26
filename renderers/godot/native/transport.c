@@ -41,6 +41,8 @@ static struct {
 } requests[16];
 static unsigned request_count;
 static bool servicing_wait;
+static bool frame_pipelining;
+static bool frame_pending; /* a FRAME was sent and its reply is not read yet */
 static void Fail(const char *message);
 
 static void WaitForReply(void) {
@@ -186,6 +188,8 @@ void MgsGodotClose(void) {
     selected_capabilities = 0;
     selected_minor = 0;
     request_count = 0;
+    frame_pending = false;
+    frame_pipelining = false;
     memset(session_id, 0, sizeof(session_id));
 }
 
@@ -229,18 +233,56 @@ static void ReceiveReply(uint32_t operation, void *result, uint32_t result_bytes
     }
 }
 
-static void CompleteRequests(void) {
-    for (unsigned index = 0; index < request_count; ++index) {
+static void CompleteFirstRequests(unsigned count) {
+    for (unsigned index = 0; index < count; ++index) {
         uint32_t result[32];
         ReceiveReply(requests[index].operation, result, requests[index].result_bytes);
         requests[index].complete(result);
     }
-    request_count = 0;
+    memmove(requests, requests + count, (request_count - count) * sizeof(requests[0]));
+    request_count -= count;
 }
+
+/* Replies arrive in stream order: the pending FRAME reply precedes any later request's. */
+static void CompletePendingFrame(void) {
+    if (!frame_pending) return;
+    frame_pending = false;
+    ReceiveReply(MGS_GODOT_FRAME, NULL, 0);
+}
+
+static void CompleteRequests(void) {
+    CompletePendingFrame();
+    CompleteFirstRequests(request_count);
+}
+
+void MgsGodotSetFramePipelining(bool enabled) {
+    if (!enabled) CompletePendingFrame();
+    frame_pipelining = enabled;
+}
+
+bool MgsGodotFramePipelining(void) { return frame_pipelining; }
 
 void MgsGodotExchange(uint32_t operation, const void *header, uint32_t header_bytes,
                       void *result, uint32_t result_bytes) {
     const Uint64 started = SDL_GetTicksNS();
+    if (frame_pipelining && operation == MGS_GODOT_FRAME && result_bytes == 0) {
+        /*
+         * Collect the previous frame (normally answered already), then send this one.
+         * Deferred requests queued before it are still completed now: Godot answers them
+         * while parsing the batch, without waiting for a render, and the menu action
+         * handshakes (title, options, save, codec, inventory) require every state to carry
+         * the acknowledgement of the previous reply. Only the FRAME reply itself is left
+         * for the next present.
+         */
+        CompletePendingFrame();
+        MgsGodotQueue(operation, header, header_bytes, NULL, 0);
+        Transfer(commands, command_bytes, true);
+        command_bytes = 0;
+        CompleteFirstRequests(request_count);
+        frame_pending = true;
+        exchange_ns += SDL_GetTicksNS() - started;
+        return;
+    }
     MgsGodotQueue(operation, header, header_bytes, NULL, 0);
     Transfer(commands, command_bytes, true);
     command_bytes = 0;

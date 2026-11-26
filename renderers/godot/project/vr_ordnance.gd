@@ -8,9 +8,13 @@ extends Node3D
 ##    lets the spoon fly and throws (Square released): the native grenade leaves the hand
 ##    along that same arc (MGS_VR_LOB_VALID, weapon/grenade.c). Without the pin out nothing
 ##    happens.
-##  - C4: the block is held in the right hand, the trigger sets it (Square). The remote sits in
-##    the free left hand: flip the cover and press with the left trigger (Circle) to detonate.
-##  - Claymore: legs fold while carried, the trigger plants it (Square).
+##  - C4: the block is held in the right hand, the trigger sets it (Square): the game sticks it
+##    where the hand points, on the first wall or floor within 2 m (chara/snake/sna_init.c,
+##    sna_vr_place_c4), Snake need not touch the wall. The remote sits in the free left hand:
+##    flip the cover and press with the left trigger (Circle) to detonate.
+##  - Claymore: carried with its legs as modelled; the trigger plants it (Square) on the floor
+##    under the hand, its front towards where the hand points (weapon/mine.c). Snake's own step
+##    does not set it off until he has once moved clear of it (bullet/jirai.c).
 ##
 ## The game itself still places, throws and detonates; this only drives its buttons.
 
@@ -488,10 +492,11 @@ func _update_claymore(now: float) -> void:
 		square_until = now + PULSE
 		right.trigger_haptic_pulse(&"haptic", 0.0, 0.4, 0.05, 0.0)
 	right_trigger_was = trigger
-	# Legs folded flat while carried.
+	# The legs stay as modelled (open): turning them about the case's X axis swung one leg of
+	# each pair up through the case and the other out in front of it.
 	for name in ["LegLeft", "LegRight"]:
 		var leg: Node3D = parts.get(name)
-		if leg != null: leg.transform = (parts[name + "_rest"] as Transform3D) * Transform3D(Basis(Vector3.RIGHT, deg_to_rad(80.0)), Vector3.ZERO)
+		if leg != null and parts.has(name + "_rest"): leg.transform = parts[name + "_rest"]
 
 ## vr_grips.json entry of the held charge.
 func _grips_key() -> String:

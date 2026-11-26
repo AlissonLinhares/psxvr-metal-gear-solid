@@ -1,0 +1,262 @@
+diff --git a/source/chara/snake/sna_init.c b/source/chara/snake/sna_init.c
+index 60adcad..e825744 100644
+--- a/source/chara/snake/sna_init.c
++++ b/source/chara/snake/sna_init.c
+@@ -6802,6 +6802,25 @@ void sna_anim_punch_80058C10(SnaInitWork *work, int time)
+     }
+ }
+ 
++#ifdef MGS_NATIVE
++/*
++ * VR: the hand reaches the guard at arm's length, while the original search box is centred on
++ * Snake (501 each way). With VR on, search a box ahead of Snake instead: Snake already faces
++ * the hand that touched the guard, and the wall check of sna_8004FDE8 still applies.
++ * The flat game keeps the original box.
++ */
++static Target_Data sna_vr_choke_target = {{0, 0, 400, 0}, {600, 600, 600, 0}, 0, 0, 7, 0};
++#endif
++
++static int sna_choke_search(SnaInitWork *work)
++{
++#ifdef MGS_NATIVE
++    if (MgsVrEnabled())
++        return sna_8004FDE8(work, &sna_vr_choke_target);
++#endif
++    return sna_8004FDE8(work, &stru_8009EFE4[3]);
++}
++
+ void sna_anim_chokethrow_begin2_80058C80(SnaInitWork *work, int time)
+ {
+     int        bClear;            // $s0
+@@ -6818,7 +6837,7 @@ void sna_anim_chokethrow_begin2_80058C80(SnaInitWork *work, int time)
+         bClear = 0;
+         work->field_A54.choke_count = 0;
+ 
+-        if (!sna_8004FDE8(work, &stru_8009EFE4[3]))
++        if (!sna_choke_search(work))
+         {
+             bClear = 1;
+             work->field_A38_local_data = 1;
+diff --git a/source/game/item.c b/source/game/item.c
+index 71489ee..84476b7 100644
+--- a/source/game/item.c
++++ b/source/game/item.c
+@@ -13,6 +13,12 @@
+ #include "libgcl/libgcl.h"
+ #include "game/game.h"
+ #include "strcode.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++
++/* VR: Snake stands under the player's head, so items are picked up from a bit further away. */
++#define VR_PICKUP_RANGE 900
++#endif
+ 
+ /*---------------------------------------------------------------------------*/
+ 
+@@ -172,6 +178,14 @@ static int in_pickup_range(Work *work)
+ {
+     SVECTOR vec;
+     int     diff;
++    int     range = 500;
++
++#ifdef MGS_NATIVE
++    if (MgsVrEnabled())
++    {
++        range = VR_PICKUP_RANGE;
++    }
++#endif
+ 
+     if (!(work->map & GM_PlayerMap))
+     {
+@@ -194,13 +208,13 @@ static int in_pickup_range(Work *work)
+     vec.vy = work->control.mov.vy;
+ 
+     diff = work->control.mov.vx - vec.vx;
+-    if (abs(diff) > 500)
++    if (abs(diff) > range)
+     {
+         return 0;
+     }
+ 
+     diff = work->control.mov.vz - vec.vz;
+-    if (abs(diff) > 500)
++    if (abs(diff) > range)
+     {
+         return 0;
+     }
+diff --git a/source/libhzd/bind.c b/source/libhzd/bind.c
+index 3d6198d..2f72660 100644
+--- a/source/libhzd/bind.c
++++ b/source/libhzd/bind.c
+@@ -7,6 +7,17 @@
+ #include "game/game.h"
+ #include "game/delay.h"
+ #include "strcode.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++
++/*
++ * VR: binds that wait for Snake to face a spot and press an action button (calling an
++ * elevator) accept a wider facing, and the empty-hand trigger (MGS_VR_USE) as the button.
++ * HZD_VrUse is set by HZD_EnterTrap only while Snake's own event is checked.
++ */
++#define VR_FACING_SLACK 1024 /* 90 degrees each way */
++int HZD_VrUse;
++#endif
+ 
+ STATIC int dword_8009D548[] = {0, 0x20, 0x40, 8, 0x800, 0x10000, 0x20000, 0x1000, 4, 1};
+ STATIC int dword_8009D570[] = {0x20, 0x80, 0x40, 0x10};
+@@ -247,6 +258,13 @@ static inline int HZD_helper2_80029D50(HZD_BND *pBind, HZD_EVT *event)
+             diff = 4096 - diff;
+         }
+ 
++#ifdef MGS_NATIVE
++        if (MgsVrEnabled() && diff <= VR_FACING_SLACK)
++        {
++            /* VR: roughly facing it is enough. */
++        }
++        else
++#endif
+         if (pBind->field_E_param_d_or_512 < diff)
+         {
+             return 0;
+@@ -287,7 +305,11 @@ static inline int HZD_helper2_80029D50(HZD_BND *pBind, HZD_EVT *event)
+             return 0;
+         }
+ 
+-        if (!(GV_PadData[0].press & dword_8009D570[pBind->field_A_param_b]))
++        if (!(GV_PadData[0].press & dword_8009D570[pBind->field_A_param_b])
++#ifdef MGS_NATIVE
++            && !HZD_VrUse
++#endif
++           )
+         {
+             return 0;
+         }
+@@ -369,6 +391,43 @@ void HZD_ExecEvent(HZD_HDL *hzd, HZD_EVT *event, int mode)
+     }
+ }
+ 
++#ifdef MGS_NATIVE
++/*
++ * VR: Snake is near trap event->object, but not inside it. Only binds that wait for an
++ * action button run, and only when it was pressed this frame (helper above), so walking
++ * past changes nothing. No latch: a press is one frame long.
++ */
++void HZD_ExecVrReach(HZD_HDL *hzd, HZD_EVT *event)
++{
++    HZD_BND *pBind;
++    int      count;
++
++    pBind = Bind;
++    for (count = N_Binds; count > 0; pBind++, count--)
++    {
++        if (!(pBind->field_B_param_e & 0x4) || (pBind->field_8_param_i_c_flags & 0x80))
++        {
++            continue;
++        }
++
++        if (!HashMatch(pBind->field_4, event->object) || !(pBind->map & hzd->map))
++        {
++            continue;
++        }
++
++        if (!HashMatch(pBind->field_0, event->name) || !HashMatch(pBind->field_2_param_m, HASH_ENTER))
++        {
++            continue;
++        }
++
++        if (HZD_helper2_80029D50(pBind, event))
++        {
++            HZD_ExecBind(pBind, event, HASH_ENTER, 0);
++        }
++    }
++}
++#endif
++
+ //HZD_ExecEventSub ?
+ STATIC void HZD_8002A090(HZD_HDL *hzd, HZD_EVT *event, int flags, int hash)
+ {
+diff --git a/source/libhzd/trap.c b/source/libhzd/trap.c
+index 8240057..d324666 100644
+--- a/source/libhzd/trap.c
++++ b/source/libhzd/trap.c
+@@ -3,6 +3,16 @@
+ #include "mgstype.h"
+ #include "strcode.h"
+ #include "game/game.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++
++extern int HZD_VrUse;
++void HZD_ExecVrReach( HZD_HDL *hzd, HZD_EVT *ev );
++
++/* VR: an action button trap (elevator call) also answers from this much further away. */
++#define VR_REACH_XZ 600
++#define VR_REACH_Y  300
++#endif
+ 
+ typedef	struct {
+     HZD_VEC from;
+@@ -122,6 +132,42 @@ static void ExecEnterEvent( HZD_HDL *hzd, HZD_EVT *ev )
+     ev->n_inside = n_inside;
+ }
+ 
++#ifdef MGS_NATIVE
++static inline int NearTrap( void )
++{
++    int d;
++
++    d = FROM->x;
++    if ( d < CURRENT->p1.x - VR_REACH_XZ || d >= CURRENT->p2.x + VR_REACH_XZ ) return 0;
++    d = FROM->z;
++    if ( d < CURRENT->p1.z - VR_REACH_XZ || d >= CURRENT->p2.z + VR_REACH_XZ ) return 0;
++    d = FROM->y;
++    if ( d < CURRENT->p1.y - VR_REACH_Y || d >= CURRENT->p2.y + VR_REACH_Y ) return 0;
++    return 1;
++}
++
++/* VR, Snake only: traps he is near but not inside hear an action button press. */
++static void ExecVrReachEvent( HZD_HDL *hzd, HZD_EVT *ev )
++{
++    HZD_GRP *grp;
++    HZD_TRP *trap;
++    int i;
++
++    if ( !HZD_VrUse && !( GV_PadData[ 0 ].press & ( PAD_CIRCLE | PAD_SQUARE ) ) ) return;
++
++    grp = hzd->grp;
++    trap = (HZD_TRP *)grp->triggers;
++    for ( i = grp->n_triggers - hzd->n_cameras; i > 0; i--, trap++ )
++    {
++        *CURRENT = *(HZD_SEG *)trap;
++        if ( InsideTrap() || !NearTrap() ) continue;
++
++        ev->object = trap->name_id;
++        HZD_ExecVrReach( hzd, ev );
++    }
++}
++#endif
++
+ static void ExecLeaveEvent( HZD_HDL *hzd, HZD_EVT *ev )
+ {
+     u_short *inside;
+@@ -153,6 +199,17 @@ void HZD_EnterTrap( HZD_HDL *hzd, HZD_EVT *ev )
+         *to++ = *from++;
+     }
+ 
++#ifdef MGS_NATIVE
++    if ( MgsVrEnabled() && GM_PlayerControl && ev == &GM_PlayerControl->evt )
++    {
++        HZD_VrUse = MgsVrTakeUse();
++        ExecEnterEvent( hzd, ev );
++        ExecVrReachEvent( hzd, ev );
++        HZD_VrUse = 0;
++        ExecLeaveEvent( hzd, ev );
++        return;
++    }
++#endif
+     ExecEnterEvent( hzd, ev );
+     ExecLeaveEvent( hzd, ev );
+ }

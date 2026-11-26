@@ -50,6 +50,12 @@ var _display_candidate: Dictionary = {}
 var _display_previous: Dictionary = {}
 var _display_retired: Array[Dictionary] = []
 
+# World composition (command 10) needs the scene depth targets; they exist once the
+# world viewport has rendered after the target was created.
+func world_inputs_ready() -> bool:
+	if not depth_capture.error.is_empty() or not depth_capture.texture.is_valid(): return false
+	return not metadata_texture.is_valid() or metadata_depth.texture.is_valid()
+
 func display_target() -> RID:
 	return scaled.presented if render_scale > 1 else presented
 

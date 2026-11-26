@@ -31,7 +31,8 @@ enum {
     MGS_VR_LENS = 1024u,        /* option: physical lenses replace the native scope views */
     MGS_VR_SCOPED = 2048u,      /* the eye is at the PSG1 scope: hand[]/aim[] are its line of sight */
     MGS_VR_LENS_RAY = 4096u,    /* photo camera at the eye: lob_from = lens, lob_step = direction * zoom */
-    MGS_VR_SHUTTER = 8192u      /* event: the photo camera's shutter was pressed */
+    MGS_VR_SHUTTER = 8192u,     /* event: the photo camera's shutter was pressed */
+    MGS_VR_USE = 16384u         /* event: an empty hand pulled the trigger (elevator buttons, ...) */
 };
 
 enum {
@@ -159,5 +160,10 @@ void MgsVrEffect(int kind, const short position[3], const short back[3]);
 int MgsVrTakeEffects(MgsVrFx out[MGS_VR_EFFECTS]);
 /* One-shot: the photo camera's shutter. */
 int MgsVrTakeShutter(void);
+/*
+ * One-shot: an empty hand pulled the trigger (MGS_VR_USE). Stage traps that wait for an action
+ * button (elevator call buttons) accept it, and from a little further away (libhzd/trap.c).
+ */
+int MgsVrTakeUse(void);
 
 #endif
