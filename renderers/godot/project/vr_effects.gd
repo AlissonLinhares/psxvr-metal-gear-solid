@@ -22,6 +22,12 @@ var blade: ArrayMesh
 func setup(visual_layer: int) -> void:
 	layer = visual_layer
 	_meshes()
+	if not is_inside_tree():
+		ready.connect(_warm, CONNECT_ONE_SHOT)
+		return
+	_warm()
+
+func _warm() -> void:
 	# First use compiles the shader: do it now, invisibly small, not in a fight.
 	_add(FIRE, Vector3.ZERO, 0.0001, 0.0001, 0.5)
 

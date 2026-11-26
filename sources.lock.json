@@ -190,7 +190,9 @@
         "patches/mgs-near-zones-buffer.patch",
         "patches/mgs-gcl-option-without-command.patch",
         "patches/mgs-vr-famas.patch",
-        "patches/mgs-vr-fire.patch"
+        "patches/mgs-vr-fire.patch",
+        "patches/mgs-vr-scripted-scenes.patch",
+        "patches/mgs-null-object-packets.patch"
       ]
     },
     {

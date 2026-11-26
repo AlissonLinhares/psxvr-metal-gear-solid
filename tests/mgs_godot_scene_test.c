@@ -120,6 +120,8 @@ static void CheckCamouflage(DG_OBJS *objects, DG_CHANL *channel)
     assert(!MgsGodotOwnsPart(objects, 0, 0));
     MgsGodotSetCamouflage(objects, 1.0f, 0x808080);
     MgsGodotRemoveInstance(objects);
+    /* Stealth taken off after Snake's objects left (stage unload): nothing to clear, no exit. */
+    MgsGodotClearCamouflage(objects);
     MgsGodotRegisterInstance(objects);
     assert(!MgsGodotOwnsPart(objects, 0, 0));
     capabilities = 0;

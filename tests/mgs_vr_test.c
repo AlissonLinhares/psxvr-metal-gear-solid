@@ -116,6 +116,15 @@ int main(void)
     pose = Pose(NAN, 0.0f, 1.0f, 0.5f, 0.5f);
     MgsVrSetPose(&pose);
     assert(!MgsVrHeadDirection(&yaw, NULL) && !MgsVrStickBytes(&lx, &ly));
+    /* Scripted scenes take the lenses away and give them back. */
+    pose.flags |= MGS_VR_LENS;
+    MgsVrSetPose(&pose);
+    assert(MgsVrLensEnabled());
+    MgsVrSetScripted(1);
+    assert(!MgsVrLensEnabled() && MgsVrLensOption());
+    MgsVrSetScripted(0);
+    assert(MgsVrLensEnabled());
+
     /* Effects: only during the gameplay view, queued in order, six per exchange. */
     {
         const short at[3] = {1, -2, 3}, back[3] = {4, 5, 6};

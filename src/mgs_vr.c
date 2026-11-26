@@ -18,6 +18,7 @@ static unsigned held_instance;
 static unsigned events;
 static int throw_frames;
 static int lens;
+static int scripted_scene;
 static int shutter_frames;
 static int missile_alive, missile_position[3], missile_forward[3];
 static int targets[MGS_VR_TARGETS * 3];
@@ -32,6 +33,7 @@ void MgsVrConfigure(int requested)
     memset(&pose, 0, sizeof(pose));
     view_flags = 0;
     lens = 0;
+    scripted_scene = 0;
     shutter_frames = 0;
     missile_alive = 0;
     effect_count = 0;
@@ -312,7 +314,17 @@ int MgsVrAimRay(float direction[3], int position[3])
 
 int MgsVrLensEnabled(void)
 {
+    return MgsVrLensOption() && !scripted_scene;
+}
+
+int MgsVrLensOption(void)
+{
     return enabled && lens;
+}
+
+void MgsVrSetScripted(int scripted)
+{
+    scripted_scene = scripted != 0;
 }
 
 int MgsVrScoped(void)

@@ -135,6 +135,10 @@ int MgsVrStickBytes(unsigned char *lx, unsigned char *ly);
  * view through it lives in its scope. Latched for the session once the renderer asks for it.
  */
 int MgsVrLensEnabled(void);
+/* The option alone, also inside scripted scenes. */
+int MgsVrLensOption(void);
+/* A scripted scene runs: the original scope, camera, PSG1 and Stinger until it ends. */
+void MgsVrSetScripted(int scripted);
 /* The eye is at the PSG1 scope: aim ray and muzzle are the scope's line of sight. */
 int MgsVrScoped(void);
 #define MGS_VR_SCOPE_ZOOM 3000

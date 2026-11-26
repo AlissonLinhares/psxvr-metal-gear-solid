@@ -150,3 +150,8 @@ abre e nada do C muda (sem mudança de protocolo nem de `FirstPersonGameplayActi
 - 2026-11-25: display da câmera e monitor da Nikita construídos (o display do Stinger foi desfeito antes de
   qualquer build). Sem commit desde `0f55d73`. Próximo: teste do usuário.
 - 2026-11-25: usuário disse que tudo funcionou e mandou commitar tudo. Itens em aberto: os `[ ]` acima.
+- 2026-11-25: cena do heliponto (depois do elevador) errada. **[lido]** `takabe/pad_demo.c` repete botões gravados
+  (`s01a/3ff5.c`): L2, duas vezes para o lado, binóculo. Com "all weapons and items" o cartão entra antes na lista
+  (`menu_item_open`) e a gravação escolhe os cigarros. **[deduzido]** que foi isso que o usuário viu. Corrigido em
+  `patches/mgs-vr-scripted-scenes.patch`, que também desliga as lentes durante `STATE_PADDEMO`
+  (`VrScriptedEquipment`, camera.c) e devolve tudo ao sair. Compilado, 221 testes; não jogado. Sem commit.

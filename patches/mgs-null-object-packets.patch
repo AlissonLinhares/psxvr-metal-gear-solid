@@ -1,0 +1,69 @@
+diff --git a/source/libdg/divide.c b/source/libdg/divide.c
+index b80d870..966d558 100644
+--- a/source/libdg/divide.c
++++ b/source/libdg/divide.c
+@@ -636,7 +636,11 @@ void DG_DivideChanl( DG_CHANL *chanl, int idx )
+                     continue;
+                 }
+ #endif
+-                if (obj->bound_mode)
++                if (obj->bound_mode
++#ifdef MGS_NATIVE
++                    && obj->packs[idx]
++#endif
++                   )
+                 {
+                     gte_SetRotMatrix( &obj->screen );
+                     gte_SetTransMatrix( &obj->screen );
+@@ -668,7 +672,11 @@ void DG_DivideChanl( DG_CHANL *chanl, int idx )
+                     continue;
+                 }
+ #endif
+-                if (obj->bound_mode)
++                if (obj->bound_mode
++#ifdef MGS_NATIVE
++                    && obj->packs[idx]
++#endif
++                   )
+                 {
+                     DG_AddSubdividedPrim( obj, idx );
+                 }
+diff --git a/source/libdg/shade.c b/source/libdg/shade.c
+index b52e834..001944c 100644
+--- a/source/libdg/shade.c
++++ b/source/libdg/shade.c
+@@ -289,7 +289,12 @@ void DG_ShadeChanl( DG_CHANL *chanl, int idx )
+         obj = objs->objs;
+         for ( n_models = objs->n_models; n_models > 0 ; n_models-- )
+         {
+-            if ( obj->bound_mode != 0
++            if ( ( obj->bound_mode != 0
++#ifdef MGS_NATIVE
++                   /* No packets for this buffer (allocation failed): nothing to shade. */
++                   && obj->packs[ idx ] != NULL
++#endif
++                 )
+ #ifdef MGS_GODOT_SCENE
+                  || ( MgsGodotRetainObjects( objs ) && obj->packs[ idx ] != NULL &&
+                       ( !(obj->model->flag & DG_MODEL_INDIRECT) ||
+diff --git a/source/libdg/trans.c b/source/libdg/trans.c
+index 8ec9381..5eedcfb 100644
+--- a/source/libdg/trans.c
++++ b/source/libdg/trans.c
+@@ -471,6 +471,16 @@ void DG_TransChanl( DG_CHANL *chanl, int idx )
+                 continue;
+             }
+ #endif
++#ifdef MGS_NATIVE
++            /*
++             * A part can stay marked visible from an earlier frame while its packets for this
++             * buffer were never made (allocation failed for its group): nothing to write.
++             */
++            if (!obj->packs[idx] || ((obj->model->flag & DG_MODEL_INDIRECT) && !parent->packs[GV_Clock]))
++            {
++                continue;
++            }
++#endif
+ 
+ 
+             work->parent_packs = parent->packs[GV_Clock];

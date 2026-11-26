@@ -2,9 +2,26 @@
 #include <windows.h>
 #include <dbghelp.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "mgs_crash.h"
 
 static wchar_t dump_path[MAX_PATH];
+static wchar_t exit_path[MAX_PATH];
+
+/*
+ * Every exit leaves a small dump of the thread that called it (logs/native-exit-*.dmp), so a
+ * silent exit with a non-zero code can be traced to its caller.
+ */
+static void WriteExitDump(void)
+{
+    HANDLE file = CreateFileW(exit_path, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE)
+        return;
+    MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file, MiniDumpNormal, NULL, NULL, NULL);
+    CloseHandle(file);
+    fprintf(stderr, "[exit] Exit dump: %ls\n", exit_path);
+    fflush(NULL);
+}
 
 static LONG WINAPI WriteCrashDump(EXCEPTION_POINTERS *exception)
 {
@@ -43,4 +60,8 @@ void MgsCrashInstall(void)
              now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
              GetCurrentProcessId());
     SetUnhandledExceptionFilter(WriteCrashDump);
+    swprintf(exit_path, MAX_PATH, L"logs/native-exit-%04u%02u%02u-%02u%02u%02u-%lu.dmp",
+             now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
+             GetCurrentProcessId());
+    atexit(WriteExitDump);
 }

@@ -258,8 +258,15 @@ void MgsGodotSetCamouflage(DG_OBJS *objects, float amount, unsigned tint) {
 }
 
 void MgsGodotClearCamouflage(DG_OBJS *objects) {
-    Instance *instance = FindInstance(objects);
-    memset(&instance->appearance, 0, sizeof(instance->appearance));
+    /*
+     * Stealth removed while the stage unloads: Snake's objects may already be gone (the
+     * actor order at teardown is not fixed). Nothing is left to clear then.
+     */
+    for (unsigned i = 0; i < INSTANCE_LIMIT; ++i)
+        if (instances[i].objects == objects) {
+            memset(&instances[i].appearance, 0, sizeof(instances[i].appearance));
+            return;
+        }
 }
 
 static void AppendScene(uint32_t *bytes, const void *data, uint32_t size) {
