@@ -1,5 +1,5 @@
 diff --git a/source/chara/snake/sna_init.c b/source/chara/snake/sna_init.c
-index 60adcad..e825744 100644
+index 60adcad..27c73b0 100644
 --- a/source/chara/snake/sna_init.c
 +++ b/source/chara/snake/sna_init.c
 @@ -6802,6 +6802,25 @@ void sna_anim_punch_80058C10(SnaInitWork *work, int time)
@@ -37,6 +37,28 @@ index 60adcad..e825744 100644
          {
              bClear = 1;
              work->field_A38_local_data = 1;
+@@ -6837,6 +6856,21 @@ void sna_anim_chokethrow_begin2_80058C80(SnaInitWork *work, int time)
+             DG_PutVector(&svector_800AB7FC, p, 1);
+             DG_SetPos2(&work->control.mov, &work->control.rot);
+             GV_SubVec3(p, &work->control.mov, p);
++#ifdef MGS_NATIVE
++            /*
++             * VR: the hand grabs from arm's length, but a guard held further than 800 from
++             * Snake breaks free on his first frame (and turns, sees Snake, raises the alarm).
++             * Step behind him at once instead of sliding there over four frames; the wall
++             * check of sna_8004FDE8 has already cleared the line to him.
++             */
++            if (MgsVrEnabled())
++            {
++                work->control.mov.vx += p->vx;
++                work->control.mov.vz += p->vz;
++                DG_SetPos2(&work->control.mov, &work->control.rot);
++                *p = DG_ZeroVector;
++            }
++#endif
+             p->vx /= 4;
+             p->vy /= 4;
+             p->vz /= 4;
 diff --git a/source/game/item.c b/source/game/item.c
 index 71489ee..84476b7 100644
 --- a/source/game/item.c

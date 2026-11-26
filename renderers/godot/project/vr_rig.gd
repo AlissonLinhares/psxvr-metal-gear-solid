@@ -544,7 +544,9 @@ func _process(delta: float) -> void:
 ## repeated requests converge instead of adding up while Snake is still moving.
 func _update_follow(gameplay: bool, basis: Basis, anchor: Vector3, local_offset: Vector3) -> void:
 	body_shift = Vector3.ZERO
-	if not gameplay or not room_scale or _flat_menu():
+	# Holding a guard: don't pull Snake back under the head, or the guard (held at most 800
+	# from Snake) breaks free and raises the alarm. Snake catches up after letting go.
+	if not gameplay or not room_scale or _flat_menu() or inventory.grabbing():
 		follow_active = false
 		return
 	var target := anchor + basis * local_offset
