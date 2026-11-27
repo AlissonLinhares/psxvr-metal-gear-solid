@@ -42,6 +42,10 @@ PALETTE = {
     "green": ((40, 150, 70), 0.4, 0.0),
     "screen": ((6, 14, 10), 0.2, 0.0),
     "wood": ((86, 58, 38), 0.68, 0.0),
+    "graphite": ((36, 37, 39), 0.58, 0.15),        # watch case/bezel: matt black, satin edges
+    "engrave": ((178, 180, 178), 0.6, 0.0),
+    "black_rubber": ((30, 30, 31), 0.9, 0.0),
+    "watch_steel": ((50, 51, 54), 0.35, 0.55),   # watch screws, pushers, buckle: blackened steel
 }
 ORDER = list(PALETTE.keys())
 
@@ -377,6 +381,7 @@ def render_preview(path, target=(0, 0, 0), distance=0.55, azimuth=-60, elevation
     scene.world = world
     cam_data = bpy.data.cameras.new("preview")
     cam_data.lens = lens
+    cam_data.clip_start = 0.002
     cam = bpy.data.objects.new("PreviewCamera", cam_data)
     scene.collection.objects.link(cam)
     az, el = math.radians(azimuth), math.radians(elevation)
@@ -452,8 +457,9 @@ def text(name, body, centre, size, depth, color, rotation=(math.radians(90), 0, 
     return _to_mesh(obj, color)
 
 
-def finish(prefix, out_dir, previews=()):
-    """Palette material, report, .blend + .glb, optional preview renders [(suffix, kwargs)]."""
+def finish(prefix, out_dir, previews=(), before_preview=None):
+    """Palette material, report, .blend + .glb, optional preview renders [(suffix, kwargs)].
+    before_preview(out_dir) may dress the scene for the renders only (after the export)."""
     import os
     images = palette_images(prefix, out_dir)
     assign_material(palette_material(prefix + "_palette", images))
@@ -462,6 +468,8 @@ def finish(prefix, out_dir, previews=()):
     export_glb(os.path.join(out_dir, prefix + ".glb"))
     import sys
     if "--preview" in sys.argv:
+        if before_preview is not None:
+            before_preview(out_dir)
         for suffix, kwargs in previews:
             render_preview(os.path.join(out_dir, f"{prefix}_preview_{suffix}.png"), **kwargs)
     print("BUILD_DONE", prefix)

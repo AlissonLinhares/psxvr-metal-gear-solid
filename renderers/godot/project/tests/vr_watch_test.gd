@@ -1,0 +1,93 @@
+extends SceneTree
+## Wrist watch (vr_watch.gd): bars stay inside the display as the maximum life grows, O2 and
+## boss bars come and go, and the watch builds on a glove or on a bare controller.
+## With MGS_VR_WATCH_PREVIEW=<dir> (and a real renderer) it also saves the face as PNGs.
+
+const Watch = preload("res://vr_watch.gd")
+var failures := 0
+
+func check(condition: bool, message: String) -> void:
+	if condition: return
+	push_error(message)
+	failures += 1
+
+func _initialize() -> void:
+	call_deferred("run")
+
+func bar(kind: int, value: int, maximum: int, rest: int = -1, name: String = "") -> Dictionary:
+	return {"kind": kind, "value": value, "maximum": maximum, "rest": value if rest < 0 else rest,
+		"name": name if not name.is_empty() else ("LIFE" if kind == 1 else "O2" if kind == 2 else "BOSS"), "damage": 0}
+
+func run() -> void:
+	# Normalisation: the same half life reads 50% at any capacity; capacity shows as cells.
+	var small: Dictionary = Watch.bar_view(bar(1, 256, 512))
+	var full: Dictionary = Watch.bar_view(bar(1, 512, 1024))
+	check(is_equal_approx(small.ratio, 0.5) and is_equal_approx(full.ratio, 0.5), "Life is not normalised to its maximum")
+	check(small.cells == 4 and full.cells == 8, "Cells do not follow the life capacity: %d %d" % [small.cells, full.cells])
+	var hurt: Dictionary = Watch.bar_view(bar(1, 300, 1024, 700))
+	check(hurt.rest > hurt.ratio and hurt.percent == 29, "Damage trail or percent wrong")
+	var broken: Dictionary = Watch.bar_view({"kind": 1, "value": 5000, "maximum": 0})
+	check(broken.ratio <= 1.0 and broken.cells >= 1, "Invalid bars are not clamped")
+
+	var hand := Node3D.new()
+	root.add_child(hand)
+	var head := Node3D.new()
+	root.add_child(head)
+	head.position = Vector3(0, 0.4, 0)
+	var watch = Watch.new()
+	check(watch.setup(1, hand, head).is_empty(), "Watch setup failed")
+	check(watch.get_parent() == hand, "Watch without a glove skeleton is not on the hand")
+	# The Blender model (vr_item_watch.glb): case, bezel, screws, markings, glass, screen, strap...
+	var meshes: Array = watch.find_children("*", "MeshInstance3D", true, false)
+	check(meshes.size() >= 10, "Watch model is incomplete: %d meshes" % meshes.size())
+	for part in ["Case", "Bezel", "Screws", "Glass", "StrapHoles", "StrapBuckle", "Buckle"]:
+		check(watch.find_child(part, true, false) is MeshInstance3D, "Watch model has no %s" % part)
+	var screen := watch.find_child("Screen", true, false) as MeshInstance3D
+	check(screen != null and screen.material_override == watch.screen_material, "Live display not on the model's Screen")
+	if screen != null:
+		var box: AABB = screen.get_aabb()
+		check(absf(box.size.x - Watch.SCREEN.x) < 0.0005 and absf(box.size.z - Watch.SCREEN.y) < 0.0005
+			and absf(box.position.y - Watch.SCREEN_HEIGHT) < 0.0003, "Screen size or height wrong: %s" % box)
+		# UV: v = 0 at 12 o'clock (-Z), u = 0 at 9 o'clock (-X).
+		var arrays := screen.mesh.surface_get_arrays(0)
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+		for i in points.size():
+			var expected := Vector2((points[i].x / Watch.SCREEN.x) + 0.5, (points[i].z / Watch.SCREEN.y) + 0.5)
+			check(uvs[i].distance_to(expected) < 0.01, "Screen UV %s at %s, expected %s" % [uvs[i], points[i], expected])
+	for mesh in meshes:
+		check(mesh.layers == 1 and mesh.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "%s not on the VR layer or casts shadows" % mesh.name)
+
+	var display = watch.display
+	watch.set_status({"active": true, "bars": [bar(1, 640, 768, 700)]}, true)
+	check(display.oxygen.is_empty() and display.bosses.is_empty(), "O2 or boss shown without their bars")
+	await _frame(watch, "explore")
+	watch.set_status({"active": true, "bars": [bar(1, 300, 1024, 420), bar(2, 380, 1024), bar(0, 410, 1024, -1, "REVOLVER OCELOT")]}, true)
+	check(not display.oxygen.is_empty() and display.bosses.size() == 1, "O2 or boss bar missing")
+	check(display.bosses[0].name == "REVOLVER OCELOT", "Boss name lost")
+	await _frame(watch, "boss")
+	watch.set_status({"active": true, "bars": [bar(1, 1024, 1024), bar(0, 1, 2, -1, "A"), bar(0, 1, 2, -1, "B"), bar(0, 1, 2, -1, "C")]}, true)
+	check(display.bosses.size() == 2 and display.oxygen.is_empty(), "Boss bars not limited to two or O2 kept")
+	watch.set_status({"active": false, "bars": []}, false)
+	check(not display.life.is_empty() and not display.hud, "Menus should keep the last life, dimmed")
+	await _frame(watch, "standby")
+	for frame in 30: watch._process(1.0 / 90.0)
+	check(watch.brightness > 0.0, "Watch never lit")
+
+	hand.free()
+	head.free()
+	print("PASS: vr_watch_test" if failures == 0 else "TEST failures=%d" % failures)
+	quit(failures)
+
+func _frame(watch: Node3D, label: String) -> void:
+	watch._process(1.0 / 30.0)
+	watch.display.queue_redraw()
+	watch.display_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	await process_frame
+	# The headless dummy renderer never emits frame_post_draw.
+	if DisplayServer.get_name() == "headless": return
+	await RenderingServer.frame_post_draw
+	var directory := OS.get_environment("MGS_VR_WATCH_PREVIEW")
+	if directory.is_empty(): return
+	var image: Image = watch.display_viewport.get_texture().get_image()
+	if image != null: image.save_png(directory.path_join("vr_watch_%s.png" % label))

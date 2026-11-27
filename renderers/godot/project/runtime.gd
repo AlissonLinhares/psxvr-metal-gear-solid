@@ -828,6 +828,7 @@ func completed(operation: int, payload: PackedByteArray, result: PackedByteArray
 			vr.title_active = display_enabled and title.state.current.get("active", false)
 		goggles.present(native_context.current.get("epoch", -1), hud_enabled)
 		bars.present(native_context.current.get("epoch", -1), hud_enabled)
+		if vr != null: vr.set_status_bars(bars.state.current, hud_enabled)
 		subtitles.present(native_context.current.get("epoch", -1), hud_enabled)
 		radar.present(native_context.current.get("epoch", -1), hud_enabled)
 		if vr_radar != null: _present_vr_radar()

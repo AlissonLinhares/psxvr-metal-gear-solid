@@ -52,6 +52,7 @@ const VrInventory = preload("res://vr_inventory.gd")
 const VrVision = preload("res://vr_vision.gd")
 const VrGrips = preload("res://vr_grips.gd")
 const VrGuns = preload("res://vr_guns.gd")
+const VrWatch = preload("res://vr_watch.gd")
 const DEAD_ZONE := 0.15
 const MAX_HEAD_OFFSET := 0.45
 # Room-scale: when the player physically steps away from Snake's eye, Snake is moved
@@ -121,6 +122,8 @@ var have_anchor := false
 var room_scale := OS.get_environment("MGS_VR_ROOM_SCALE") != "0"
 var left_hand: VrHand
 var right_hand: VrHand
+# Tactical watch on the left wrist (vr_watch.gd): life, O2, boss bars, FPS and time.
+var watch: VrWatch
 var wall_hold := false
 var hand_previous := {}
 var punch_queue := 0
@@ -202,6 +205,11 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 		var hand_error: String = pair[1].load_hand(pair[2], VR_LAYER)
 		if not hand_error.is_empty(): return hand_error
 		pair[0].add_child(pair[1])
+	if VrWatch.enabled():
+		watch = VrWatch.new()
+		var watch_error := watch.setup(VR_LAYER, left_hand, head)
+		if not watch_error.is_empty(): return watch_error
+		if interface.has_method("get_display_refresh_rate"): watch.set_refresh_rate(interface.call("get_display_refresh_rate"))
 	weapon_handler = VrWeapon.new()
 	weapon_handler.name = "Weapon"
 	origin.add_child(weapon_handler)
@@ -234,6 +242,10 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 	if interface.has_signal("pose_recentered"): interface.pose_recentered.connect(recenter)
 	print("MGS_VR OpenXR session ready; movement reference=%s turn=%s lenses=%s" % [move_reference, "snap" if snap_turn else "smooth", "on" if inventory.lens != null else "off"])
 	return ""
+
+## Status bars snapshot (bars_state.gd) for the wrist watch; hud is false under menus.
+func set_status_bars(state: Dictionary, hud: bool) -> void:
+	if watch != null: watch.set_status(state, hud)
 
 func _build_screen(target: MeshInstance3D, flat_texture: Texture2D, width: float) -> void:
 	var size := Vector2(flat_texture.get_size())

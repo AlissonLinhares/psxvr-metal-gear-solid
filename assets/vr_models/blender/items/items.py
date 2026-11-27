@@ -5,7 +5,8 @@ carry only generic markings). Shaped through several review rounds with the user
 Run: blender -b --factory-startup --python items.py -- <output dir> [names...] [--preview]
 Writes vr_item_<name>.glb per item (ids as in vr_items.gd FILES), plus vr_item_tablet.glb
 (radar tablet: marker "Screen" = centre of the display, "ScreenSize" = its corner) and
-vr_item_backpack.glb.
+vr_item_backpack.glb and vr_item_watch.glb (wrist watch of vr_watch.gd: mesh "Screen" = the
+display surface with UVs 0..1, mesh "Glass" = the cover glass).
 
 Conventions as the weapons (see vr_model_kit.py): Blender +Y forward, +Z up; each model's
 origin is where the hand holds it; moving parts are separate objects.
@@ -1154,6 +1155,422 @@ def backpack():
     return [kit.join("Backpack", *parts)]
 
 
+# ---- Tactical wrist watch (vr_watch.gd) ------------------------------------------------
+# Original rugged octagonal design, no brand, landscape (wide along the forearm). Blender frame: face up (+Z), 12 o'clock +Y,
+# 3 o'clock +X, case bottom at z = 0 (Godot: face +Y, 12 o'clock -Z, 3 o'clock +X). The strap
+# wraps an elliptical wrist centred 24 mm under the case (Y half 35 mm, Z half 25 mm).
+WATCH_W, WATCH_D, WATCH_CHAMFER = 0.030, 0.025, 0.0115  # case half width (X) / depth (Y), corner cut: 60 x 50 mm
+WATCH_GLASS_INSET = 0.0070                              # glass / screen outline, inset from the case: 46 x 36 mm
+WATCH_SCREEN_Z = 0.0118
+WATCH_BEZEL_TOP = 0.0138
+WRIST_C, WRIST_Y, WRIST_Z = -0.024, 0.035, 0.025
+STRAP_HALF, STRAP_THICK = 0.013, 0.0028                 # 26 mm strap
+
+def _oct(inset, z=0.0):
+    """Case outline shrunk by inset (counter-clockwise seen from above, starting at 6 o'clock)."""
+    w, d = WATCH_W - inset, WATCH_D - inset
+    c = WATCH_CHAMFER - inset * (2 - math.sqrt(2))
+    return [(-w + c, -d, z), (w - c, -d, z), (w, -d + c, z), (w, d - c, z),
+            (w - c, d, z), (-w + c, d, z), (-w, d - c, z), (-w, -d + c, z)]
+
+def _mesh(name, bm, color):
+    mesh = bpy.data.meshes.new(name)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return kit.paint(obj, color)
+
+def _loft(name, rings, color, closed=False):
+    """Solid through rings of points (same count each): capped ends, or a closed ring profile."""
+    bm = bmesh.new()
+    verts = [[bm.verts.new(p) for p in ring] for ring in rings]
+    n, m = len(rings), len(rings[0])
+    pairs = list(zip(range(n - 1), range(1, n))) + ([(n - 1, 0)] if closed else [])
+    for a, b in pairs:
+        for i in range(m):
+            j = (i + 1) % m
+            bm.faces.new((verts[a][i], verts[a][j], verts[b][j], verts[b][i]))
+    if not closed:
+        bm.faces.new(list(reversed(verts[0])))
+        bm.faces.new(verts[-1])
+    return _mesh(name, bm, color)
+
+def _bevel(obj, width, segments=2, angle=30):
+    mod = obj.modifiers.new("bevel", 'BEVEL')
+    mod.width = width
+    mod.segments = segments
+    mod.limit_method = 'ANGLE'
+    mod.angle_limit = math.radians(angle)
+    mod.miter_outer = 'MITER_ARC'
+    kit.apply_modifiers(obj)
+    return obj
+
+def _shade(obj, angle=50):
+    for poly in obj.data.polygons:
+        poly.use_smooth = True
+    try:
+        obj.data.set_sharp_from_angle(angle=math.radians(angle))
+    except AttributeError:
+        pass
+    return obj
+
+def _engrave(target, cutters):
+    """Cut all cutters out of target in one exact boolean (cutters may overlap each other)."""
+    if not cutters:
+        return target
+    cutter = kit.join("Cutter", *cutters) if len(cutters) > 1 else cutters[0]
+    mod = target.modifiers.new("engrave", 'BOOLEAN')
+    mod.operation = 'DIFFERENCE'
+    mod.solver = 'EXACT'
+    mod.use_self = True
+    mod.use_hole_tolerant = True
+    mod.object = cutter
+    cutter.hide_set(True)
+    kit.apply_modifiers(target)
+    bpy.data.objects.remove(cutter, do_unlink=True)
+    return target
+
+def _placed(obj, matrix):
+    obj.data.transform(matrix)
+    return obj
+
+def _flat_text(name, body, centre, size, depth, color, angle):
+    """Lettering lying flat on a face looking up (+Z), its letters' up turned by angle."""
+    curve = bpy.data.curves.new(name, 'FONT')
+    curve.body = body
+    curve.size = size
+    curve.extrude = depth / 2
+    curve.align_x = 'CENTER'
+    curve.align_y = 'CENTER'
+    curve.space_character = 1.15
+    obj = bpy.data.objects.new(name, curve)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.matrix_world = Matrix.Translation(Vector(centre)) @ Matrix.Rotation(angle, 4, 'Z')
+    return kit._to_mesh(obj, color)
+
+class _WristPath:
+    """Strap centre path around the wrist in the YZ plane, by arc length s from the top
+    (s grows towards 12 o'clock, down the 12 o'clock side, under the wrist and back up).
+    The upper half is a superellipse so the strap leaves the housings flat; the lower half
+    follows the wrist ellipse."""
+    def __init__(self, steps=2880, gap=0.0005):
+        pts = []
+        for i in range(steps):
+            t = 2 * math.pi * i / steps
+            s, c = math.sin(t), math.cos(t)
+            p = 0.4 if c > 0 else 1.0
+            a, b = WRIST_Y + gap, WRIST_Z + gap
+            pts.append(Vector((0.0, math.copysign(abs(s) ** p, s) * a, WRIST_C + math.copysign(abs(c) ** p, c) * b)))
+        self.points = pts
+        self.lengths = [0.0]
+        for i in range(steps):
+            self.lengths.append(self.lengths[-1] + (pts[(i + 1) % steps] - pts[i]).length)
+        self.total = self.lengths[-1]
+
+    def at_y(self, y):
+        """Arc length where the 12 o'clock side of the strap reaches y (y > 0)."""
+        for i in range(len(self.points) // 4):
+            if self.points[i].y >= y:
+                return self.lengths[i]
+        return self.lengths[len(self.points) // 4]
+
+    def frame(self, s, lift=0.0):
+        """Matrix at arc length s: X across the strap, Y along it, Z out of the wrist; origin
+        on the strap's inner surface raised by lift."""
+        s %= self.total
+        n = len(self.points)
+        lo, hi = 0, n
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            if self.lengths[mid] <= s:
+                lo = mid
+            else:
+                hi = mid
+        i = lo
+        f = (s - self.lengths[i]) / max(self.lengths[i + 1] - self.lengths[i], 1e-9)
+        p = self.points[i].lerp(self.points[(i + 1) % n], f)
+        tangent = (self.points[(i + 2) % n] - self.points[(i - 1) % n]).normalized()
+        normal = Vector((0.0, -tangent.z, tangent.y))
+        across = Vector((1.0, 0.0, 0.0))
+        origin = p + normal * lift
+        return Matrix(((across.x, tangent.x, normal.x, origin.x), (across.y, tangent.y, normal.y, origin.y),
+                       (across.z, tangent.z, normal.z, origin.z), (0, 0, 0, 1)))
+
+def _strap_profile(half, thick, radius=0.0009, seg=3):
+    pts = []
+    for cx, cy, a0 in ((half - radius, thick - radius, 0), (-half + radius, thick - radius, 90),
+                       (-half + radius, radius, 180), (half - radius, radius, 270)):
+        for k in range(seg + 1):
+            a = math.radians(a0 + 90 * k / seg)
+            pts.append((cx + radius * math.cos(a), cy + radius * math.sin(a)))
+    return pts
+
+def _strap_sweep(name, path, s0, s1, lift, tip=0.0, step=0.0011):
+    """Rubber strap from s0 to s1 along the wrist path; lift(s) raises it off the wrist (for
+    the end lying over the buckle strap); tip > 0 rounds the s1 end over that length."""
+    profile = _strap_profile(STRAP_HALF, STRAP_THICK)
+    count = max(2, int(abs(s1 - s0) / step))
+    bm = bmesh.new()
+    rings = []
+    for k in range(count + 1):
+        s = s0 + (s1 - s0) * k / count
+        width = 1.0
+        if tip > 0 and abs(s1 - s) < tip:
+            u = 1.0 - abs(s1 - s) / tip
+            width = max(math.sqrt(max(1.0 - u * u, 0.0)), 0.18)
+        m = path.frame(s, lift(s))
+        rings.append([bm.verts.new(m @ Vector((x * width, 0.0, y))) for x, y in profile])
+    for a, b in zip(rings, rings[1:]):
+        for i in range(len(profile)):
+            j = (i + 1) % len(profile)
+            bm.faces.new((a[i], a[j], b[j], b[i]))
+    bm.faces.new(list(reversed(rings[0])))
+    bm.faces.new(rings[-1])
+    return _shade(_mesh(name, bm, "black_rubber"), 40)
+
+def _watch_case():
+    parts = []
+    # Body: bevelled caseback edge, straight flanks, a chamfered shoulder under the bezel.
+    case = _loft("Case", [_oct(0.0032, 0.0), _oct(0.0, 0.0024), _oct(0.0, 0.0086), _oct(0.0014, 0.0104)], "graphite")
+    _bevel(case, 0.00035, 2, 25)
+    # Buttons on the 3 o'clock flank, each between two guard shoulders, with a rubber gasket.
+    w = WATCH_W
+    for yc in (-0.0080, 0.0080):
+        parts.append(_box("Gasket", (w - 0.0004, yc - 0.0036, 0.0034), (w + 0.0004, yc + 0.0036, 0.0078), "rubber", bevel=0.0003))
+        pusher = _box("Pusher", (w - 0.0003, yc - 0.0031, 0.0039), (w + 0.0021, yc + 0.0031, 0.0073), "watch_steel", bevel=0.0006)
+        _engrave(pusher, [_box("PusherRib", (w + 0.0017, yc - 0.0040, z - 0.00025), (w + 0.0030, yc + 0.0040, z + 0.00025), "watch_steel")
+                          for z in (0.0048, 0.0056, 0.0064)])
+        parts.append(pusher)
+        for dy in (-0.0045, 0.0045):
+            parts.append(_box("ButtonGuard", (w - 0.0008, yc + dy - 0.0009, 0.0026), (w + 0.0028, yc + dy + 0.0009, 0.0086), "graphite", bevel=0.0006))
+    # Reinforced corners: a raised block on each diagonal flank with a cross-hatched grip face.
+    for sx, sy in ((1, 1), (-1, 1), (-1, -1), (1, -1)):
+        ring = _oct(0.0)
+        i = {(1, -1): 1, (1, 1): 3, (-1, 1): 5, (-1, -1): 7}[(sx, sy)]
+        a, b = Vector(ring[i][:2]), Vector(ring[(i + 1) % 8][:2])
+        mid, along = (a + b) / 2, (b - a).normalized()
+        out = Vector((along.y, -along.x))           # outline runs counter-clockwise: right = out
+        # Local X = out of the flank, Y = along it, Z = up (right-handed).
+        frame = Matrix(((out.x, along.x, 0, mid.x), (out.y, along.y, 0, mid.y), (0, 0, 1, 0), (0, 0, 0, 1)))
+        half = (b - a).length / 2 - 0.0012
+        guard = _box("CornerGuard", (-0.0018, -half, 0.0014), (0.0012, half, 0.0098), "graphite", bevel=0.0006)
+        hatch = []
+        for slope in (1, -1):
+            for k in range(-14, 15):
+                cut = _box("Hatch", (0.00085, -0.012, -0.00022), (0.0030, 0.012, 0.00022), "graphite")
+                cut.data.transform(Matrix.Translation((0, 0, 0.0056)) @ Matrix.Rotation(math.radians(45 * slope), 4, 'X')
+                                   @ Matrix.Translation((0, 0, k * 0.00125)))
+                hatch.append(cut)
+        _engrave(guard, hatch)
+        parts.append(_placed(guard, frame))
+    # Strap housings at 12 and 6 o'clock: stepped blocks curving down over the strap ends.
+    d = WATCH_D
+    for side in (1, -1):
+        outline = [(d - 0.0012, 0.0066), (d + 0.0038, 0.0066), (d + 0.0058, 0.0046), (d + 0.0060, -0.0040),
+                   (d + 0.0030, -0.0034), (d - 0.0012, -0.0010)]
+        if side < 0:
+            outline = [(-y, z) for y, z in reversed(outline)]
+        parts.append(kit.prism("Housing", kit.inset(outline, 0.0007), STRAP_HALF + 0.0025, "graphite", bevel=0.0007))
+        parts.append(_box("HousingStep", (-STRAP_HALF - 0.0003, side * (d + 0.0004) - 0.0016, 0.0066), (STRAP_HALF + 0.0003, side * (d + 0.0004) + 0.0016, 0.0076), "graphite", bevel=0.0004))
+        for x in (-STRAP_HALF - 0.0026, STRAP_HALF + 0.0026):     # spring bar ends
+            parts.append(kit.cylinder("SpringBar", (x, side * (d + 0.0035), 0.0008), (x + math.copysign(0.0004, x), side * (d + 0.0035), 0.0008), 0.0007, "watch_steel", segments=12))
+    body = kit.join("Case", case, *parts)
+    return _shade(body, 40)
+
+def _watch_bezel():
+    g = WATCH_GLASS_INSET
+    profile = [(0.0012, 0.0100), (0.0012, 0.0128), (0.0021, WATCH_BEZEL_TOP), (0.0052, WATCH_BEZEL_TOP),
+               (g, 0.0127), (g, 0.0112), (g, 0.0100)]
+    bezel = _loft("Bezel", [_oct(i, z) for i, z in profile], "graphite", closed=True)
+    _bevel(bezel, 0.0003, 2, 30)
+    top, mid = WATCH_BEZEL_TOP, 0.0036          # bezel top, flat band centre inset
+    cutters, fills = [], []
+    # Screw counterbores on the four corner chamfers.
+    screw_at = []
+    ring = _oct(mid)
+    for i in (1, 3, 5, 7):
+        p = (Vector(ring[i]) + Vector(ring[(i + 1) % 8])) / 2
+        screw_at.append((p.x, p.y))
+        cutters.append(kit.cylinder("Counterbore", (p.x, p.y, top - 0.0005), (p.x, p.y, top + 0.001), 0.00185, "graphite", segments=24))
+    # Engraved, paint-filled markings: OPEN / DOWN beside the buttons, II at 3 and 9 o'clock.
+    x3 = WATCH_W - mid
+    for label, y in (("OPEN", 0.0080), ("DOWN", -0.0080)):
+        cutters.append(_flat_text("Label", label, (x3, y, top), 0.0019, 0.0008, "graphite", math.radians(90)))
+        fills.append(_flat_text("LabelPaint", label, (x3, y, top - 0.00028), 0.0019, 0.0002, "engrave", math.radians(90)))
+    for x in (x3, -x3):
+        for dy in (-0.0006, 0.0006):
+            cutters.append(_box("Groove", (x - 0.0009, dy - 0.00018, top - 0.0003), (x + 0.0009, dy + 0.00018, top + 0.001), "graphite"))
+            fills.append(_box("GroovePaint", (x - 0.0008, dy - 0.00016, top - 0.0003), (x + 0.0008, dy + 0.00016, top - 0.00011), "engrave"))
+    _engrave(bezel, cutters)
+    return _shade(bezel, 40), fills, screw_at
+
+def _watch_details(screw_at):
+    top = WATCH_BEZEL_TOP
+    parts, fills = [], []
+    # Screws: domed heads in their counterbores, a real slot cut across each.
+    screws = []
+    for k, (x, y) in enumerate(screw_at):
+        head = kit.lathe("Screw", [(0.0, top - 0.0005), (0.0016, top - 0.0005), (0.0016, top + 0.0003), (0.00145, top + 0.0007),
+                                   (0.0009, top + 0.00088), (0.0, top + 0.00092)], "watch_steel", segments=20, axis_point=(x, y, 0))
+        slot = _box("Slot", (-0.0022, -0.00022, top + 0.0002), (0.0022, 0.00022, top + 0.0015), "watch_steel")
+        slot.data.transform(Matrix.Translation((x, y, 0)) @ Matrix.Rotation(math.radians(35 + 50 * k), 4, 'Z'))
+        screws.append(_engrave(head, [slot]))
+    parts.append(_shade(kit.join("Screws", *screws), 45))
+    # Guard bars across the bezel at 12 and 6 o'clock: II at 6, a red index triangle at 12.
+    y_bar = WATCH_D - 0.0036
+    for side in (1, -1):
+        bar = _box("GuardBar", (-0.0125, side * y_bar - 0.0012, top - 0.0004), (0.0125, side * y_bar + 0.0012, top + 0.0012), "graphite", bevel=0.00045)
+        caps = [_box("BarCap", (x - 0.0009, side * y_bar - 0.0013, top - 0.0004), (x + 0.0009, side * y_bar + 0.0013, top + 0.0014), "watch_steel", bevel=0.0004)
+                for x in (-0.0116, 0.0116)]
+        if side > 0:
+            tri = [(0.0, side * y_bar - 0.0010), (0.0013, side * y_bar + 0.0008), (-0.0013, side * y_bar + 0.0008)]
+            cutter = _prism_z("TriCut", tri, top + 0.0008, top + 0.002, "graphite")
+            _engrave(bar, [cutter])
+            fills.append(_prism_z("Index", [(x * 0.9, y + (side * y_bar - y) * 0.1) for x, y in tri], top + 0.0008, top + 0.00105, "red"))
+        else:
+            cut = []
+            for dx in (-0.0006, 0.0006):
+                cut.append(_box("Groove", (dx - 0.00018, side * y_bar - 0.0008, top + 0.0009), (dx + 0.00018, side * y_bar + 0.0008, top + 0.002), "graphite"))
+                fills.append(_box("GroovePaint", (dx - 0.00016, side * y_bar - 0.0007, top + 0.0009), (dx + 0.00016, side * y_bar + 0.0007, top + 0.00104), "engrave"))
+            _engrave(bar, cut)
+        parts += [bar, *caps]
+    return parts, fills
+
+def _prism_z(name, outline, z0, z1, color):
+    """Flat polygon (x, y) extruded from z0 to z1."""
+    return _loft(name, [[(x, y, z0) for x, y in outline], [(x, y, z1) for x, y in outline]], color)
+
+def _watch_strap():
+    path = _WristPath()
+    s12 = path.at_y(WATCH_D + 0.0010)                 # 12 o'clock strap leaves its housing
+    s6 = path.total - s12                             # 6 o'clock strap
+    bottom = path.total / 2
+    layer = STRAP_THICK + 0.0004                     # the free end lies on the buckle strap
+    ramp0, ramp1 = bottom - 0.016, bottom - 0.004
+
+    def over(s):
+        if s <= ramp0:
+            return 0.0
+        u = min((s - ramp0) / (ramp1 - ramp0), 1.0)
+        return layer * u * u * (3 - 2 * u)
+
+    flat = lambda s: 0.0
+    pin = bottom + 0.004                             # buckle strap folds round the pin bar here
+    tip = bottom + 0.041
+    holed = _strap_sweep("StrapHoles", path, s12 - 0.0025, tip, over, tip=STRAP_HALF)
+    buckle_strap = _strap_sweep("StrapBuckle", path, pin, s6 + 0.0025, flat)
+    # Tyre-tread chevrons cut into both straps next to the case.
+    for strap, start, direction in ((holed, s12, 1), (buckle_strap, s6, -1)):
+        cutters = []
+        for k in range(7):
+            s = start + direction * (0.0040 + k * 0.0031)
+            m = path.frame(s, 0.0)
+            for sx in (-1, 1):
+                block = _box("Tread", (-0.0059, -0.00055, STRAP_THICK - 0.0006), (0.0059, 0.00055, STRAP_THICK + 0.001), "rubber")
+                block.data.transform(m @ Matrix.Translation((sx * 0.0066, 0, 0)) @ Matrix.Rotation(math.radians(28 * sx * direction), 4, 'Z'))
+                cutters.append(block)
+            for sx in (-1, 1):
+                side = _box("TreadSide", (-0.0006, -0.0004, STRAP_THICK - 0.0005), (0.0006, 0.0004, STRAP_THICK + 0.001), "rubber")
+                cutters.append(_placed(side, m @ Matrix.Translation((sx * (STRAP_HALF - 0.0003), 0.0, 0.0))))
+        _engrave(strap, cutters)
+    # Holes along the free end; the tongue goes through the one at the buckle.
+    engaged = bottom - 0.006
+    holes = []
+    keepers = (bottom + 0.0135, bottom + 0.0245)
+    hole_at = [engaged + k * 0.0065 for k in range(-4, 5)]
+    hole_at = [s for s in hole_at if all(abs(s - k) > 0.004 for k in keepers) and s < tip - 0.008]
+    for s in hole_at:
+        m = path.frame(s, over(s))
+        hole = kit.cylinder("Hole", (0, 0, -0.002), (0, 0, STRAP_THICK + 0.002), 0.00105, "rubber", segments=14)
+        hole.data.transform(m @ Matrix.Scale(1.35, 4, (0, 1, 0)))
+        holes.append(hole)
+    _engrave(holed, holes)
+    parts = [_shade(holed, 30), _shade(buckle_strap, 30)]
+    # Keepers: rubber loops round both layers.
+    loops = []
+    for s in keepers:
+        m = path.frame(s, 0.0)
+        loop = _box("Keeper", (-STRAP_HALF - 0.0013, -0.0023, -0.0003), (STRAP_HALF + 0.0013, 0.0023, 2 * STRAP_THICK + 0.0012), "black_rubber", bevel=0.0005)
+        _engrave(loop, [_box("KeeperHole", (-STRAP_HALF - 0.0003, -0.004, 0.0002), (STRAP_HALF + 0.0003, 0.004, 2 * STRAP_THICK + 0.0005), "rubber")])
+        loops.append(_placed(loop, m))
+    parts.append(_shade(kit.join("Keepers", *loops), 40))
+    # Buckle: steel frame round the strap, pin bar, tongue through the engaged hole.
+    near, far = path.frame(pin, 0.0), path.frame(bottom - 0.012, over(bottom - 0.012))
+    pin_h = STRAP_THICK * 0.5
+    far_h = STRAP_THICK + 0.0009
+    corners = [near @ Vector((-STRAP_HALF - 0.0013, 0, pin_h)), near @ Vector((STRAP_HALF + 0.0013, 0, pin_h)),
+               far @ Vector((STRAP_HALF + 0.0013, 0, far_h)), far @ Vector((-STRAP_HALF - 0.0013, 0, far_h))]
+    frame_parts = [kit.tube("BuckleFrame", corners + [corners[0]], 0.0011, "watch_steel")]
+    frame_parts += [kit.sphere("BuckleCorner", c, 0.0011, "watch_steel", segments=10, rings=6) for c in corners]
+    hole = path.frame(engaged, over(engaged))
+    top_h = STRAP_THICK + 0.0008
+    tongue = [near @ Vector((0, 0, pin_h)), path.frame(pin - 0.0016, over(pin - 0.0016)) @ Vector((0, 0, top_h)),
+              hole @ Vector((0, 0.0014, top_h)), hole @ Vector((0, 0.0002, STRAP_THICK * 0.55)), hole @ Vector((0, -0.0001, -0.0002))]
+    frame_parts.append(kit.tube("BuckleTongue", tongue, 0.0007, "watch_steel"))
+    parts.append(_shade(kit.join("Buckle", *frame_parts), 45))
+    return parts
+
+def _watch_screen():
+    """The display surface: octagon inside the glass, UV 0..1 over its bounding box
+    (glTF v = 0 at 12 o'clock, u = 0 at 9 o'clock); vr_watch.gd puts the live display on it."""
+    ring = _oct(WATCH_GLASS_INSET, WATCH_SCREEN_Z)
+    bm = bmesh.new()
+    face = bm.faces.new([bm.verts.new(p) for p in ring])
+    uv = bm.loops.layers.uv.new("UVMap")
+    w, d = WATCH_W - WATCH_GLASS_INSET, WATCH_D - WATCH_GLASS_INSET
+    for loop in face.loops:
+        co = loop.vert.co
+        loop[uv].uv = ((co.x + w) / (2 * w), (co.y + d) / (2 * d))
+    mesh = bpy.data.meshes.new("Screen")
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new("Screen", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    obj["palette"] = "screen"
+    return obj
+
+def watch():
+    """Rugged octagonal tactical watch on its rubber strap. Separate objects: "Case" (case,
+    buttons, corner guards, strap housings), "Bezel", "Screws", "Markings", "Glass", "Screen"
+    (display surface, real UVs) and the strap parts."""
+    case = _watch_case()
+    bezel, fills, screw_at = _watch_bezel()
+    details, more_fills = _watch_details(screw_at)
+    markings = _shade(kit.join("Markings", *fills, *more_fills), 40)
+    glass = _loft("Glass", [_oct(WATCH_GLASS_INSET - 0.0003, 0.01215), _oct(WATCH_GLASS_INSET - 0.0003, 0.01255)], "glass")
+    _bevel(glass, 0.00015, 1, 30)
+    details = [d for d in details if d.name.startswith("Screws")] + [kit.join("GuardBars", *[d for d in details if not d.name.startswith("Screws")])]
+    parts = [case, bezel, *details, markings, _shade(glass, 40), _watch_screen(), *_watch_strap()]
+    w, d = WATCH_W - WATCH_GLASS_INSET, WATCH_D - WATCH_GLASS_INSET
+    print(f"WATCH_SCREEN size x {2 * w:.4f} z {2 * d:.4f} chamfer {WATCH_CHAMFER - WATCH_GLASS_INSET * (2 - math.sqrt(2)):.5f} height y {WATCH_SCREEN_Z:.4f}")
+    return parts
+
+def _watch_preview_screen(out_dir):
+    """Preview renders only: show a capture of the live display on the screen."""
+    for path in (os.path.join(out_dir, "vr_item_watch_display.png"),
+                 os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "previews", "vr_item_watch_display.png")):
+        if not os.path.exists(path):
+            continue
+        screen = bpy.data.objects.get("Screen")
+        mat = bpy.data.materials.new("WatchDisplay")
+        mat.use_nodes = True
+        tex = mat.node_tree.nodes.new("ShaderNodeTexImage")
+        tex.image = bpy.data.images.load(path)
+        bsdf = mat.node_tree.nodes.get("Principled BSDF")
+        mat.node_tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+        mat.node_tree.nodes.active = tex
+        screen.data.materials.clear()
+        screen.data.materials.append(mat)
+        glass = bpy.data.objects.get("Glass")
+        if glass is not None:
+            glass.hide_render = True
+        return
+    screen = bpy.data.objects.get("Screen")
+    kit.paint(screen, "screen")
+
+
 PREVIEW_AZIMUTH = {"bandana": 40, "scope": 55, "camera": 60, "suppressor": 50, "rope": -40, "nvg": 40, "thermal": 40, "ration": 60, "gas_mask": 50, "body_armor": 50, "backpack": 50, "tablet": 120, "stealth": 60, "card": 120, "pal_key": 120, "disc": 120, "medicine": 50}
 
 ITEMS = {
@@ -1163,8 +1580,17 @@ ITEMS = {
     "ketchup": ketchup, "stealth": stealth, "bandana": bandana, "camera": camera, "ration": ration,
     "medicine": medicine, "diazepam": diazepam, "pal_key": lambda: keycard("blue", notch=True), "card": lambda: keycard("white"),
     "time_bomb": time_bomb, "mine_detector": mine_detector, "disc": disc, "rope": rope, "handkerchief": handkerchief,
-    "suppressor": suppressor, "tablet": tablet, "backpack": backpack,
+    "suppressor": suppressor, "tablet": tablet, "backpack": backpack, "watch": watch,
 }
+# Models with several preview angles (default: one "view" from PREVIEW_AZIMUTH).
+PREVIEWS = {
+    "watch": [("view", dict(target=(0, 0, -0.012), distance=0.19, azimuth=-55, elevation=32)),
+              ("front", dict(target=(0, 0, 0.012), distance=0.15, azimuth=-90, elevation=89)),
+              ("side", dict(target=(0, 0, -0.018), distance=0.20, azimuth=0, elevation=4)),
+              ("closeup", dict(target=(0.011, 0.006, 0.010), distance=0.075, azimuth=-35, elevation=34)),
+              ("strap", dict(target=(0, 0, -0.03), distance=0.20, azimuth=-120, elevation=-38))],
+}
+PREVIEW_SETUP = {"watch": _watch_preview_screen}
 
 wanted = [a for a in sys.argv[sys.argv.index("--") + 2:] if not a.startswith("--")] if "--" in sys.argv else []
 for name, build in ITEMS.items():
@@ -1178,4 +1604,5 @@ for name, build in ITEMS.items():
         kit.parent(part, root)
     for marker, at in markers:
         kit.empty(marker, at, root)
-    kit.finish("vr_item_" + name, out_dir, previews=[("view", dict(distance=None, azimuth=PREVIEW_AZIMUTH.get(name, -60), elevation=20))])
+    previews = PREVIEWS.get(name, [("view", dict(distance=None, azimuth=PREVIEW_AZIMUTH.get(name, -60), elevation=20))])
+    kit.finish("vr_item_" + name, out_dir, previews=previews, before_preview=PREVIEW_SETUP.get(name))
