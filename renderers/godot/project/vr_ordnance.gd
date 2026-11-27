@@ -11,7 +11,7 @@ extends Node3D
 ##  - C4: the block is held in the right hand, the trigger sets it (Square): the game sticks it
 ##    where the hand points, on the first wall or floor within 2 m (chara/snake/sna_init.c,
 ##    sna_vr_place_c4), Snake need not touch the wall. The remote sits in the free left hand:
-##    flip the cover and press with the left trigger (Circle) to detonate.
+##    one pull of the left trigger flips the cover and detonates (Circle).
 ##  - Claymore: carried with its legs as modelled; the trigger plants it (Square) on the floor
 ##    under the hand, its front towards where the hand points (weapon/mine.c). Snake's own step
 ##    does not set it off until he has once moved clear of it (bullet/jirai.c).
@@ -474,12 +474,10 @@ func _update_c4(left_free: bool, now: float) -> void:
 		remote.global_transform = _in_palm(left, left_hand) * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * world_scale), Vector3.ZERO) * (parts.remote_offset as Transform3D)
 	var left_trigger := left.get_float(&"trigger") > 0.6
 	if left_trigger and not left_trigger_was:
-		if not remote_cover_open:
-			# First press flips the safety cover, the second one fires.
-			remote_cover_open = true
-		else:
-			circle_until = now + PULSE
-			left.trigger_haptic_pulse(&"haptic", 0.0, 0.8, 0.08, 0.0)
+		# One trigger pull fires: the thumb flips the safety cover and presses in the same move.
+		remote_cover_open = true
+		circle_until = now + PULSE
+		left.trigger_haptic_pulse(&"haptic", 0.0, 0.8, 0.08, 0.0)
 	left_trigger_was = left_trigger
 	var cover: Node3D = parts.get("RemoteCover")
 	if cover != null: cover.transform = (parts.cover_rest as Transform3D) * Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-110.0) if remote_cover_open else 0.0), Vector3.ZERO)

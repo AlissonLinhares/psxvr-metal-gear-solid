@@ -73,7 +73,7 @@ diff --git a/source/bullet/jirai.h b/source/bullet/jirai.h
 diff --git a/source/chara/snake/sna_init.c b/source/chara/snake/sna_init.c
 --- a/source/chara/snake/sna_init.c
 +++ b/source/chara/snake/sna_init.c
-@@ -3719,6 +3719,140 @@
+@@ -3719,6 +3719,141 @@
      }
  }
  
@@ -81,13 +81,13 @@ diff --git a/source/chara/snake/sna_init.c b/source/chara/snake/sna_init.c
 +/*
 + * VR: the C4 sticks to the wall the right hand touches, else where it points, on the first
 + * wall or floor within reach, without Snake having to press against the wall. On a wall it stands flat on it the way
-+ * bakudan.c stands a charge up on a guard's back (3072 about X, facing into the surface);
++ * bakudan.c stands a charge up on a guard's back, but with 1024 about X so it stands out of the wall;
 + * on a floor it lies flat, turned the way the hand points. Walls that refuse C4
 + * (HZD_SEG_NO_HARITSUKI) buzz. Returns 0 when nothing is in reach: the native drop follows.
 + */
 +#define SNA_VR_C4_REACH 2000
 +#define SNA_VR_C4_TOUCH 300
-+#define SNA_VR_C4_SURFACE 30
++#define SNA_VR_C4_SURFACE 60
 +
 +static short sna_vr_short(float value)
 +{
@@ -185,7 +185,8 @@ diff --git a/source/chara/snake/sna_init.c b/source/chara/snake/sna_init.c
 +            normal.vx = -normal.vx;
 +            normal.vz = -normal.vz;
 +        }
-+        rot.vx = 3072;
++        /* Stood up with its top towards Snake (3072 put the block inside the wall). */
++        rot.vx = 1024;
 +        rot.vy = ratan2(-normal.vx, -normal.vz) & 4095;
 +        seg = hit;
 +    }
@@ -214,7 +215,7 @@ diff --git a/source/chara/snake/sna_init.c b/source/chara/snake/sna_init.c
  void sna_bomb_800541A8(SnaInitWork *work, int time)
  {
      void *pFn; // $a1
-@@ -3731,6 +3865,14 @@
+@@ -3731,6 +3866,14 @@
          // c4 is attached to a moving target
          pFn = sna_800571B8;
      }
