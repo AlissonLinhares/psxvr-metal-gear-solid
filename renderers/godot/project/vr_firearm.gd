@@ -649,6 +649,8 @@ func _place_action(now: float) -> void:
 	var axes: Dictionary = parts.get("axes", {})
 	if moving.has("trigger"):
 		_turn(moving.trigger, rests.trigger, axes.trigger.right, -trigger_pull * float(settings.get("trigger_angle", 14.0)))
+		# It also slides back, so at full pull it rests against the grip (vr_guns.gd "trigger_travel").
+		(moving.trigger as Node3D).position += (axes.trigger.back as Vector3) * trigger_pull * float(settings.get("trigger_travel", 0.0))
 	if moving.has("hammer"):
 		var back := maxf(1.0 if cocked else 0.0, minf(action * 2.0, 1.0))
 		_turn(moving.hammer, rests.hammer, axes.hammer.right, back * float(settings.get("hammer_angle", 30.0)))

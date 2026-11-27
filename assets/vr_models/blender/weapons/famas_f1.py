@@ -128,7 +128,7 @@ for k in range(8):
 body_parts.append(slab("TriggerHousing", [(524, 312), (620, 312), (612, 324), (532, 324)], 0.0130, bevel=0.0010))
 guard = [(518, 320), (514, 336), (520, 354), (534, 365), (560, 369), (586, 367), (600, 356), (607, 338), (614, 324)]
 body_parts.append(kit.tube("TriggerGuard", [V(x, y) for x, y in guard], 0.0026, "steel"))
-body_parts.append(slab("Safety", [(546, 320), (556, 320), (556, 340), (546, 334)], 0.0038, "steel", bevel=0.0007))
+# No safety blade inside the guard: in front of the trigger it read as a second trigger.
 # Side of the bolt housing: long moulded panel and its seam (no bipod, the player asked for the bare rifle).
 for side in SIDES:
     body_parts.append(slab("HousingPanel", [(286, 223), (690, 223), (690, 240), (286, 240)], 0.0010, bevel=0.0006, x=side * 0.0182))

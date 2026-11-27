@@ -45,6 +45,7 @@ const AXES = { '+X': [1, 0, 0], '-X': [-1, 0, 0], '+Y': [0, 1, 0], '-Y': [0, -1,
 
 let data = null;
 let handPoses = null;
+let triggerSettings = {};      // grip key ("weapon/socom") -> {angle (deg), offset, travel (m)} from vr_guns.gd
 let current = { key: null, pose: null };
 let dirty = false;
 const undoStack = [];
@@ -300,7 +301,9 @@ async function loadModel(entry) {
 		child.material = new THREE.MeshStandardMaterial({ map: albedo, color: albedo ? 0xffffff : 0x888888, roughness: 0.6, metalness: 0.2 });
 		meshes.push(child);
 	});
-	const model = { root, meshes };
+	// The trigger part and its rest, so the trigger pose can show it at the end of its travel.
+	const trigger = root.getObjectByName('Trigger') || null;
+	const model = { root, meshes, trigger, triggerRest: trigger ? trigger.quaternion.clone() : null, triggerRestPosition: trigger ? trigger.position.clone() : null };
 	models.set(entry.model, model);
 	return model;
 }
@@ -373,6 +376,7 @@ async function selectPose(name) {
 	for (const mesh of models.get(grip.model).meshes) {
 		mesh.visible = !hidden.has(mesh.name) && (!parts || parts.has(mesh.name));
 	}
+	placeTrigger(grip, name === 'trigger' ? 1 : 0);
 	scene.updateMatrixWorld(true);
 	buildColliders();
 	// Active glove and, for weapons, the other hand on its main pose for reference.
@@ -401,6 +405,44 @@ async function selectPose(name) {
 	$('hud').textContent = `${grip.label} · ${POSE_NAMES[name] || name} · mão ${active.hand === 'right' ? 'direita' : 'esquerda'}`;
 	updateMarksInList();
 	if (quad) placeQuadCameras();
+}
+
+// Trigger part at `pull` (0..1) of its travel, as vr_guns.gd / vr_firearm.gd place it: rest moved
+// by trigger_offset along the gun's Z, turned about the gun's X axis by -pull * trigger_angle
+// (around the part's origin) and slid back by pull * trigger_travel.
+function placeTrigger(grip, pull) {
+	const model = models.get(grip.model);
+	if (!model || !model.trigger) return;
+	const part = model.trigger;
+	part.quaternion.copy(model.triggerRest);
+	part.position.copy(model.triggerRestPosition);
+	if (grip.kind !== 'weapon') return;
+	const settings = triggerSettings[current.key] || {};
+	scene.updateMatrixWorld(true);
+	const toParent = part.parent ? new THREE.Matrix3().setFromMatrix4(part.parent.matrixWorld).invert() : new THREE.Matrix3();
+	// One metre of the gun's Z in the parent frame (the gun is scaled around its origin, its offsets too).
+	const back = new THREE.Vector3(0, 0, 1).applyMatrix3(toParent).multiplyScalar(grip.scale ?? 1);
+	part.position.addScaledVector(back, (settings.offset ?? 0) + pull * (settings.travel ?? 0));
+	if (pull <= 0) return;
+	const axis = new THREE.Vector3(1, 0, 0).applyMatrix3(toParent).normalize();
+	part.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, -pull * (settings.angle ?? 14) * DEG));
+}
+
+// trigger_angle / trigger_offset / trigger_travel of each gun from vr_guns.gd (the game's
+// source), keyed by its "grips" entry.
+async function loadTriggerAngles() {
+	try {
+		const source = await fetch('/res/vr_guns.gd').then((r) => (r.ok ? r.text() : ''));
+		const chunks = source.split('"grips": "').slice(1);
+		for (const chunk of chunks) {
+			const key = chunk.slice(0, chunk.indexOf('"'));
+			if (!key || key in triggerSettings) continue;
+			const value = (name) => { const match = chunk.match(new RegExp(`"trigger_${name}":\\s*(-?[\\d.]+)`)); return match ? parseFloat(match[1]) : undefined; };
+			triggerSettings[key] = { angle: value('angle'), offset: value('offset'), travel: value('travel') };
+		}
+	} catch (error) {
+		console.warn('vr_guns.gd: trigger angles not read', error);
+	}
 }
 
 function otherPose() {
@@ -1171,7 +1213,7 @@ window.addEventListener('beforeunload', (event) => { if (dirty) { event.preventD
 async function start() {
 	resize();
 	frame();
-	[data, handPoses] = await Promise.all([fetch('/api/grips').then((r) => r.json()), fetch('/hand_poses.json').then((r) => r.json())]);
+	[data, handPoses] = await Promise.all([fetch('/api/grips').then((r) => r.json()), fetch('/hand_poses.json').then((r) => r.json()), loadTriggerAngles()]);
 	for (const side of ['right', 'left']) {
 		gloves[side] = await loadGlove(side, false);
 		ghosts[side] = await loadGlove(side, true);

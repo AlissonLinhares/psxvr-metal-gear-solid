@@ -41,7 +41,7 @@ const MODELS := {
 		"magazine_round": Vector3(0.0, 0.0229, 0.0478), "magazine_round_pitch": -17.0,
 		# Aiming laser (LaserOrigin of the module), on while the finger is on the trigger.
 		"laser": Vector3(0.0062, -0.0018, -0.1076),
-		"trigger_angle": 15.0, "hammer": "Hammer", "hammer_angle": 32.0,
+		"trigger_angle": 15.0, "trigger_offset": -0.0058, "trigger_travel": 0.0135, "hammer": "Hammer", "hammer_angle": 32.0,
 		"recoil_rise": 7.0, "recoil_kick": 0.011,
 		"muzzle": Vector3(0.0, 0.039, -0.1225), "muzzle_suppressed": Vector3(0.0, 0.039, -0.2885)},
 	# FA-MAS: original FAMAS F1-style bullpup (assets/vr_models/blender/weapons/famas_f1.py). The trigger and
@@ -59,7 +59,7 @@ const MODELS := {
 		"magazine": "Magazine", "well": Vector3(0.0, -0.15, 0.233), "mag_anim": "mag",
 		"support": Vector3(0.0, -0.02, -0.083),
 		"calibre": "556", "cycle_scale": 0.65, "bolt": "Bolt", "bolt_travel": 0.05, "chamber": Vector3(0.0135, 0.0040, 0.1878), "eject": Vector3(0.0235, 0.0054, 0.243),
-		"magazine_round": Vector3(0.0, -0.0006, 0.2409), "magazine_round_pitch": 0.0, "trigger_angle": 14.0,
+		"magazine_round": Vector3(0.0, -0.0006, 0.2409), "magazine_round_pitch": 0.0, "trigger_angle": 14.0, "trigger_travel": 0.0121,
 		"recoil_rise": 1.75, "recoil_kick": 0.0125,
 		"muzzle": Vector3(0.0, 0.02, -0.316)},
 	# Launchers (assets/vr_models/blender/weapons/nikita.py, stinger.py): no slide; the round is the "Magazine"
@@ -74,7 +74,7 @@ const MODELS := {
 		"magazine": "Magazine", "well": Vector3(0.0, 0.085, 0.40), "hold": Vector3(0.0, 0.085, -0.04), "mag_anim": "mag",
 		"support": Vector3(0.0, -0.04, -0.192),
 		"rail": {"out": 1.0, "length": 0.72, "rear": Vector3(0.0, 0.085, 0.42)},
-		"recoil_rise": 1.0, "recoil_kick": 0.01, "trigger_angle": 14.0,
+		"recoil_rise": 1.0, "recoil_kick": 0.01, "trigger_angle": 14.0, "trigger_offset": 0.015, "trigger_travel": 0.0127,
 		"muzzle": Vector3(0.0, 0.085, -0.48)},
 	4: {"file": "res://vr_models/weapons/vr_gun_stinger.glb", "grips": "weapon/stinger", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
 		"albedo": "res://vr_models/weapons/vr_gun_stinger_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_stinger_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_stinger_metallic.png",
@@ -85,7 +85,7 @@ const MODELS := {
 		"magazine": "Magazine", "well": Vector3(0.0, 0.085, -0.45), "hold": Vector3(0.0, 0.085, -0.20), "pouch_upright": true, "mag_anim": "mag",
 		"support": Vector3(0.0, -0.058, -0.25),
 		"rail": {"out": -1.0, "length": 0.83, "rear": Vector3(0.0, 0.075, 1.07)},
-		"recoil_rise": 0.75, "recoil_kick": 0.0075, "trigger_angle": 14.0,
+		"recoil_rise": 0.75, "recoil_kick": 0.0075, "trigger_angle": 14.0, "trigger_travel": 0.0097,
 		"sight_eye": Vector3(-0.08, 0.137, 0.168),
 		"muzzle": Vector3(0.0, 0.075, -0.447)},
 	# PSG1: original PSG1-style sniper rifle (assets/vr_models/blender/weapons/psg1.py). HK cocking lever on the
@@ -102,7 +102,7 @@ const MODELS := {
 		"magazine": "Magazine", "well": Vector3(0.0, -0.135, -0.092), "mag_anim": "mag",
 		"support": Vector3(0.0, -0.04, -0.235),
 		"calibre": "762", "bolt": "Bolt", "bolt_travel": 0.075, "chamber": Vector3(0.003, 0.0482, -0.146), "eject": Vector3(0.018, 0.0482, -0.0723),
-		"magazine_round": Vector3(0.0, 0.0094, -0.0857), "magazine_round_pitch": 0.0, "trigger_angle": 10.0,
+		"magazine_round": Vector3(0.0, 0.0094, -0.0857), "magazine_round_pitch": 0.0, "trigger_angle": 10.0, "trigger_travel": 0.0054,
 		"recoil_rise": 3.0, "recoil_kick": 0.0175,
 		"scope_eye": Vector3(0.0, 0.1, 0.223),
 		"muzzle": Vector3(0.0, 0.028, -0.767)},
@@ -125,7 +125,7 @@ const VERY_EASY_MODELS := {
 		"magazine": "Magazine", "well": Vector3(0.0, -0.205, -0.092), "mag_anim": "mag",
 		"support": Vector3(0.0, 0.0, -0.205),
 		"calibre": "9", "cycle_scale": 0.65, "bolt": "Bolt", "bolt_travel": 0.04, "chamber": Vector3(0.003, 0.0497, -0.0622), "eject": Vector3(0.017, 0.0497, -0.0274),
-		"magazine_round": Vector3(0.0, 0.0213, -0.0517), "magazine_round_pitch": 0.0, "trigger_angle": 14.0,
+		"magazine_round": Vector3(0.0, 0.0213, -0.0517), "magazine_round_pitch": 0.0, "trigger_angle": 14.0, "trigger_travel": 0.0129,
 		"recoil_rise": 1.25, "recoil_kick": 0.0075,
 		# Integral suppressor: hardly any flame.
 		"flash": 0.15,
@@ -173,7 +173,7 @@ static func config(weapon: int) -> Dictionary:
 	var scaled := base.duplicate()
 	for name in SCALED_POINTS:
 		if scaled.has(name): scaled[name] = (scaled[name] as Vector3) * scale
-	for name in ["slide_travel", "bolt_travel"]:
+	for name in ["slide_travel", "bolt_travel", "trigger_offset", "trigger_travel"]:
 		if scaled.has(name): scaled[name] = float(scaled[name]) * scale
 	if scaled.has("slide_frame"): scaled.slide_frame = Transform3D((scaled.slide_frame as Transform3D).basis, (scaled.slide_frame as Transform3D).origin * scale)
 	scaled.model_xform = (base.get("model_xform", Transform3D.IDENTITY) as Transform3D).scaled(Vector3.ONE * scale)
@@ -247,6 +247,12 @@ func build(weapon: int, layer: int) -> Dictionary:
 	for name in moving:
 		var part_parent := (model_xform * _relative((moving[name] as Node3D).get_parent(), model)).basis
 		axes[name] = {"back": part_parent.inverse() * Vector3(0, 0, 1), "right": (part_parent.inverse() * Vector3(1, 0, 0)).normalized(), "up": (part_parent.inverse() * Vector3(0, 1, 0)).normalized()}
+	# Trigger rest moved along the gun's Z (one finger between trigger and grip).
+	if moving.has("trigger") and settings.has("trigger_offset"):
+		var trigger_rest: Transform3D = rests.trigger
+		trigger_rest.origin += (axes.trigger.back as Vector3) * float(settings.trigger_offset)
+		rests.trigger = trigger_rest
+		(moving.trigger as Node3D).transform = trigger_rest
 	return {"moving": moving, "rests": rests, "axes": axes, "settings": settings, "model": model, "slide": slide, "slide_rest": slide.transform if slide != null else Transform3D.IDENTITY,
 		"slide_axis": slide_axis, "magazine_mesh": magazine_mesh, "magazine_transform": magazine_transform, "material": material}
 
