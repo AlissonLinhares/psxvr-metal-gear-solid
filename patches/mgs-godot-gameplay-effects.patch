@@ -1,0 +1,633 @@
+diff --git a/source/bullet/amissile.c b/source/bullet/amissile.c
+index ff0d2d5ad..3f9935b6a 100644
+--- a/source/bullet/amissile.c
++++ b/source/bullet/amissile.c
+@@ -1,4 +1,7 @@
+ #include "amissile.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ #include "blast.h"
+ 
+ #include <sys/types.h>
+@@ -443,6 +446,9 @@ static int GetResources(Work *work, MATRIX *world, int side)
+ 
+     amissile_loader_helper_8006D1F4(prim->packs[0], tex);
+     amissile_loader_helper_8006D1F4(prim->packs[1], tex);
++#ifdef MGS_GODOT_SCENE
++    MgsGodotRegisterLamp(prim, tex->id);
++#endif
+ 
+     prim->world = DG_ZeroMatrix;
+     DG_InvisiblePrim(prim);
+diff --git a/source/chara/hind/hind_bul.c b/source/chara/hind/hind_bul.c
+index 4e7c8d6f0..424d170c6 100644
+--- a/source/chara/hind/hind_bul.c
++++ b/source/chara/hind/hind_bul.c
+@@ -1,4 +1,7 @@
+ #include "game/game.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ #include "okajima/spark.h"
+ 
+ typedef struct _Work
+@@ -176,6 +179,9 @@ static int InitPrim(Work *work)
+     }
+ 
+     prim->world = DG_ZeroMatrix;
++#ifdef MGS_GODOT_SCENE
++    MgsGodotRegisterLamp(prim, tex->id);
++#endif
+ 
+     for (i = 0; i < 16; i++, vert++)
+     {
+diff --git a/source/chara/hind2/hd_bul2.c b/source/chara/hind2/hd_bul2.c
+index fc57036d5..b91d6a8a0 100644
+--- a/source/chara/hind2/hd_bul2.c
++++ b/source/chara/hind2/hd_bul2.c
+@@ -1,4 +1,7 @@
+ #include "hd_bul2.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ 
+ #include "libdg/libdg.h"
+ #include "libgv/libgv.h"
+@@ -202,6 +205,9 @@ int HdBul2_800C5DB4( HdBul2Work *work )
+     }
+ 
+     prim->world = DG_ZeroMatrix;
++#ifdef MGS_GODOT_SCENE
++    MgsGodotRegisterLamp( prim, tex->id );
++#endif
+ 
+     for ( i = 0; i < 16; i++, vertices++ )
+     {
+diff --git a/source/enemy/camera.c b/source/enemy/camera.c
+index a0ba708d8..27fe7b5a9 100644
+--- a/source/enemy/camera.c
++++ b/source/enemy/camera.c
+@@ -1,4 +1,7 @@
+ #include "camera.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ 
+ #include "mgstype.h"
+ #include "mts/mts.h"
+@@ -1004,6 +1007,9 @@ int InitLed_800D6504(Work *work)
+         {
+             s01a_camera_800D648C(prim->packs[0], tex, 0x80);
+             s01a_camera_800D648C(prim->packs[1], tex, 0x64);
++#ifdef MGS_GODOT_SCENE
++            MgsGodotRegisterLamp(prim, tex->id);
++#endif
+             return 0;
+         }
+     }
+diff --git a/source/enemy/camera2.c b/source/enemy/camera2.c
+index 4fbbb7f83..2c3974e08 100644
+--- a/source/enemy/camera2.c
++++ b/source/enemy/camera2.c
+@@ -1,4 +1,7 @@
+ #include "strcode.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ #include "bullet/blast.h"
+ #include "libgcl/libgcl.h"
+ #include "game/game.h"
+@@ -734,6 +737,9 @@ static int InitLed( Work *work )
+ 
+     TextPacks( prim->packs[ 0 ], tex, 128 );
+     TextPacks( prim->packs[ 1 ], tex, 100 );
++#ifdef MGS_GODOT_SCENE
++    MgsGodotRegisterLamp( prim, tex->id );
++#endif
+     return 0;
+ }
+ 
+diff --git a/source/enemy/eyeflash.c b/source/enemy/eyeflash.c
+index bd0df13fa..463a4465e 100644
+--- a/source/enemy/eyeflash.c
++++ b/source/enemy/eyeflash.c
+@@ -1,4 +1,7 @@
+ #include "eyeflash.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ 
+ #include <sys/types.h>
+ #include <libgte.h>
+@@ -126,6 +129,9 @@ static int GetResources(Work *work, const char *texture)
+         {
+             InitPacks(prim->packs[0], tex);
+             InitPacks(prim->packs[1], tex);
++#ifdef MGS_GODOT_SCENE
++            MgsGodotRegisterLamp(prim, tex->id);
++#endif
+             return 0;
+         }
+     }
+diff --git a/source/enemy/searchli.c b/source/enemy/searchli.c
+index db930c095..b6389527a 100644
+--- a/source/enemy/searchli.c
++++ b/source/enemy/searchli.c
+@@ -1,4 +1,7 @@
+ #include "searchli.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ 
+ #include <stdlib.h>
+ #include "mgstype.h"
+@@ -1105,6 +1108,9 @@ int Searchli_800D9040(Work *work)
+ 
+     Searchli_800D8DDC(prim->packs[0], tex, 2, 78, 78, 78, 3);
+     Searchli_800D8DDC(prim->packs[1], tex, 2, 78, 78, 78, 3);
++#ifdef MGS_GODOT_SCENE
++    MgsGodotRegisterGroundDecal(prim, tex->id);
++#endif
+     return 0;
+ }
+ 
+diff --git a/source/enemy/smoke.c b/source/enemy/smoke.c
+index 3957dd447..8cabc2be1 100644
+--- a/source/enemy/smoke.c
++++ b/source/enemy/smoke.c
+@@ -1,4 +1,7 @@
+ #include "smoke.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ 
+ #include "mgstype.h"
+ #include "libgv/libgv.h"
+@@ -201,6 +204,9 @@ int SmokeGetResources_800D2B0C(Work *work, int where)
+         {
+             s00a_smoke_800D2888(prim->packs[0], tex, 0x80);
+             s00a_smoke_800D2888(prim->packs[1], tex, 0x80);
++#ifdef MGS_GODOT_SCENE
++            MgsGodotRegisterEffect(prim, tex->id, 0, prim->prim_count);
++#endif
+             work->field_30 = GV_RandU(0x1FU);
+             work->field_3C = 0;
+             work->field_34 = 0;
+diff --git a/source/kojo/blooddrp.c b/source/kojo/blooddrp.c
+index 8fc25b286..6a88de0f5 100644
+--- a/source/kojo/blooddrp.c
++++ b/source/kojo/blooddrp.c
+@@ -11,6 +11,9 @@
+  */
+ 
+ #include <stdlib.h>
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ #include <sys/types.h>
+ #include <libgte.h>
+ #include <libgpu.h>
+@@ -104,6 +107,9 @@ void *NewBloodDrip( SVECTOR *pos, int size, int speed )
+ 
+     setSemiTrans( PACK0, 1 );
+     setSemiTrans( PACK1, 1 );
++#ifdef MGS_GODOT_SCENE
++    MgsGodotRegisterEffect( lpAct->prim, tex->id, 0, 1 );
++#endif
+ 
+     return (void *)lpAct;
+ }
+diff --git a/source/kojo/bloodhzd.c b/source/kojo/bloodhzd.c
+index 896fe877a..b71c91713 100644
+--- a/source/kojo/bloodhzd.c
++++ b/source/kojo/bloodhzd.c
+@@ -1,4 +1,7 @@
+ #include "game/game.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ #include <stdlib.h>
+ 
+ typedef struct
+@@ -118,6 +121,9 @@ void *RexNewBloodHazard(MATRIX *world, int width, int height, int size, short di
+             packet->clut = texture->clut;
+             setRGB0(packet, 0, 255, 255);
+         }
++#ifdef MGS_GODOT_SCENE
++        MgsGodotRegisterSubtractiveEffect(work->prims[i], texture->id, 0, 1);
++#endif
+         rotation.vx += base_rotation.vx - (width >> 1);
+         rotation.vy += base_rotation.vy - (height >> 1);
+         rotation.vz = base_rotation.vz;
+diff --git a/source/okajima/blood.c b/source/okajima/blood.c
+index 3ea9ef9ea..7ec771bfe 100644
+--- a/source/okajima/blood.c
++++ b/source/okajima/blood.c
+@@ -1,4 +1,7 @@
+ #include "blood.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ 
+ #include <sys/types.h>
+ #include <libgte.h>
+@@ -230,6 +233,9 @@ static int GetResources(Work *work, MATRIX *world, int count)
+ 
+     InitPacks(prim->packs[0], work->n_packs, tex, count);
+     InitPacks(prim->packs[1], work->n_packs, tex, count);
++#ifdef MGS_GODOT_SCENE
++    MgsGodotRegisterEffect(prim, tex->id, 0, prim->prim_count);
++#endif
+ 
+     work->time = 16;
+     return 0;
+diff --git a/source/okajima/blood_bl.c b/source/okajima/blood_bl.c
+index 4f2a47615..cb1525ce4 100644
+--- a/source/okajima/blood_bl.c
++++ b/source/okajima/blood_bl.c
+@@ -1,4 +1,7 @@
+ #include "blood_bl.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ 
+ #include <sys/types.h>
+ #include <libgte.h>
+@@ -184,6 +187,9 @@ static int GetResources(Work *work, int map)
+ 
+     pack0->tpage |= abr << 5;
+     pack1->tpage |= abr << 5;
++#ifdef MGS_GODOT_SCENE
++    MgsGodotRegisterSubtractiveEffect(prim, tex->id, 0, prim->prim_count);
++#endif
+ 
+     return 0;
+ }
+diff --git a/source/okajima/blood_cl.c b/source/okajima/blood_cl.c
+index 6363131f3..b352a3926 100644
+--- a/source/okajima/blood_cl.c
++++ b/source/okajima/blood_cl.c
+@@ -1,4 +1,7 @@
+ #include "blood_cl.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ 
+ #include <sys/types.h>
+ #include <libgte.h>
+@@ -165,6 +168,9 @@ static int GetResources(Work *work, int map)
+ 
+     packs0 = (POLY_FT4 *)prim->packs[0];
+     packs1 = (POLY_FT4 *)prim->packs[1];
++#ifdef MGS_GODOT_SCENE
++    MgsGodotRegisterSubtractiveEffect(prim, tex->id, 0, prim->prim_count);
++#endif
+ 
+     while (--n_prims >= 0)
+     {
+diff --git a/source/okajima/bullet.c b/source/okajima/bullet.c
+index 10e0cf4b0..a09cb1ada 100644
+--- a/source/okajima/bullet.c
++++ b/source/okajima/bullet.c
+@@ -1,4 +1,7 @@
+ #include "bullet.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ 
+ #include <sys/types.h>
+ #include <libgte.h>
+@@ -582,6 +585,9 @@ static int GetResources(Work *work, MATRIX *world, int color, int type, int side
+ 
+         InitPacks(prim->packs[0], tex, color);
+         InitPacks(prim->packs[1], tex, color);
++#ifdef MGS_GODOT_SCENE
++        MgsGodotRegisterLamp(prim, tex->id);
++#endif
+         InitTrail(work);
+     }
+ 
+diff --git a/source/okajima/claymore.c b/source/okajima/claymore.c
+index e574883fa..eaca58270 100644
+--- a/source/okajima/claymore.c
++++ b/source/okajima/claymore.c
+@@ -1,4 +1,7 @@
+ #include "claymore.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ 
+ #include <sys/types.h>
+ #include <libgte.h>
+@@ -345,6 +348,9 @@ STATIC int claymore_GetResources(Work *work, SVECTOR *new_field_24, SVECTOR *new
+         {
+             claymore_loader_helper_80073490(prim->packs[0], tex);
+             claymore_loader_helper_80073490(prim->packs[1], tex);
++#ifdef MGS_GODOT_SCENE
++            MgsGodotRegisterLamp(prim, tex->id);
++#endif
+             claymore_loader_helper2_800731F8(work);
+             retval = 0;
+         }
+diff --git a/source/okajima/dog/wolf_eye.c b/source/okajima/dog/wolf_eye.c
+index 21a7e3236..748261b7f 100644
+--- a/source/okajima/dog/wolf_eye.c
++++ b/source/okajima/dog/wolf_eye.c
+@@ -1,4 +1,7 @@
+ #include "game/game.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ 
+ /*---------------------------------------------------------------------------*/
+ 
+@@ -73,6 +76,9 @@ static int GetResources( Work *work, MATRIX *root, int *enable )
+ 
+     InitPacks( prim->packs[ 0 ], 1, tex );
+     InitPacks( prim->packs[ 1 ], 1, tex );
++#ifdef MGS_GODOT_SCENE
++    MgsGodotRegisterLamp( prim, tex->id );
++#endif
+ 
+     tex = DG_GetTexture( GV_StrCode( "wolf_eye_l" ) );
+     work->prim_l = prim = GM_MakePrim( DG_PRIM_ONESIDE | DG_PRIM_POLY_FT4, 1, work->verts_l, NULL );
+@@ -82,6 +88,9 @@ static int GetResources( Work *work, MATRIX *root, int *enable )
+ 
+     InitPacks( prim->packs[ 0 ], 1, tex );
+     InitPacks( prim->packs[ 1 ], 1, tex );
++#ifdef MGS_GODOT_SCENE
++    MgsGodotRegisterLamp( prim, tex->id );
++#endif
+ 
+     work->verts_r[ 0 ].vx = -55;
+     work->verts_r[ 0 ].vy = 50;
+diff --git a/source/okajima/guncame.c b/source/okajima/guncame.c
+index e1a87c9c5..da2bc6d98 100644
+--- a/source/okajima/guncame.c
++++ b/source/okajima/guncame.c
+@@ -1,4 +1,7 @@
+ #include "guncame.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ 
+ #include "mgstype.h"
+ #include "libdg/libdg.h"
+@@ -1278,6 +1281,9 @@ int GunCame_800C8E7C(Work *work)
+         {
+             GunCame_800C8E04(prim->packs[0], tex, 128);
+             GunCame_800C8E04(prim->packs[1], tex, 100);
++#ifdef MGS_GODOT_SCENE
++            MgsGodotRegisterLamp(prim, tex->id);
++#endif
+             return 0;
+         }
+     }
+diff --git a/source/okajima/spark.c b/source/okajima/spark.c
+index f0d3d42a0..5f8c2a446 100644
+--- a/source/okajima/spark.c
++++ b/source/okajima/spark.c
+@@ -1,4 +1,7 @@
+ #include "spark.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ 
+ #include <stdlib.h>
+ #include <sys/types.h>
+@@ -278,6 +281,9 @@ static int GetResources(Work *work, MATRIX *a2, int count)
+     spark_loader4_80074234(prim->packs[1], 8, tex);
+     SetSparkShade(prim->packs[0], 8, 0);
+     SetSparkShade(prim->packs[1], 8, 0);
++#ifdef MGS_GODOT_SCENE
++    MgsGodotRegisterLamp(prim, tex->id);
++#endif
+ 
+     work->f170_counter = 12;
+     return 0;
+diff --git a/source/okajima/splash.c b/source/okajima/splash.c
+index 6168a42a3..6de38192e 100644
+--- a/source/okajima/splash.c
++++ b/source/okajima/splash.c
+@@ -1,4 +1,7 @@
+ #include "splash.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ 
+ #include "mgstype.h"
+ #include "libgv/libgv.h"
+@@ -155,6 +158,9 @@ int SplashGetResources_800C8C6C(Work *work, MATRIX *mat, int rgb)
+ 
+     Splash_800C8AD8(prim->packs[0], 16, tex, rgb);
+     Splash_800C8AD8(prim->packs[1], 16, tex, rgb);
++#ifdef MGS_GODOT_SCENE
++    MgsGodotRegisterEffect(prim, tex->id, 0, prim->prim_count);
++#endif
+     work->time = 16;
+ 
+     return 0;
+diff --git a/source/takabe/gsplash.c b/source/takabe/gsplash.c
+index 47dab9244..209d67fbc 100644
+--- a/source/takabe/gsplash.c
++++ b/source/takabe/gsplash.c
+@@ -1,4 +1,7 @@
+ #include "gsplash.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ 
+ #include <stdlib.h>
+ #include "mgstype.h"
+@@ -238,6 +241,9 @@ int GsplashGetResources_800D3F14(Work *work, MATRIX *pos)
+     }
+ 
+     Gsplash_800D3CAC(prim->packs[0], prim->packs[1], work->n_prims, tex);
++#ifdef MGS_GODOT_SCENE
++    MgsGodotRegisterEffect(prim, tex->id, 0, prim->prim_count);
++#endif
+     return 0;
+ }
+ 
+diff --git a/source/takabe/lit_mdl.c b/source/takabe/lit_mdl.c
+index 53f24b395..59dbfd2b1 100644
+--- a/source/takabe/lit_mdl.c
++++ b/source/takabe/lit_mdl.c
+@@ -46,6 +46,11 @@ typedef struct _Work
+     unsigned char  field_390_normalFaceOffsets[144];
+     unsigned char  field_420_uvOffsets[288];
+     unsigned short field_540_materialOffsets[36];
++#ifdef MGS_GODOT_SCENE
++    /* Floor quads mirroring the light model, drawn by Godot as a world effect. */
++    DG_PRIM       *godot_prim;
++    SVECTOR        godot_verts[144];
++#endif
+ } Work;
+ 
+ #ifdef MGS_NATIVE
+@@ -170,6 +175,113 @@ void s01a_lit_mdl_800E26EC(Work *work)
+     mdl->ux = work->field_140_vertexIndexOffsets[48].vx;
+ }
+ 
++#ifdef MGS_GODOT_SCENE
++#define LIT_MDL_TEXTURE 0x59FC
++
++/* KMD faces are stored cyclically; POLY_FT4 swaps the last two corners. */
++static void LitMdlGodotVerts(Work *work)
++{
++    const SVECTOR *verts = work->field_140_vertexIndexOffsets;
++    const unsigned char *faces = work->field_2C8_faceIndexOffsets;
++    SVECTOR *out = work->godot_verts;
++    int face;
++
++    for (face = 0; face < 36; face++, faces += 4, out += 4)
++    {
++        out[0] = verts[faces[0]];
++        out[1] = verts[faces[1]];
++        out[2] = verts[faces[3]];
++        out[3] = verts[faces[2]];
++    }
++}
++
++static void LitMdlGodotPacks(Work *work)
++{
++    DG_TEX *tex = DG_GetTexture(LIT_MDL_TEXTURE);
++    int buffer, face, w, h;
++
++    w = tex->w + 1;
++    h = tex->h + 1;
++    for (buffer = 0; buffer < 2; buffer++)
++    {
++        POLY_FT4 *poly = work->godot_prim->packs[buffer];
++        const unsigned char *uv = work->field_420_uvOffsets;
++
++        for (face = 0; face < 36; face++, poly++, uv += 8)
++        {
++            setPolyFT4(poly);
++            setSemiTrans(poly, 1);
++            setRGB0(poly, 128, 128, 128);
++            poly->u0 = uv[0] * w / 256 + tex->off_x;
++            poly->v0 = uv[1] * h / 256 + tex->off_y;
++            poly->u1 = uv[2] * w / 256 + tex->off_x;
++            poly->v1 = uv[3] * h / 256 + tex->off_y;
++            poly->u2 = uv[6] * w / 256 + tex->off_x;
++            poly->v2 = uv[7] * h / 256 + tex->off_y;
++            poly->u3 = uv[4] * w / 256 + tex->off_x;
++            poly->v3 = uv[5] * h / 256 + tex->off_y;
++            poly->tpage = tex->tpage;
++            poly->clut = tex->clut;
++        }
++    }
++}
++
++/*
++ * DG shades this model with NCT, zero normals and an ambient back colour, so every
++ * face takes the actor's ambient colour; mirror it onto the effect packets.
++ */
++static void LitMdlGodotColors(Work *work)
++{
++    int buffer, face;
++    int r = work->field_48_light.t[0], g = work->field_48_light.t[1], b = work->field_48_light.t[2];
++
++    r = r < 0 ? 0 : (r > 255 ? 255 : r);
++    g = g < 0 ? 0 : (g > 255 ? 255 : g);
++    b = b < 0 ? 0 : (b > 255 ? 255 : b);
++    for (buffer = 0; buffer < 2; buffer++)
++    {
++        POLY_FT4 *poly = work->godot_prim->packs[buffer];
++
++        for (face = 0; face < 36; face++, poly++)
++        {
++            setRGB0(poly, r, g, b);
++        }
++    }
++}
++
++static int LitMdlGodotInit(Work *work)
++{
++    DG_TEX *tex;
++
++    work->godot_prim = NULL;
++    if (!MgsGodotSceneEnabled()) return 0;
++    tex = DG_GetTexture(LIT_MDL_TEXTURE);
++    if (tex == NULL) return 0;
++    work->godot_prim = GM_MakePrim(DG_PRIM_POLY_FT4, 36, work->godot_verts, NULL);
++    if (work->godot_prim == NULL) return -1;
++    LitMdlGodotVerts(work);
++    LitMdlGodotPacks(work);
++    work->godot_prim->world = DG_ZeroMatrix;
++    LitMdlGodotColors(work);
++    MgsGodotRegisterGroundLight(work->godot_prim, LIT_MDL_TEXTURE);
++    return 0;
++}
++
++static void LitMdlGodotAct(Work *work, int visible)
++{
++    if (work->godot_prim == NULL) return;
++    LitMdlGodotVerts(work);
++    LitMdlGodotColors(work);
++    work->godot_prim->world = work->field_88_root;
++    /* The effect replaces the model, which Godot only showed on the flat image. */
++    DG_InvisibleObjs(work->field_24_obj.objs);
++    if (visible)
++        DG_VisiblePrim(work->godot_prim);
++    else
++        DG_InvisiblePrim(work->godot_prim);
++}
++#endif
++
+ void s01a_lit_mdl_800E2928(Work *work)
+ {
+     int mat1;
+@@ -208,10 +320,16 @@ void s01a_lit_mdl_800E2928(Work *work)
+     {
+         DG_InvisibleObjs(work->field_24_obj.objs);
+     }
++#ifdef MGS_GODOT_SCENE
++    LitMdlGodotAct(work, DG_Chanls[1].eye.t[1] > work->field_AC);
++#endif
+ }
+ 
+ void s01a_lit_mdl_800E2ABC(Work *work)
+ {
++#ifdef MGS_GODOT_SCENE
++    GM_FreePrim(work->godot_prim);
++#endif
+     GM_FreeObject((OBJECT *)&work->field_24_obj);
+ }
+ 
+@@ -248,7 +366,11 @@ int s01a_lit_mdl_800E2ADC(Work *work, MATRIX *arg2, int arg3, int arg4, int rais
+     work->field_B4 = arg4;
+     work->field_B8 = arg4 / 6;
+     work->field_BC = arg4 / 6;
++#ifdef MGS_GODOT_SCENE
++    return LitMdlGodotInit(work);
++#else
+     return 0;
++#endif
+ }
+ 
+ void *s01a_lit_mdl_800E2C88(MATRIX *arg0, int arg1, int arg2, int arg3)
+diff --git a/source/weapon/rcm.c b/source/weapon/rcm.c
+index f8cc8dbe8..03b9eea47 100644
+--- a/source/weapon/rcm.c
++++ b/source/weapon/rcm.c
+@@ -1,4 +1,7 @@
+ #include "weapon.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ #ifdef MGS_NATIVE
+ #include "mgs_vr.h"
+ #endif
+@@ -241,6 +244,9 @@ static int GetResources(Work *work, OBJECT *root_obj, int unit)
+         {
+             SetLightTexture(prim->packs[0], tex);
+             SetLightTexture(prim->packs[1], tex);
++#ifdef MGS_GODOT_SCENE
++            MgsGodotRegisterLamp(prim, tex->id);
++#endif
+             prim->root = &root_obj->objs->objs[unit].world;
+             return 0;
+         }

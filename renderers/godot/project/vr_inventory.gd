@@ -1,14 +1,23 @@
 extends Node3D
-## VR body inventory: chest radar tablet, backpack, hip holsters, items and weapons held
-## in the hands, and empty-hand grabs. Child of the XROrigin3D; positions are origin-local.
+## VR body inventory: radar tablet behind the left shoulder, backpack, hip slots, items and
+## weapons held in the hands, and empty-hand grabs. Child of the XROrigin3D; positions are
+## origin-local.
 ##
-##  - Radar: a tablet on the chest. Grip near it to hold it; its screen turns on (live radar
-##    from the flat game image). Releasing it puts it back on the chest, screen off.
-##  - Backpack: reach behind the head or behind the hips and press the grip; the backpack stays
-##    in that hand and its screen shows owned items and weapons in 3D, six per page. With the
-##    other hand, hold the trigger and drag sideways to turn pages; grip on an entry to take it.
-##  - Holsters: a box on each hip, items left and weapons right. Dropping a picked object in its
-##    box holsters it there; dropping it anywhere else returns it to the backpack.
+##  - Body zones follow the torso, not the head (_update_body): looking around, a flinch or a
+##    hit does not move them. Entering one with an empty hand gives a light tick.
+##  - Radar: a tablet behind the neck. Either hand there and the grip takes it;
+##    its screen turns on (live radar from the flat game image). Releasing it puts it back,
+##    screen off.
+##  - Backpack: either hand anywhere else behind the body and the grip; the backpack stays
+##    in that hand and its screen shows owned items and weapons in 3D, six
+##    per page. With the other hand, hold the trigger and drag sideways to turn pages; grip on
+##    an entry to take it.
+##  - Slots: one on each hip, both alike: any weapon or item fits in either. While an object is
+##    held their green edges blink. Dropping it in a slot keeps it there (replacing what was
+##    in it, which goes back to the backpack); dropping it anywhere else returns it to the
+##    backpack. Weapons hang barrel down, grip to the back; items sit fitted inside the slot.
+##  - Prone (crawling, also in ducts): the slots are hidden and every weapon and item is put
+##    away, except the PSG1. Worn items stay on.
 ##  - Holding: grip holds (a weapon and an item, each in either hand), the trigger uses:
 ##    weapons fire (Square), items are switched on (equipped). Rations and medicine are used by
 ##    bringing them to the mouth; goggles, masks, box, bandana, camouflage and armour are put on
@@ -39,6 +48,12 @@ const TAPS_PER_SHAKE := 3
 const TAP_UP := 0.05
 const TAP_DOWN := 0.05
 const THROW_WINDOW := 0.35
+# Holding a guard still chokes him by itself: a Square press every AUTO_SQUEEZE_EVERY, up to
+# AUTO_SQUEEZES after the grab. With the grab press that is 9: his faint (10) reaches 0, so a
+# guard let go (or breaking free) lies knocked out instead of turning round and raising the
+# alarm. Ten presses snap his neck, so only shaking him kills.
+const AUTO_SQUEEZE_EVERY := 0.3
+const AUTO_SQUEEZES := 8
 const JOB_TIMEOUT := 2.5
 # Guard contact, shaped like his native target box (300 wide, 1000 up and down from his
 # centre): the hand may touch anywhere from his feet to his head, up to GUARD_REACH from his axis.
@@ -64,7 +79,30 @@ var radar_source: Texture2D
 var head: XRCamera3D
 var controllers := {}
 var hands := {}
-var holster := [-1, -1]
+# Hip slots (0 left, 1 right): {} or {"side": ITEM/WEAPON, "id": id}. Either takes anything.
+var holster: Array = [{}, {}]
+const SLOT_SIZE := Vector3(0.12, 0.17, 0.1)
+const SLOT_EDGE := 0.004
+# Items fill at most this share of the slot on every axis.
+const ITEM_FILL := 0.9
+const SLOT_BLINK_HZ := 1.5
+# Native stance (VR exchange, set by vr_rig.gd): 0 standing, 1 crouching, 2 prone (ducts too).
+const PRONE := 2
+const PSG1 := 9
+# Body (torso) facing: see _update_body.
+const BODY_TWIST := 40.0
+const BODY_DEADZONE := 8.0
+const BODY_SETTLE := 1.2
+const NECK_FORWARD := 0.08
+# Tablet behind the neck, at the nape (neck frame: x right, y up, z back), and its grab sphere:
+# a hand behind the neck, from the back of the head down to the top of the shoulder blades.
+const TABLET_SPOT := Vector3(0.0, -0.12, 0.06)
+const TABLET_REACH := 0.17
+# Behind this plane (metres behind the neck) is the back.
+const BACK_PLANE := 0.02
+var body_forward := Vector3.ZERO
+var stance := 0
+var slot_materials: Array = []
 var worn: Dictionary = {}
 var jobs: Array = []
 const KEEP := -2
@@ -131,28 +169,76 @@ func setup(vr_layer: int, view: Node3D, inventory_actions: Node, texture: Textur
 		add_child(lens)
 		lens.setup(layer)
 	for index in 2:
-		var box := MeshInstance3D.new()
-		var mesh := BoxMesh.new()
-		mesh.size = Vector3(0.14, 0.2, 0.12)
+		var slot := Node3D.new()
+		var edges := Node3D.new()
+		edges.name = "Edges"
 		var material := StandardMaterial3D.new()
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		material.albedo_color = Color(0.3, 0.9, 0.4, 0.18) if index == ITEM else Color(0.9, 0.5, 0.2, 0.18)
-		mesh.material = material
-		box.mesh = mesh
-		box.layers = layer
-		box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(box)
-		holster_boxes.append(box)
+		material.albedo_color = Color(0.25, 1.0, 0.35, 0.9)
+		_build_edges(edges, material)
+		slot.add_child(edges)
+		add_child(slot)
+		holster_boxes.append(slot)
+		slot_materials.append(material)
+
+## The twelve edges of a slot: thin green bars, no faces.
+func _build_edges(parent: Node3D, material: Material) -> void:
+	var half := SLOT_SIZE / 2.0
+	for axis in 3:
+		var a := (axis + 1) % 3
+		var b := (axis + 2) % 3
+		for corner in 4:
+			var bar := MeshInstance3D.new()
+			var mesh := BoxMesh.new()
+			var size := Vector3.ONE * SLOT_EDGE
+			size[axis] = SLOT_SIZE[axis] + SLOT_EDGE
+			mesh.size = size
+			mesh.material = material
+			bar.mesh = mesh
+			var at := Vector3.ZERO
+			at[a] = half[a] * (1.0 if corner & 1 else -1.0)
+			at[b] = half[b] * (1.0 if corner & 2 else -1.0)
+			bar.position = at
+			bar.layers = layer
+			bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			parent.add_child(bar)
 
 ## ---------------------------------------------------------------- body anchors
 
+static func _flat_forward(basis: Basis) -> Vector3:
+	var forward := -basis.z
+	forward.y = 0
+	if forward.length_squared() < 1e-4:
+		# Looking straight up or down: the head's up (or down) points where the face is.
+		forward = basis.y if basis.z.y > 0.0 else -basis.y
+		forward.y = 0
+	return forward.normalized() if forward.length_squared() > 1e-4 else Vector3.FORWARD
+
+## The torso's facing, as VR games estimate it (Alyx, Boneworks): looking around does not turn
+## the body. It follows the head only when the head turns past BODY_TWIST, and settles back
+## behind it at BODY_SETTLE while the head stays turned less (so a flinch, a hit or a glance
+## over the shoulder leaves the back, shoulders and hips where they were).
+func _update_body(delta: float) -> void:
+	var looking := _flat_forward(head.transform.basis)
+	if body_forward == Vector3.ZERO:
+		body_forward = looking
+		return
+	var twist := body_forward.signed_angle_to(looking, Vector3.UP)
+	var limit := deg_to_rad(BODY_TWIST)
+	if absf(twist) > limit:
+		body_forward = body_forward.rotated(Vector3.UP, twist - signf(twist) * limit)
+	elif absf(twist) > deg_to_rad(BODY_DEADZONE):
+		body_forward = body_forward.rotated(Vector3.UP, twist * clampf(BODY_SETTLE * delta, 0.0, 1.0))
+	body_forward = body_forward.normalized()
+
 func _yaw_frame() -> Transform3D:
 	var local := head.transform
-	var forward := -local.basis.z
-	forward.y = 0
-	forward = forward.normalized() if forward.length_squared() > 1e-4 else Vector3.FORWARD
-	return Transform3D(Basis.looking_at(forward, Vector3.UP), local.origin)
+	var forward := body_forward if body_forward != Vector3.ZERO else _flat_forward(local.basis)
+	# Turning about the neck, not the eyes: the eyes sit NECK_FORWARD in front of it.
+	var neck := local.origin + local.basis * Vector3(0, 0, NECK_FORWARD)
+	neck.y = local.origin.y
+	return Transform3D(Basis.looking_at(forward, Vector3.UP), neck)
 
 func _body_point(offset: Vector3, height_ratio: float = -1.0) -> Vector3:
 	var frame := _yaw_frame()
@@ -160,30 +246,85 @@ func _body_point(offset: Vector3, height_ratio: float = -1.0) -> Vector3:
 	if height_ratio >= 0.0: point.y = maxf(head.transform.origin.y * height_ratio, 0.25)
 	return point
 
-func _chest() -> Transform3D:
+## The radar tablet at rest: behind the neck (hidden until a hand takes it).
+func _shoulder() -> Transform3D:
 	var frame := _yaw_frame()
-	var position := _body_point(Vector3(0.0, -0.36, -0.16))
-	return Transform3D(frame.basis * Basis(Vector3.RIGHT, deg_to_rad(-60)), position)
+	return Transform3D(frame.basis, _body_point(TABLET_SPOT))
 
+## The tablet's grab zone: a sphere behind the neck (either hand). It wins over
+## the backpack, which takes everything else behind the body.
+func _at_shoulder(position: Vector3) -> bool:
+	return position.distance_to(_body_point(TABLET_SPOT)) < TABLET_REACH
+
+## Slot 0 on the left hip, slot 1 on the right.
 func _hip(index: int) -> Vector3:
-	return _body_point(Vector3(-0.21 if index == ITEM else 0.21, 0, -0.04), 0.55)
+	return _body_point(Vector3(-0.21 if index == 0 else 0.21, 0, -0.04), 0.55)
 
+func _slot_of(object_side: int, id: int) -> int:
+	for index in 2:
+		var slot: Dictionary = holster[index]
+		if not slot.is_empty() and int(slot.side) == object_side and int(slot.id) == id: return index
+	return -1
+
+## The slot whose box the hand is in, -1 for none.
+func _slot_near(position: Vector3, reach: float) -> int:
+	var best := -1
+	for index in 2:
+		var distance := position.distance_to(_hip(index))
+		if distance < reach and (best < 0 or distance < position.distance_to(_hip(best))): best = index
+	return best
+
+func _unstow(object_side: int, id: int) -> void:
+	for index in 2:
+		if _slot_of(object_side, id) == index: holster[index] = {}
+
+## Puts an object in a slot without a hand: a free one (weapons try the right first, items the
+## left), else the one holding the same kind.
+func _stow(object_side: int, id: int) -> void:
+	if _slot_of(object_side, id) >= 0: return
+	var order := [1, 0] if object_side == WEAPON else [0, 1]
+	for index in order:
+		if (holster[index] as Dictionary).is_empty():
+			holster[index] = {"side": object_side, "id": id}
+			return
+	for index in order:
+		if int(holster[index].side) == object_side:
+			holster[index] = {"side": object_side, "id": id}
+			return
+
+## Prone (crawling, ducts): only the PSG1 can be held; nothing else is out.
+func _allowed(object_side: int, id: int) -> bool:
+	return stance != PRONE or (object_side == WEAPON and id == PSG1)
+
+func prone() -> bool:
+	return stance == PRONE
+
+## The backpack: anywhere behind the body (back, shoulders, behind the head, low back), as a
+## large forgiving zone; the tablet's sphere and the hip slots are carved out of it.
 func _behind_body(position: Vector3) -> bool:
-	var frame := _yaw_frame()
-	var local := frame.affine_inverse() * position
-	# Behind the head plane: above the shoulders, or low at the hips.
-	return local.z > 0.04 and (local.y > -0.25 or position.y < head.transform.origin.y * 0.62)
+	var local := _yaw_frame().affine_inverse() * position
+	return local.z > BACK_PLANE and local.y < 0.3 and position.y > head.transform.origin.y * 0.3
+
+## What an empty hand at this point would take: "radar", "backpack" or "".
+func _zone(position: Vector3) -> String:
+	if _at_shoulder(position): return "radar"
+	if position.distance_to(_hip(0)) < REACH * 1.3 or position.distance_to(_hip(1)) < REACH * 1.3: return ""
+	return "backpack" if _behind_body(position) else ""
 
 ## A hand at the face or on top of the head (where worn items are taken off), never behind it.
 func _on_head(position: Vector3) -> bool:
 	if position.distance_to(_face()) < FACE_REACH: return true
-	return (_yaw_frame().affine_inverse() * position).z < 0.1 and position.distance_to(_body_point(Vector3(0, 0.1, 0.02))) < FACE_REACH
+	return (_head_frame().affine_inverse() * position).z < 0.1 and position.distance_to(_head_frame() * Vector3(0, 0.1, 0.02)) < FACE_REACH
+
+## The face turns with the head (not with the torso): level frame at the eyes.
+func _head_frame() -> Transform3D:
+	return Transform3D(Basis.looking_at(_flat_forward(head.transform.basis), Vector3.UP), head.transform.origin)
 
 func _mouth() -> Vector3:
-	return _body_point(Vector3(0, -0.09, -0.07))
+	return _head_frame() * Vector3(0, -0.09, -0.07)
 
 func _face() -> Vector3:
-	return _body_point(Vector3(0, -0.02, -0.08))
+	return _head_frame() * Vector3(0, -0.02, -0.08)
 
 var palms := {"left": Vector3.ZERO, "right": Vector3.ZERO}
 # The VR gloves (vr_hand.gd): items and the radar sit in them on their vr_grips.json poses.
@@ -296,7 +437,8 @@ static func _name(side: int, id: int) -> String:
 	if side == WEAPON: return WEAPON_NAMES[id] if id >= 0 and id < WEAPON_NAMES.size() else "?"
 	return ITEM_NAMES[id] if id >= 0 and id < ITEM_NAMES.size() else "?"
 
-static func _fit(view: Node3D, size: float) -> void:
+## The view's contents' box in the view's own frame (its own transform left out).
+static func _bounds(view: Node3D) -> AABB:
 	var box := AABB()
 	var first := true
 	for mesh in view.find_children("*", "MeshInstance3D", true, false):
@@ -310,8 +452,31 @@ static func _fit(view: Node3D, size: float) -> void:
 		var aabb: AABB = chain * (mesh as MeshInstance3D).get_aabb()
 		box = aabb if first else box.merge(aabb)
 		first = false
-	var longest := box.get_longest_axis_size() if not first else size
+	return box
+
+static func _fit(view: Node3D, size: float) -> void:
+	var box := _bounds(view)
+	var longest := box.get_longest_axis_size() if box.has_volume() else size
 	view.scale = Vector3.ONE * (size / longest if longest > 0.0 else 1.0)
+
+## How an object sits in a slot (slot frame: x right, y up, z back). Weapons hang barrel
+## (-Z) down and grip (-Y) back, held at their grip; items are centred and shrunk to fit inside.
+static func _slot_pose(view: Node3D, object_side: int, id: int) -> Transform3D:
+	if view.has_meta("slot_pose"): return view.get_meta("slot_pose")
+	var bounds := _bounds(view)
+	var pose := Transform3D.IDENTITY
+	if object_side == WEAPON:
+		var turn := Basis(Vector3.RIGHT, deg_to_rad(-90))
+		var anchor := bounds.get_center()
+		if VrGuns.has_model(id): anchor = VrGuns.gun_in_hand(id).affine_inverse().origin
+		pose = Transform3D(turn, -(turn * anchor))
+	else:
+		var fill := 1.0
+		for axis in 3:
+			if bounds.size[axis] > 1e-4: fill = minf(fill, SLOT_SIZE[axis] * ITEM_FILL / bounds.size[axis])
+		pose = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * fill), -bounds.get_center() * fill)
+	view.set_meta("slot_pose", pose)
+	return pose
 
 func _set_view(holder: Node3D, current: Node3D, side: int, id: int) -> Node3D:
 	if id < 0:
@@ -367,6 +532,7 @@ func _run_jobs(_now: float) -> void:
 func update(active: bool, now: float, delta: float, magazine_busy: Callable) -> int:
 	gameplay = active
 	face_direction = Vector3.ZERO
+	_update_body(delta)
 	_run_jobs(now)
 	visible = active
 	shot_clock = now
@@ -396,6 +562,7 @@ func update(active: bool, now: float, delta: float, magazine_busy: Callable) -> 
 		var holding_again := holding_weapon()
 		if not holding_again and _equipped(WEAPON) == pending_unequip: _queue("equip", WEAPON, -1)
 		pending_unequip = -1
+	_enforce_prone()
 	var bits := 0
 	var backpack_hand := ""
 	for side in ["left", "right"]:
@@ -411,15 +578,30 @@ func update(active: bool, now: float, delta: float, magazine_busy: Callable) -> 
 func _adopt_equipped() -> void:
 	var weapon := _equipped(WEAPON)
 	if weapon >= 0 and not _in_hand(WEAPON, weapon):
-		holster[WEAPON] = weapon
+		_stow(WEAPON, weapon)
 		_queue("equip", WEAPON, -1)
 	var item := _equipped(ITEM)
 	if item >= 0 and not worn.has(item) and not _in_hand(ITEM, item):
 		if WEARABLES.has(item):
 			worn[item] = true
 		else:
-			holster[ITEM] = item
+			_stow(ITEM, item)
 			_queue("equip", ITEM, -1)
+
+## Lying down (or in a duct): every held object but the PSG1 is put away, as if let go.
+func _enforce_prone() -> void:
+	if stance != PRONE: return
+	for side in hands:
+		var hand: Dictionary = hands[side]
+		if hand.state == "object" and not _allowed(int(hand.side), int(hand.id)):
+			hand.erase("by_trigger")
+			_release(side, Vector3(INF, INF, INF))
+	# Drawn without a hand (e.g. just before lying down): put away too.
+	if _equipped(WEAPON) >= 0 and _equipped(WEAPON) != PSG1 and not _in_hand(WEAPON, _equipped(WEAPON)) and pending_unequip < 0:
+		_queue("equip", WEAPON, -1)
+	var item := _equipped(ITEM)
+	if item >= 0 and not worn.has(item) and not _in_hand(ITEM, item):
+		_queue("equip", ITEM, -1)
 
 func _release_all() -> void:
 	for side in hands:
@@ -443,6 +625,11 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 	hand["velocity"] = (position - previous) / delta if delta > 0.0 else Vector3.ZERO
 	hand["position"] = position
 	if not controller.get_has_tracking_data(): return 0
+	# Feel the zones: a light tick when the empty hand enters the tablet's or the backpack's.
+	var zone := _zone(position) if hand.state == "empty" else ""
+	if zone != String(hand.get("zone", "")) and not zone.is_empty():
+		controller.trigger_haptic_pulse(&"haptic", 0.0, 0.3 if zone == "radar" else 0.15, 0.03, 0.0)
+	hand["zone"] = zone
 	var other := "left" if side == "right" else "right"
 	if hand.state == "empty" and hands[other].state == "grab" and (grip_pressed or trigger_pressed):
 		# The second hand joins the grab: both hands hold the guard.
@@ -472,6 +659,8 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 				hands[other]["grab_since"] = hand.grab_since
 				hands[other]["taps"] = 0
 				hands[other]["swing_at"] = hand.get("swing_at", -10.0)
+				hands[other]["auto_squeezes"] = hand.get("auto_squeezes", AUTO_SQUEEZES)
+				hands[other]["next_squeeze"] = hand.get("next_squeeze", 0.0)
 				hand.state = "empty"
 			else:
 				return _end_grab(side, hand, now)
@@ -531,7 +720,7 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 					_queue("equip", ITEM, hand.id)
 					controller.trigger_haptic_pulse(&"haptic", 0.0, 0.5, 0.1, 0.0)
 					hand.state = "empty"
-					if holster[ITEM] == hand.id: holster[ITEM] = -1
+					_unstow(ITEM, hand.id)
 				elif EYE_DEVICES.has(hand.id) and not (lens != null and VrLens.has_optic(hand.id)):
 					# Scope / camera: on while held at the eye, off when lowered.
 					var at_eye := position.distance_to(_face()) < FACE_REACH
@@ -548,18 +737,21 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 func _grab(side: String, position: Vector3, backpack_hand: String, now: float) -> void:
 	var hand: Dictionary = hands[side]
 	hand.erase("used")
-	# Radar tablet on the chest.
-	if position.distance_to(_chest().origin) < REACH:
+	# Radar tablet behind the neck (either hand).
+	if _zone(position) == "radar":
 		hand.state = "radar"
 		return
-	# Holstered item (left hip) or weapon (right hip) first: the hips win over the backpack.
+	# Whatever sits in the slot the hand is in (either hip, any kind): the hips win over the
+	# backpack.
 	for index in 2:
-		if holster[index] >= 0 and position.distance_to(_hip(index)) < REACH and _hand_with(index).is_empty():
-			_hold(side, index, holster[index], "hip")
+		var slot: Dictionary = holster[index]
+		if slot.is_empty() or position.distance_to(_hip(index)) >= REACH: continue
+		if _hand_with(int(slot.side)).is_empty() and _allowed(int(slot.side), int(slot.id)):
+			_hold(side, int(slot.side), int(slot.id), "hip")
 			return
-	# Backpack behind the head or hips (but not at a holster).
-	var at_hip := position.distance_to(_hip(ITEM)) < REACH * 1.3 or position.distance_to(_hip(WEAPON)) < REACH * 1.3
-	if backpack_hand.is_empty() and not at_hip and _behind_body(position):
+	# Backpack behind the head or hips (but not at a slot).
+	var at_hip := position.distance_to(_hip(0)) < REACH * 1.3 or position.distance_to(_hip(1)) < REACH * 1.3
+	if backpack_hand.is_empty() and not at_hip and _zone(position) == "backpack":
 		hand.state = "backpack"
 		return
 	# Entry on the open backpack screen.
@@ -572,11 +764,14 @@ func _grab(side: String, position: Vector3, backpack_hand: String, now: float) -
 				worn.erase(entry.id)
 				_queue("equip", entry.side, -1)
 				(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.3, 0.05, 0.0)
+			elif not _allowed(int(entry.side), int(entry.id)):
+				# Prone / in a duct: only the PSG1 comes out.
+				(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.15, 0.03, 0.0)
 			elif _hand_with(entry.side).is_empty():
 				_hold(side, entry.side, entry.id, "backpack")
 			else:
-				# A hand already holds one of that kind: the entry goes straight to its holster.
-				holster[int(entry.side)] = int(entry.id)
+				# A hand already holds one of that kind: the entry goes straight to a slot.
+				_stow(int(entry.side), int(entry.id))
 				(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.3, 0.05, 0.0)
 			return
 		# Grip on the panel but not on a card: nothing (no guard grab through the screen).
@@ -603,6 +798,8 @@ func _reach_grab(side: String, position: Vector3, now: float) -> void:
 		hand["grab_since"] = now
 		hand["gap_until"] = 0.0
 		hand["throw_at"] = -1.0
+		hand["auto_squeezes"] = 0
+		hand["next_squeeze"] = now + 0.1 + AUTO_SQUEEZE_EVERY
 
 ## The hand that holds a weapon / an item, "" for none (the game equips one of each).
 func _hand_with(object_side: int) -> String:
@@ -632,12 +829,15 @@ func _release(side: String, position: Vector3) -> void:
 	if hand.state == "object":
 		var object_side: int = hand.side
 		var id: int = hand.id
-		if position.distance_to(_hip(object_side)) < REACH * 1.2:
-			holster[object_side] = id
-		elif hand.source == "hip" and holster[object_side] == id:
-			pass # back to its hip
-		elif holster[object_side] == id:
-			holster[object_side] = -1
+		var target := _slot_near(position, REACH * 1.2) if stance != PRONE else -1
+		if target >= 0:
+			# Into this slot (either one, any kind); what was in it goes back to the backpack.
+			_unstow(object_side, id)
+			holster[target] = {"side": object_side, "id": id}
+		elif hand.source == "hip" and _slot_of(object_side, id) >= 0:
+			pass # back to its slot
+		else:
+			_unstow(object_side, id)
 		# The hand is left empty: put the weapon away, switch the held item off (not worn ones).
 		if object_side == WEAPON and _equipped(WEAPON) == id:
 			if keep_weapon.is_valid() and bool(keep_weapon.call()): pending_unequip = id
@@ -725,6 +925,10 @@ func _update_grab(side: String, hand: Dictionary, now: float) -> int:
 		hand["taps"] = int(hand.get("taps", 0)) + TAPS_PER_SHAKE
 		hand["next_shake"] = now + 0.1
 		controller.trigger_haptic_pulse(&"haptic", 0.0, 0.5, 0.05, 0.0)
+	if int(hand.get("auto_squeezes", AUTO_SQUEEZES)) < AUTO_SQUEEZES and now >= float(hand.get("next_squeeze", 0.0)):
+		hand["taps"] = int(hand.get("taps", 0)) + 1
+		hand["auto_squeezes"] = int(hand.auto_squeezes) + 1
+		hand["next_squeeze"] = now + AUTO_SQUEEZE_EVERY
 	# Tap = Square up for a moment, then down again (the game counts the press).
 	if now < float(hand.get("tap_until", 0.0)):
 		return 0 if bool(hand.get("tap_up", false)) else PadBits.SQUARE
@@ -804,12 +1008,15 @@ func _update_lens(delta: float) -> void:
 	lens.hide_lens()
 
 func _place_static(now: float) -> void:
-	# Radar: on the chest unless a hand holds it.
+	# Radar: behind the neck unless a hand holds it.
 	var radar_hand := ""
 	for side in hands:
 		if hands[side].state == "radar": radar_hand = side
+	# At rest it is hidden: on the back it is never in sight, and looking down it must not
+	# show under the chin as if on the chest.
+	radar.visible = not radar_hand.is_empty()
 	if radar_hand.is_empty():
-		radar.transform = _chest().scaled_local(Vector3.ONE * world_scale)
+		radar.transform = _shoulder().scaled_local(Vector3.ONE * world_scale)
 	else:
 		var controller: XRController3D = controllers[radar_hand]
 		var grip := _item_grip(radar_hand, RADAR_GRIP)
@@ -837,24 +1044,34 @@ func _place_static(now: float) -> void:
 		facing.y = 0
 		if facing.length_squared() > 1e-4:
 			backpack.transform = Transform3D(Basis.looking_at(-facing.normalized(), Vector3.UP), at + Vector3(0, 0.12, 0) * world_scale).scaled_local(Vector3.ONE * world_scale)
-	# Hip holsters: boxes and what they hold, unless that object is in a hand.
-	var in_hand := [-1, -1]
+	# Hip slots: green edges blinking while an object is held (steady when the hand is in one),
+	# and what each holds, unless that object is in a hand. Prone (crawling, ducts) they are
+	# hidden: only a PSG1 in a slot still shows.
+	var in_hand: Array = []
+	var holding_hands: Array = []
 	for side in hands:
-		if hands[side].state == "object": in_hand[hands[side].side] = hands[side].id
-	var picking: bool = in_hand[ITEM] >= 0 or in_hand[WEAPON] >= 0
+		if hands[side].state == "object":
+			in_hand.append({"side": int(hands[side].side), "id": int(hands[side].id)})
+			holding_hands.append(side)
+	var picking := not in_hand.is_empty() and stance != PRONE
+	var blink := 0.35 + 0.55 * (0.5 + 0.5 * sin(now * TAU * SLOT_BLINK_HZ))
 	for index in 2:
-		var box: MeshInstance3D = holster_boxes[index]
-		# The target boxes show while an object is held; the holstered object always shows.
-		box.transparency = 0.0 if picking else 1.0
+		var box: Node3D = holster_boxes[index]
 		box.position = _hip(index)
 		box.rotation = _yaw_frame().basis.get_euler()
 		box.scale = Vector3.ONE * world_scale
-		var shown: int = holster[index] if holster[index] != in_hand[index] else -1
-		holster_views[index] = _set_view(box, holster_views[index], index, shown)
+		var inside := false
+		for side in holding_hands:
+			if _slot_near(_hand_position(side), REACH * 1.2) == index: inside = true
+		(box.get_node("Edges") as Node3D).visible = picking
+		var edge_material: StandardMaterial3D = slot_materials[index]
+		edge_material.albedo_color = Color(0.25, 1.0, 0.35, 1.0 if inside else blink)
+		var slot: Dictionary = holster[index]
+		var shown := not slot.is_empty() and not in_hand.has(slot) and (stance != PRONE or _allowed(int(slot.side), int(slot.id)))
+		holster_views[index] = _set_view(box, holster_views[index], int(slot.side) if shown else ITEM, int(slot.id) if shown else -1)
 		if holster_views[index] != null:
-			(holster_views[index] as Node3D).position = Vector3.ZERO
-			(holster_views[index] as Node3D).scale = Vector3.ONE
-			(holster_views[index] as Node3D).rotation = Vector3(0, 0, deg_to_rad(90)) if index == WEAPON else Vector3.ZERO
+			var view: Node3D = holster_views[index]
+			view.transform = _slot_pose(view, int(slot.side), int(slot.id))
 
 class PadBits:
 	const SQUARE := 1 << 7

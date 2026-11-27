@@ -108,6 +108,7 @@ func run() -> void:
 	for _quad in 64: burst.append_array(payload(2).slice(4))
 	check(effects.update_effects(burst, 0, "d00a", materials).is_empty(), "Particle burst rejected")
 	check(effects.batches[TEXTURE].node == batch.node, "A particle burst rebuilt the reserved mesh during playback")
+	check_subtractive_grouping()
 	await check_overlapping_effects()
 	await check_fog_fade()
 	await check_original_surface()
@@ -183,6 +184,21 @@ func check_authored_effect() -> void:
 	materials.effect_materials.definitions.erase(TEXTURE)
 	reset_batch(TEXTURE)
 	light.show()
+
+func check_subtractive_grouping() -> void:
+	# A texture drawn both additively and subtractively in one frame keeps one batch per mode.
+	var mixed := PackedInt32Array([2]).to_byte_array()
+	mixed.append_array(payload(2).slice(4))
+	mixed.append_array(payload(3).slice(4))
+	check(effects.update_effects(mixed, 0, "d00a", materials).is_empty(), "Mixed additive and subtractive quads rejected")
+	var subtractive_identity := TEXTURE + WorldEffects.SUBTRACT_SUFFIX
+	check(effects.batches.has(subtractive_identity) and effects.batches[subtractive_identity].node.visible, "Subtractive quad did not get its own batch")
+	check(effects.batches[TEXTURE].node.visible, "Additive quad lost its batch beside a subtractive one")
+	if effects.batches.has(subtractive_identity):
+		check(effects.batches[subtractive_identity].material.shader == WorldEffects.FOOTPRINT_SHADER, "Subtractive quad did not use the subtractive shader")
+		check(effects.batches[subtractive_identity].material.get_shader_parameter("quad_count") == 1, "Subtractive batch took the wrong quads")
+	check(effects.batches[TEXTURE].material.get_shader_parameter("quad_count") == 1, "Additive batch took the wrong quads")
+	check(effects.update_effects(PackedInt32Array([0]).to_byte_array(), 0, "d00a", materials).is_empty(), "Empty effect frame rejected")
 
 func check_overlapping_effects() -> void:
 	check(effects.update_effects(payload(2, 0.4), 0, "d00a", materials).is_empty(), "Single particle rejected")

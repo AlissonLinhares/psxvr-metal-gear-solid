@@ -280,6 +280,8 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 			if native_facing.length_squared() > 0: facing = (native_facing * NATIVE_TO_GODOT).normalized()
 			var floor := payload.decode_s32(28)
 			var stance := payload.decode_u32(112) if payload.size() >= 116 else 0
+			# Prone / in a duct: the hip slots hide and only the PSG1 stays out (vr_inventory.gd).
+			inventory.stance = stance
 			if floor > -32000 and stance == 0:
 				# Snake's standing eye height, measured only while he stands on a known floor.
 				var height := float(native_eye.y - floor)

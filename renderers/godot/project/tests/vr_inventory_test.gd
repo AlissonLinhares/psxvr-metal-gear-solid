@@ -1,6 +1,6 @@
 extends SceneTree
-## VR body inventory (vr_inventory.gd): grabbing/choking/throwing, holster priority over the
-## backpack, backpack entries for the hand that holds the backpack, model fitting.
+## VR body inventory (vr_inventory.gd): grabbing/choking/throwing, slot priority over the
+## backpack, equal hip slots, prone limits, tablet behind the shoulder, backpack entries for the hand that holds the backpack, model fitting.
 
 var failures := 0
 
@@ -44,6 +44,26 @@ func run() -> void:
 	hand.state = "grab"
 	hand.swing_at = now - 2.0
 	check(inventory._end_grab("right", hand, now) == 0, "Letting go without a swing threw")
+	# Holding a guard still chokes him out (9 presses: faint 10 -> 0) but never snaps his neck (10).
+	hand.state = "grab"
+	hand.grab_since = 10.0
+	hand.velocity = Vector3.ZERO
+	hand.taps = 0
+	hand.tap_until = 0.0
+	hand.tap_up = false
+	hand.swing_velocity = Vector3.ZERO
+	hand.auto_squeezes = 0
+	hand.next_squeeze = 10.0 + 0.1 + inventory.AUTO_SQUEEZE_EVERY
+	presses = 0
+	last = 0
+	now = 10.0
+	for frame in 360:
+		now += 1.0 / 90.0
+		var held_square: int = inventory._update_grab("right", hand, now) & (1 << 7)
+		if held_square and not last: presses += 1
+		last = held_square
+	check(presses == 9, "Holding a guard still for 4 s gave %d Square presses, not 9" % presses)
+	hand.state = "empty"
 	# Reaching for a guard: his shoulder at arm's length grabs, empty air beside or above him does not.
 	inventory.targets = [Vector3(0, 1.0, -1.0)]
 	hand.state = "empty"
@@ -56,14 +76,14 @@ func run() -> void:
 	check(hand.state == "empty", "A hand above the guard's head grabbed him")
 	inventory.targets = []
 	hand.state = "empty"
-	# A hand at the right hip takes the holstered weapon, never the backpack.
-	inventory.holster[1] = 1
+	# A hand at the right hip takes the slotted weapon, never the backpack.
+	inventory.holster[1] = {"side": 1, "id": 1}
 	var hip: Vector3 = inventory._hip(1)
 	inventory._grab("right", hip, "", now)
 	check(inventory.hands.right.state == "object" and inventory.hands.right.id == 1, "Hip holster lost to the backpack")
 	inventory.hands.right.state = "empty"
 	# Backpack in the right hand: a weapon picked with the left goes to the right holster.
-	inventory.holster[1] = -1
+	inventory.holster[1] = {}
 	inventory.hands.right.state = "backpack"
 	var slot: Dictionary = inventory.backpack.slots[0]
 	slot.entry = {"side": 1, "id": 0, "quantity": 12}
@@ -76,18 +96,95 @@ func run() -> void:
 	inventory.hands.right.id = 0
 	slot.entry = {"side": 1, "id": 1, "quantity": 12}
 	inventory._grab("right", (slot.node as Node3D).position, "left", now)
-	check(inventory.holster[1] == 1 and inventory.hands.right.id == 0, "Second weapon did not go to the holster")
+	check(inventory._slot_of(1, 1) >= 0 and inventory.hands.right.id == 0, "Second weapon did not go to a slot")
 	# Items in the right hand, weapons from the hip with the left.
 	inventory.hands.left.state = "empty"
 	inventory.hands.right.state = "empty"
-	inventory.holster[0] = 13
+	inventory.holster = [{"side": 0, "id": 13}, {"side": 1, "id": 1}]
 	inventory._grab("right", inventory._hip(0), "", now)
 	check(inventory.hands.right.state == "object" and inventory.hands.right.side == 0, "Right hand could not take the holstered item")
 	inventory._grab("left", inventory._hip(1), "", now)
 	check(inventory.weapon_hand() == "left" and inventory.holding_weapon(), "Left hand could not take the holstered weapon")
 	inventory.hands.left.state = "empty"
 	inventory.hands.right.state = "empty"
-	inventory.holster = [-1, -1]
+	inventory.holster = [{}, {}]
+	# Both slots alike: medicine in the right slot, a weapon in the left one.
+	inventory.holster = [{"side": 1, "id": 0}, {"side": 0, "id": 14}]
+	inventory._grab("left", inventory._hip(1), "", now)
+	check(inventory.hands.left.state == "object" and inventory.hands.left.side == 0 and inventory.hands.left.id == 14, "Item not taken from the right slot")
+	inventory._grab("right", inventory._hip(0), "", now)
+	check(inventory.weapon_hand() == "right" and inventory.hands.right.id == 0, "Weapon not taken from the left slot")
+	# Dropping the weapon in the right slot (where the medicine was) keeps it there.
+	inventory._release("right", inventory._hip(1))
+	check(inventory._slot_of(1, 0) == 1 and inventory._slot_of(0, 14) == -1, "Weapon not kept in the right slot")
+	inventory._release("left", inventory._hip(0))
+	check(inventory._slot_of(0, 14) == 0 and inventory._slot_of(1, 0) == 1, "Item not kept in the left slot")
+	# Dropped away from the slots: back to the backpack.
+	inventory._grab("left", inventory._hip(0), "", now)
+	inventory._release("left", Vector3(3, 3, 3))
+	check(inventory._slot_of(0, 14) == 0, "An object taken from its slot did not go back to it")
+	inventory.hands.left.state = "object"
+	inventory.hands.left.side = 0
+	inventory.hands.left.id = 13
+	inventory.hands.left.source = "backpack"
+	inventory._release("left", Vector3(3, 3, 3))
+	check(inventory._slot_of(0, 13) == -1, "An object dropped in the air went to a slot")
+	# Prone (ducts too): nothing comes out of a slot or the backpack but the PSG1, and what
+	# a hand holds is put away.
+	inventory.stance = 2
+	inventory._grab("left", inventory._hip(0), "", now)
+	check(inventory.hands.left.state != "object", "Prone, an item came out of its slot")
+	inventory.holster[1] = {"side": 1, "id": 9}
+	inventory._grab("right", inventory._hip(1), "", now)
+	check(inventory.weapon_hand() == "right" and inventory.hands.right.id == 9, "Prone, the PSG1 did not come out")
+	inventory.hands.left.state = "object"
+	inventory.hands.left.side = 0
+	inventory.hands.left.id = 14
+	inventory.hands.left.source = "hip"
+	inventory._enforce_prone()
+	check(inventory.hands.left.state == "empty" and inventory.hands.right.state == "object", "Prone, the item stayed in the hand or the PSG1 was put away")
+	inventory.stance = 0
+	inventory.hands.left.state = "empty"
+	inventory.hands.right.state = "empty"
+	inventory.holster = [{}, {}]
+	# Radar tablet behind the neck, either hand; everywhere else behind the body
+	# is the backpack, for either hand.
+	for spot in [Vector3(0, -0.05, 0.12), Vector3(0, -0.12, 0.14), Vector3(0, -0.2, 0.18), Vector3(0.08, -0.15, 0.2), Vector3(-0.08, -0.22, 0.15)]:
+		for side in ["left", "right"]:
+			inventory._grab(side, head.position + spot, "", now)
+			check(inventory.hands[side].state == "radar", "%s hand at %s did not take the tablet" % [side, spot])
+			inventory.hands[side].state = "empty"
+	# At rest the tablet is out of sight (never under the chin); held, it shows.
+	inventory._place_static(now)
+	check(not inventory.radar.visible, "The tablet shows at rest")
+	inventory.hands.left.state = "radar"
+	inventory._place_static(now)
+	check(inventory.radar.visible, "The held tablet is hidden")
+	inventory.hands.left.state = "empty"
+	inventory._place_static(now)
+	for spot in [Vector3(0, -0.45, 0.15), Vector3(0.0, -0.7, 0.15), Vector3(0.2, -0.05, 0.15), Vector3(-0.2, -0.05, 0.15)]:
+		for side in ["left", "right"]:
+			inventory._grab(side, head.position + spot, "", now)
+			check(inventory.hands[side].state == "backpack", "%s hand behind the back at %s did not open the backpack" % [side, spot])
+			inventory.hands[side].state = "empty"
+	inventory._grab("left", head.position + Vector3(0, -0.36, -0.16), "", now)
+	check(inventory.hands.left.state != "radar", "The tablet is still on the chest")
+	inventory.hands.left.state = "empty"
+	# In a slot every weapon hangs barrel down, grip back; items fit inside the slot.
+	for weapon in [0, 1, 9]:
+		var gun: Node3D = inventory._make_view(1, weapon)
+		var pose: Transform3D = inventory._slot_pose(gun, 1, weapon)
+		check((pose.basis * Vector3(0, 0, -1)).dot(Vector3.DOWN) > 0.99 and (pose.basis * Vector3(0, -1, 0)).dot(Vector3.BACK) > 0.99,
+			"%s is not barrel down, grip back in its slot" % inventory._name(1, weapon))
+		gun.free()
+	for item in [8, 13, 14, 23]:
+		var thing: Node3D = inventory._make_view(0, item)
+		thing.transform = inventory._slot_pose(thing, 0, item)
+		var fitted: AABB = thing.transform * inventory._bounds(thing)
+		var limit: Vector3 = inventory.SLOT_SIZE / 2.0 + Vector3.ONE * 0.002
+		check(absf(fitted.position.x) <= limit.x and absf(fitted.end.x) <= limit.x and absf(fitted.position.y) <= limit.y and absf(fitted.end.y) <= limit.y and absf(fitted.position.z) <= limit.z and absf(fitted.end.z) <= limit.z,
+			"%s sticks out of its slot (%s)" % [inventory._name(0, item), fitted])
+		thing.free()
 	# Taking the worn item from the backpack again takes it off, and the hand stays empty.
 	inventory.hands.left.state = "backpack"
 	inventory.worn = {7: true}
@@ -185,6 +282,22 @@ func run() -> void:
 	inventory._fit(view, 0.1)
 	check(absf(view.scale.x - 0.125) < 0.001, "Scaled model fitted to the wrong size: %f" % view.scale.x)
 	view.free()
+	# The body zones follow the torso: a glance or flinch (30 degrees) leaves them in place, a
+	# real turn (90 degrees) brings the body along to BODY_TWIST behind the head.
+	inventory.body_forward = Vector3.ZERO
+	inventory._update_body(0.011)
+	var tablet_before: Vector3 = inventory._shoulder().origin
+	head.rotation = Vector3(0, deg_to_rad(30), 0)
+	inventory._update_body(0.011)
+	check(inventory._shoulder().origin.distance_to(tablet_before) < 0.05, "A 30 degree glance moved the tablet")
+	check(inventory._face().distance_to(head.position + head.basis * Vector3(0, -0.02, -0.08)) < 0.01, "The face did not turn with the head")
+	head.rotation = Vector3(0, deg_to_rad(90), 0)
+	inventory._update_body(0.011)
+	var turned: float = rad_to_deg(Vector3.FORWARD.signed_angle_to(inventory.body_forward, Vector3.UP))
+	check(absf(turned - (90.0 - inventory.BODY_TWIST)) < 1.0, "Body did not follow a 90 degree turn (%f)" % turned)
+	for frame in 300: inventory._update_body(1.0 / 90.0)
+	turned = rad_to_deg(Vector3.FORWARD.signed_angle_to(inventory.body_forward, Vector3.UP))
+	check(absf(turned - 90.0) < inventory.BODY_DEADZONE + 0.5, "Body did not settle behind the head (%f)" % turned)
 	origin.free()
 	print("MGS_VR_INVENTORY_TEST failures=%d" % failures)
 	quit(1 if failures else 0)

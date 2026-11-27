@@ -88,6 +88,17 @@ func run() -> void:
 		var invalid := packet(1,2)
 		invalid.encode_u32(change[0],change[1])
 		check(provider.exchange(invalid).has("error"),"Malformed Codec action view accepted: "+str(change))
+	# Title LOAD GAME / scripted saves: original file mode publishes request code 1 or 2.
+	for code in [1,2]:
+		var file_mode := packet(1,2)
+		file_mode.encode_u32(48,14)
+		file_mode.encode_u32(52,code)
+		file_mode.encode_u32(56,0)
+		check(not provider.exchange(file_mode).has("error"),"Original file-mode Codec frequency rejected: %d"%code)
+	for code in [0,3,13999,14200]:
+		var invalid := packet(1,2)
+		invalid.encode_u32(52,code)
+		check(provider.exchange(invalid).has("error"),"Invalid Codec frequency accepted: %d"%code)
 	var locked := packet(1,2)
 	locked.encode_u32(56,0)
 	provider.exchange(locked)

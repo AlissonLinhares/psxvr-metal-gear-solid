@@ -8,6 +8,7 @@ const DATA_WIDTH = 192
 const INITIAL_CAPACITY = 1024
 const SNOW_ID = 0x10000
 const SNOW = "mgs/effects/snow"
+const SUBTRACT_SUFFIX = "#subtract"
 var batches: Dictionary = {}
 var quad_count := 0
 var thermal_active := false
@@ -119,27 +120,33 @@ func update_effects(payload: PackedByteArray, offset: int, stage: String, materi
 		var position := Vector3(payload.decode_float(start + 4), payload.decode_float(start + 8), payload.decode_float(start + 12))
 		if resource == SNOW_ID and not snow_regions.is_empty() and snow_replaced(position, snow_regions): continue
 		var legacy := "%04x" % resource
-		var identity: String = SNOW if resource == SNOW_ID else materials.texture_identity(legacy, stage, stage, materials.current_disc)
-		if identity.is_empty(): return "Missing world effect texture " + legacy
+		var texture: String = SNOW if resource == SNOW_ID else materials.texture_identity(legacy, stage, stage, materials.current_disc)
+		if texture.is_empty(): return "Missing world effect texture " + legacy
+		var blend := int(payload.decode_float(start + 40))
+		# Subtractive packets (PSX mode 2) need the subtractive shader, even when the
+		# same texture is also drawn with another mode in this frame.
+		var identity: String = texture + SUBTRACT_SUFFIX if (blend & 128) != 0 or (blend & 7) == 3 else texture
 		if not groups.has(identity): groups[identity] = PackedByteArray()
 		groups[identity].append_array(payload.slice(start + 4, start + QUAD_BYTES))
-		if int(payload.decode_float(start + 40)) & 32: beams[identity] = true
+		if blend & 32: beams[identity] = true
 		depths[identity] = depths.get(identity, 0.0) - (effect_to_view * position).z
 	for identity in batches: batches[identity].node.hide()
 	for identity in groups:
 		var bytes: PackedByteArray = groups[identity]
 		var quads := bytes.size() / 192
+		var subtractive: bool = identity.ends_with(SUBTRACT_SUFFIX)
+		var texture: String = identity.trim_suffix(SUBTRACT_SUFFIX)
 		if not batches.has(identity) or batches[identity].capacity < quads:
-			var textures := effect_textures(identity, materials)
+			var textures := effect_textures(texture, materials)
 			if textures[0] == null or textures[1] == null:
-				return "Cannot load world effect texture " + identity
+				return "Cannot load world effect texture " + texture
 			if batches.has(identity): batches[identity].node.free()
-			var color_shader: Shader = FOOTPRINT_SHADER if int(bytes.decode_float(36)) & 128 else SHADER
-			var pair: Array[ShaderMaterial] = materials.effect_materials.pair(identity, color_shader, DEPTH_SHADER)
+			var color_shader: Shader = FOOTPRINT_SHADER if subtractive else SHADER
+			var pair: Array[ShaderMaterial] = materials.effect_materials.pair(texture, color_shader, DEPTH_SHADER)
 			batches[identity] = create_batch(maxi(INITIAL_CAPACITY, nearest_po2(quads)), textures[0], textures[1], pair)
-			batches[identity].material.set_shader_parameter("screen_sized", identity == SNOW)
-			batches[identity].depth.set_shader_parameter("screen_sized", identity == SNOW)
-			print("MGS_WORLD_EFFECT texture=%s capacity=%d mod=%s" % [identity, batches[identity].capacity, materials.mods.effects.get(identity, {}).get("mod", "original")])
+			batches[identity].material.set_shader_parameter("screen_sized", texture == SNOW)
+			batches[identity].depth.set_shader_parameter("screen_sized", texture == SNOW)
+			print("MGS_WORLD_EFFECT texture=%s capacity=%d mod=%s" % [identity, batches[identity].capacity, materials.mods.effects.get(texture, {}).get("mod", "original")])
 		var batch: Dictionary = batches[identity]
 		if beams.has(identity):
 			var heat_error := prepare_beam_heat(batch)

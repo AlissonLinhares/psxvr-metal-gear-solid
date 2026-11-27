@@ -7,7 +7,8 @@
 #undef fprintf
 
 enum { EFFECT_LIMIT = 1024, EFFECT_EMISSIVE = 8, EFFECT_ONE_SIDED = 16,
-       EFFECT_BEAM = 32, EFFECT_RIPPLE = 64, EFFECT_FOOTPRINT = 128 };
+       EFFECT_BEAM = 32, EFFECT_RIPPLE = 64, EFFECT_FOOTPRINT = 128,
+       EFFECT_SUBTRACT = 256, EFFECT_GROUND = 512 };
 typedef struct { DG_PRIM *prim; unsigned texture, flags; int first_face, face_count; } Effect;
 typedef struct { float position[4], uv_color[4], color_blend[4]; } EffectVertex;
 static Effect effects[EFFECT_LIMIT];
@@ -43,6 +44,25 @@ void MgsGodotRegisterFootprint(DG_PRIM *prim, unsigned texture) {
     if (prim->prim_count != 1 || (prim->type & 31) != DG_PRIM_POLY_FT4)
         EffectFailure("footprint requires one native floor quad");
     RegisterEffect(prim, texture, 0, 1, EFFECT_FOOTPRINT);
+}
+
+/* Floor decals of any size keep subtractive blending and the footprint surface bias. */
+void MgsGodotRegisterGroundDecal(DG_PRIM *prim, unsigned texture) {
+    if ((prim->type & 31) != DG_PRIM_POLY_FT4 || (prim->type & DG_PRIM_RECTANGLE))
+        EffectFailure("ground decal requires native floor quads");
+    RegisterEffect(prim, texture, 0, prim->prim_count, EFFECT_FOOTPRINT);
+}
+
+/* Effects whose packets may use the subtractive mode, such as blood pools. */
+void MgsGodotRegisterSubtractiveEffect(DG_PRIM *prim, unsigned texture, int first_face, int face_count) {
+    RegisterEffect(prim, texture, first_face, face_count, EFFECT_SUBTRACT);
+}
+
+/* Emissive light pools laid on the floor, such as the heliport searchlight circles. */
+void MgsGodotRegisterGroundLight(DG_PRIM *prim, unsigned texture) {
+    if ((prim->type & 31) != DG_PRIM_POLY_FT4 || (prim->type & DG_PRIM_RECTANGLE))
+        EffectFailure("ground light requires native floor quads");
+    RegisterEffect(prim, texture, 0, prim->prim_count, EFFECT_EMISSIVE | EFFECT_GROUND);
 }
 
 void MgsGodotRegisterLamp(DG_PRIM *prim, unsigned texture) {
@@ -91,9 +111,9 @@ int MgsGodotOwnsEffect(DG_PRIM *prim, int face, const void *packet) {
     if (!identity) return 0;
     const unsigned page = PacketPage(prim, packet);
     const unsigned code = ((const POLY_FT4 *)packet)->code;
-    /* Only explicitly registered footprints transfer subtractive blending. */
+    /* Only effects registered as floor decals or subtractive transfer subtractive blending. */
     return (page & 0x180) != 0x100 &&
-        (!(code & 2) || ((page >> 5) & 3) != 2 || (effect->flags & EFFECT_FOOTPRINT));
+        (!(code & 2) || ((page >> 5) & 3) != 2 || (effect->flags & (EFFECT_FOOTPRINT | EFFECT_SUBTRACT)));
 }
 
 static void TransformPoint(float out[3], const MATRIX *matrix, const float in[3]) {
@@ -128,7 +148,7 @@ static void EffectQuad(EffectVertex out[4], const DG_CHANL *channel, const DG_PR
     const int raw = (flags & EFFECT_EMISSIVE) && (code & 1);
     const int kind = prim->type & 31;
     const int gouraud = kind == DG_PRIM_POLY_GT4 || kind == DG_PRIM_LINE_GT2;
-    const float surface_bias = (flags & EFFECT_FOOTPRINT) ? 0.002f :
+    const float surface_bias = (flags & (EFFECT_FOOTPRINT | EFFECT_GROUND)) ? 0.002f :
         texture->id == GV_StrCode("ripple") ? 0.001f : 0.0f;
     for (int corner = 0; corner < 4; ++corner) {
         const unsigned char *uv = packet + prim->voffset + corner * prim->vstep + 4;

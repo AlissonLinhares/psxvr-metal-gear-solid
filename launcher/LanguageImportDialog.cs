@@ -24,8 +24,9 @@ namespace ReIntegral
         {
             dataDirectory = directory;
             Text = "Import a language from your discs";
+            SuspendLayout();
             Font = new Font("Segoe UI", 9F);
-            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleMode = AutoScaleMode.None;
             ClientSize = new Size(680, 590);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -56,6 +57,9 @@ namespace ReIntegral
                 Append("Cancelling import and removing unfinished files…");
                 cancellation.Cancel();
             };
+            WindowFit.ScaleToSystemDpi(this);
+            ResumeLayout(false);
+            Load += delegate { WindowFit.ToWorkingArea(this); };
         }
 
         private void BuildChoices()

@@ -50,9 +50,12 @@ namespace ReIntegral
             instanceLock = new FileStream(Path.Combine(dataDirectory, "launcher.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             settingsPath = Path.Combine(dataDirectory, "settings.xml");
             Text = "RE:INTEGRAL — " + BuildInfo.Version;
+            SuspendLayout();
             Font = new Font("Segoe UI", 9F);
-            AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(720, 665);
+            // The layout below is written in 96 DPI pixels and scaled once by
+            // WindowFit.ScaleToSystemDpi after it is built.
+            AutoScaleMode = AutoScaleMode.None;
+            ClientSize = new Size(720, 632);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -65,12 +68,15 @@ namespace ReIntegral
             timer.Start();
             FormClosing += ClosingLauncher;
             FormClosed += delegate { timer.Dispose(); instanceLock.Dispose(); };
+            WindowFit.ScaleToSystemDpi(this);
+            ResumeLayout(false);
+            Load += delegate { WindowFit.ToWorkingArea(this); };
         }
 
         private void BuildLayout()
         {
             BuildBanner();
-            tabs.SetBounds(16, 202, 688, 365);
+            tabs.SetBounds(16, 188, 688, 365);
             Controls.Add(tabs);
             BuildDisplay();
             BuildGraphics();
@@ -81,19 +87,19 @@ namespace ReIntegral
             Page("Mods").Controls.Add(mods);
             BuildAdvanced();
             play.Text = "Save and play";
-            play.SetBounds(550, 580, 154, 34);
+            play.SetBounds(550, 564, 154, 34);
             play.Click += async delegate { await Play(); };
             Controls.Add(play);
-            AddButton(Controls, "Save settings", 16, 580, delegate { Guard(Save); });
-            AddButton(Controls, "Open logs", 154, 580, delegate { Guard(delegate { OpenFolder("logs"); }); });
-            AddButton(Controls, "Open save folder", 292, 580, delegate { Guard(delegate { OpenFolder(""); }); });
-            var notice = new Label { Text = "Unofficial project; not affiliated with or endorsed by Konami", Left = 16, Top = 642, Width = 688 };
+            AddButton(Controls, "Save settings", 16, 564, delegate { Guard(Save); });
+            AddButton(Controls, "Open logs", 154, 564, delegate { Guard(delegate { OpenFolder("logs"); }); });
+            AddButton(Controls, "Open save folder", 292, 564, delegate { Guard(delegate { OpenFolder(""); }); });
+            var notice = new Label { Text = "Unofficial project; not affiliated with or endorsed by Konami", Left = 16, Top = 607, Width = 688, Height = 20 };
             Controls.Add(notice);
         }
 
         private TabPage Page(string title)
         {
-            var page = new TabPage(title) { Padding = new Padding(12), UseVisualStyleBackColor = true };
+            var page = new TabPage(title) { Padding = new Padding(12), UseVisualStyleBackColor = true, AutoScroll = true };
             tabs.TabPages.Add(page);
             return page;
         }
@@ -336,6 +342,36 @@ namespace ReIntegral
         {
             try { action(); }
             catch (Exception error) { MessageBox.Show(this, error.Message, "RE:INTEGRAL", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        }
+    }
+
+    internal static class WindowFit
+    {
+        // Scale a layout written in 96 DPI pixels to the system DPI. This is done
+        // by hand because AutoScaleMode.Dpi on .NET Framework scales the size of
+        // Label and TabControl twice (9x instead of 3x at 300%). Fonts are in
+        // points and already follow the DPI, so only bounds are scaled here.
+        public static void ScaleToSystemDpi(Form form)
+        {
+            float factor;
+            using (Graphics screen = Graphics.FromHwnd(IntPtr.Zero)) factor = screen.DpiX / 96F;
+            if (Math.Abs(factor - 1F) > 0.01F) form.Scale(new SizeF(factor, factor));
+        }
+
+        // After DPI scaling a fixed-size dialog can be taller than the screen
+        // (for example a 4K monitor at 300%, which is 1280x720 logical). Keep it
+        // on screen and let the user scroll instead of cutting off the buttons.
+        public static void ToWorkingArea(Form form)
+        {
+            Rectangle area = Screen.FromControl(form).WorkingArea;
+            if (form.Width <= area.Width && form.Height <= area.Height) return;
+            form.AutoScroll = true;
+            // Leave room for the vertical scrollbar so it does not force a horizontal one too.
+            int width = form.Height > area.Height ? form.Width + SystemInformation.VerticalScrollBarWidth : form.Width;
+            form.Size = new Size(Math.Min(width, area.Width), Math.Min(form.Height, area.Height));
+            form.Location = new Point(area.Left + (area.Width - form.Width) / 2, area.Top + (area.Height - form.Height) / 2);
+            // Start at the top (banner) instead of scrolling to the focused tab control.
+            form.Shown += delegate { form.AutoScrollPosition = Point.Empty; };
         }
     }
 

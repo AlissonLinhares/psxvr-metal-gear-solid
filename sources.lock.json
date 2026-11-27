@@ -195,7 +195,8 @@
         "patches/mgs-null-object-packets.patch",
         "patches/mgs-vr-ducts-trucks.patch",
         "patches/mgs-vr-ordnance.patch",
-        "patches/mgs-vr-reach-grab.patch"
+        "patches/mgs-vr-reach-grab.patch",
+        "patches/mgs-godot-gameplay-effects.patch"
       ]
     },
     {

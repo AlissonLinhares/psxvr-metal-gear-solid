@@ -13,22 +13,24 @@ namespace ReIntegral
 
         private void BuildBanner()
         {
-            var banner = new Panel { Left = 16, Top = 0, Width = 688, Height = 190, BackColor = Color.FromArgb(25, 28, 30) };
-            var artwork = new Panel { Left = 0, Top = 0, Width = 688, Height = 126 };
-            var logo = new PictureBox { Left = 0, Top = -28, Width = 688, Height = 190, SizeMode = PictureBoxSizeMode.Zoom };
+            // Kept compact so the whole launcher fits a 1280x720 logical screen
+            // (4K at 300%) without scrolling.
+            var banner = new Panel { Left = 16, Top = 0, Width = 688, Height = 176, BackColor = Color.FromArgb(25, 28, 30) };
+            var artwork = new Panel { Left = 0, Top = 0, Width = 688, Height = 112 };
+            var logo = new PictureBox { Left = 0, Top = -35, Width = 688, Height = 190, SizeMode = PictureBoxSizeMode.Zoom };
             using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png"))
             using (var source = Image.FromStream(stream)) logo.Image = new Bitmap(source);
             logo.Disposed += delegate { logo.Image.Dispose(); };
             artwork.Controls.Add(logo);
             banner.Controls.Add(artwork);
-            status.SetBounds(16, 126, 656, 36);
+            status.SetBounds(16, 112, 656, 36);
             status.ForeColor = Color.WhiteSmoke;
             status.TextAlign = ContentAlignment.MiddleCenter;
             status.AutoEllipsis = true;
             status.Text = "Ready. Your original disc images remain read-only.";
             banner.Controls.Add(status);
             status.BringToFront();
-            startupBar.SetBounds(24, 170, 640, 12);
+            startupBar.SetBounds(24, 156, 640, 12);
             startupBar.MarqueeAnimationSpeed = 25;
             startupBar.Visible = false;
             banner.Controls.Add(startupBar);

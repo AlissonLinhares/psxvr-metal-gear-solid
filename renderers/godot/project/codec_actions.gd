@@ -1,6 +1,7 @@
 extends "res://native_menu_actions.gd"
 
 const ACTIONS = {"open":1,"tune":2,"call":3,"memory":4,"select":5,"confirm":6,"advance":7,"skip":8,"back":9}
+const FILE_MODE_FREQUENCIES = [1,2]
 const FIELDS = ["generation","revision","active","opened","mode","frequency","allowed","selection","count"]
 var pending: Dictionary = {}
 
@@ -19,11 +20,17 @@ func exchange(data: PackedByteArray) -> Dictionary:
 	for index in FIELDS.size(): view[FIELDS[index]]=data.decode_u32(32+index*4)
 	if view.active>1 or view.opened>1 or view.mode>21 or view.allowed & ~1022 or view.selection>32 or view.count>32:
 		return {"error":"Invalid Codec action state"}
-	if view.active and (not view.generation or not view.revision or view.frequency<14000 or view.frequency>14199):
+	if view.active and (not view.generation or not view.revision or not valid_frequency(view.frequency)):
 		return {"error":"Invalid active Codec identity or frequency"}
 	var response: Dictionary = super.exchange(data.slice(0,32))
 	if not response.has("error"): pending=view
 	return response
+
+# The original MENU_SetLoad opens the Codec in file mode with its request code
+# (1 load, 2 save) as the frequency, and the value persists until a load
+# succeeds. Title LOAD GAME and scripted saves publish it as an active view.
+static func valid_frequency(frequency: int) -> bool:
+	return frequency in FILE_MODE_FREQUENCIES or (frequency>=14000 and frequency<=14199)
 
 func present_pending(epoch: int, visible: bool) -> void:
 	present(pending if visible and pending.get("epoch",-1)==epoch else {})
