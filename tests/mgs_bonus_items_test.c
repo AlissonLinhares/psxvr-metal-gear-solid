@@ -83,6 +83,10 @@ static void CheckAllWeapons(void) {
   GM_Weapons[WP_Famas] = 3;
   assert(MgsAllWeaponsApply("s01a") == 1 && GM_Weapons[WP_Famas] == GM_WeaponsMax[WP_Famas]);
   assert(MgsAllWeaponsApply("s02a") == 0);
+  /* A fitted suppressor (0) stays fitted through stage changes (elevators): not re-granted as 1. */
+  GM_Items[IT_Suppressor] = 0;
+  assert(MgsAllWeaponsApply("s02b") == 0 && GM_Items[IT_Suppressor] == 0);
+  GM_Items[IT_Suppressor] = 1;
   /* Disabled-equipment stages (equipment confiscated) are left alone. */
   GM_Weapons[WP_Socom] = -2;
   assert(MgsAllWeaponsApply("s03a") == 0 && GM_Weapons[WP_Socom] == -2);

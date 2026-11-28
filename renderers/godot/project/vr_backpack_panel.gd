@@ -244,9 +244,9 @@ static func icon_index(side: int, id: int, suppressed: bool) -> int:
 		return WEAPON_ICONS[id] if id >= 0 and id < WEAPON_ICONS.size() else -1
 	return ITEM_ICONS[id] if id >= 0 and id < ITEM_ICONS.size() else -1
 
-func _set_icon(icon: Sprite3D, side: int, id: int, equipped: Array) -> void:
+func _set_icon(icon: Sprite3D, side: int, id: int, _equipped: Array) -> void:
 	if art == null: return
-	var index := icon_index(side, id, equipped[0] == 23)
+	var index := icon_index(side, id, VrGuns.suppressed)
 	var textures: Dictionary = art.get("textures") if art.get("textures") is Dictionary else {}
 	if not textures.has(index): return
 	var texture: Texture2D = textures[index]

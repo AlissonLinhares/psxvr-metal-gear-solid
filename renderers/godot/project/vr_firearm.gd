@@ -128,6 +128,15 @@ var effects: Node3D
 var left_hand: Node3D
 var right_hand: Node3D
 var hands_posed := false
+## Suppressor (SOCOM): the native game says whether it is fitted (vr_rig.gd VIEW_SUPPRESSED).
+## While the other hand holds the suppressor item, a see-through yellow copy shows where it
+## goes, in front of the barrel (vr_inventory.gd fits it there).
+const SUPPRESSOR_FIT_COLOR := Color(1.0, 0.85, 0.1, 0.3)
+const SUPPRESSOR_TOUCH_COLOR := Color(1.0, 0.85, 0.1, 0.6)
+var suppressed := false
+var suppressor_part: MeshInstance3D
+var suppressor_ghost: MeshInstance3D
+var suppressor_material: StandardMaterial3D
 ## The hand that holds the gun. `right` / `right_hand` are always that hand's controller and
 ## glove, `left` / `left_hand` the other one's (set_main swaps them).
 var main_side := "right"
@@ -178,6 +187,11 @@ func setup(vr_layer: int, camera: XRCamera3D, left_controller: XRController3D, r
 func set_native(next_weapon: int, next_magazine: int, next_max: int, next_ammo: int) -> void:
 	if next_weapon != weapon:
 		_drop_gun()
+		# A magazine count still on its way belonged to the old gun: the new one starts clean
+		# (otherwise its first shots were read as that reply and never counted).
+		request = KEEP
+		awaiting = KEEP
+		awaiting_frames = 0
 		weapon = next_weapon
 		magazine_max = next_max
 		ammo = next_ammo
@@ -326,7 +340,8 @@ func _end_scope() -> void:
 
 func muzzle() -> Transform3D:
 	if gun != null and settings.has("muzzle"):
-		return gun.global_transform * Transform3D(Basis.IDENTITY, settings.muzzle)
+		var point: Vector3 = settings.muzzle_suppressed if suppressed and settings.has("muzzle_suppressed") else settings.muzzle
+		return gun.global_transform * Transform3D(Basis.IDENTITY, point)
 	return right.global_transform * Transform3D(Basis.IDENTITY, Vector3(0, 0, -0.15))
 
 ## Whether a left grip press belongs to the gun (support, slide, magazine), checked first.
@@ -539,6 +554,51 @@ func _build_gun() -> void:
 		gun.add_child(round_view)
 	# The native magazine starts as the game loaded it; mirror it.
 	_sync()
+	_build_suppressor()
+
+## The model's own Suppressor part (hidden by vr_guns.gd) and its yellow fitting guide.
+func _build_suppressor() -> void:
+	suppressor_part = parts.model.find_child("Suppressor", true, false) as MeshInstance3D
+	if suppressor_part == null: return
+	suppressor_part.visible = suppressed
+	suppressor_material = StandardMaterial3D.new()
+	suppressor_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	suppressor_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	suppressor_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	suppressor_material.albedo_color = SUPPRESSOR_FIT_COLOR
+	suppressor_ghost = MeshInstance3D.new()
+	suppressor_ghost.name = "SuppressorFit"
+	suppressor_ghost.mesh = suppressor_part.mesh
+	suppressor_ghost.material_override = suppressor_material
+	suppressor_ghost.transform = suppressor_part.transform
+	suppressor_ghost.layers = layer
+	suppressor_ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	suppressor_ghost.visible = false
+	suppressor_part.get_parent().add_child(suppressor_ghost)
+
+## The native game fitted (or lost) the suppressor. Fitting it rebuilds the native SOCOM, which
+## refills its magazine: the native count is set again from the gun in the hand.
+func set_suppressed(fitted: bool) -> void:
+	if fitted == suppressed: return
+	suppressed = fitted
+	if suppressor_part != null: suppressor_part.visible = fitted
+	if fitted: show_suppressor_fit(0)
+	if gun != null and weapon >= 0 and magazine_max > 0:
+		native_magazine = -1
+		_sync()
+
+## Where the suppressor goes (global, centre of the yellow guide), or null when the gun in the
+## hand takes none or already has it.
+func suppressor_fit() -> Variant:
+	if not held or gun == null or suppressed or suppressor_ghost == null: return null
+	var centre := suppressor_ghost.get_aabb().get_center()
+	return suppressor_ghost.global_transform * Transform3D(Basis.IDENTITY, centre)
+
+## The yellow guide: 0 hidden, 1 shown (the other hand holds the suppressor), 2 touching.
+func show_suppressor_fit(state: int) -> void:
+	if suppressor_ghost == null: return
+	suppressor_ghost.visible = state > 0 and not suppressed
+	suppressor_material.albedo_color = SUPPRESSOR_TOUCH_COLOR if state > 1 else SUPPRESSOR_FIT_COLOR
 
 func _drop_gun() -> void:
 	if gun != null: gun.queue_free()
@@ -551,6 +611,8 @@ func _drop_gun() -> void:
 	seated = null
 	launcher.reset()
 	round_view = null
+	suppressor_part = null
+	suppressor_ghost = null
 	laser = null
 	laser_until = 0.0
 	support = false

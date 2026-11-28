@@ -86,6 +86,9 @@ int MgsAllWeaponsApply(const char *stage) {
   for (int i = 0; i < IT_Max; ++i) {
     if (i == IT_TimerBomb)
       continue;
+    /* 0 is the suppressor fitted on the SOCOM (weapon/socom.c): owned, not to be re-granted. */
+    if (i == IT_Suppressor && GM_Items[i] == 0)
+      continue;
     short wanted = 1;
     if (i >= IT_Ration && i <= IT_Diazepam) {
       short *max = &GM_ItemsMax[i - IT_Ration];

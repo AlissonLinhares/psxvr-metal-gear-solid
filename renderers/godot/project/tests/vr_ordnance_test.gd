@@ -63,10 +63,11 @@ func run() -> void:
 	ord.held = false
 	ord._throw(10.05)
 	check(ord.state == "thrown" and ord.model == null and ord.flying.size() == 1, "Releasing the spoon did not throw")
+	check(ord.take_thrown() and not ord.take_thrown(), "The throw must ask once for the hand to be emptied")
 	check(ord.filter(0, 10.1) & SQUARE != 0, "Quick throw released Square before the game saw it")
 	check(ord.filter(SQUARE, 10.5) & SQUARE == SQUARE and ord.filter(0, 10.5) & SQUARE == 0, "Bits changed while nothing is held")
 	check(ord.lob_active() and not ord.arc_dots.visible, "Thrown arc must stay frozen for the game, dots hidden")
-	# Once the throw is over the weapon may be put away and a fresh grenade appears.
+	# Once the throw is over the weapon may be put away.
 	ord.update(false, 2, true, 10.05 + VrOrdnance.THROW_HOLD + 0.1, 0.016)
 	check(ord.state == "safe" and not ord.lob_active(), "Throw did not end")
 

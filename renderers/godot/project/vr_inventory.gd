@@ -16,13 +16,23 @@ extends Node3D
 ##    held their green edges blink. Dropping it in a slot keeps it there (replacing what was
 ##    in it, which goes back to the backpack); dropping it anywhere else returns it to the
 ##    backpack. Weapons hang barrel down, grip to the back; items sit fitted inside the slot.
-##  - Prone (crawling, also in ducts): the slots are hidden and every weapon and item is put
-##    away, except the PSG1. Worn items stay on.
+##  - Prone (crawling, also in ducts): the Nikita and the Stinger cannot be held (put away if in
+##    a hand); every other weapon and item, the backpack, the hip slots and the radar tablet work
+##    as standing (the tablet is black where the game shows no radar).
+##  - Under water (Snake's head below the surface): no weapon can be held; items still work.
 ##  - Holding: grip holds (a weapon and an item, each in either hand), the trigger uses:
 ##    weapons fire (Square), items are switched on (equipped). Rations and medicine are used by
-##    bringing them to the mouth; goggles, masks, box, bandana, camouflage and armour are put on
-##    by bringing them to the face (grip at the face takes them off). Releasing the grip sends a
+##    bringing them to the mouth; goggles, masks, box and bandana are put on by bringing them
+##    to the face (grip at the face takes them off). The mine detector and the rope are on just
+##    while held (the detector beeps over mines); the stealth camouflage is switched on and off
+##    by the trigger and stays on after letting go (the gloves turn see-through). Releasing the grip sends a
 ##    holstered object back to its hip and leaves the hand empty (weapon/item unequipped).
+##  - Fitted items: with the SOCOM in one hand and the suppressor in the other, a see-through
+##    yellow suppressor shows in front of the barrel; the body armour shows one around the chest
+##    while held. Letting go of the grip, or pulling the trigger, with the item inside its yellow
+##    copy fits it: the suppressor goes on the gun (the game's own fitting, vr_firearm.gd), the
+##    armour is worn on the chest. Neither is in the backpack then. Grip at the chest takes the
+##    armour off again.
 ##  - Empty hand: grip while reaching forward grabs (Square held, Snake turns to the hand);
 ##    a fast fling while holding throws; shaking chokes harder and snaps the neck.
 ## Equip and use go through the native inventory actions, as the original menu would.
@@ -68,7 +78,35 @@ const GUARD_HEIGHT := 1.0
 
 const CONSUMABLES := [13, 14, 15]
 # Put on at the face/head and kept on after letting go.
-const WEARABLES := [2, 3, 4, 5, 6, 7, 8, 10, 11]
+const WEARABLES := [2, 3, 4, 5, 6, 7, 11]
+const STEALTH := 10
+const MINE_DETECTOR := 19
+const ROPE := 21
+# On while held, off when let go: mine detector, rope.
+const HELD_ON := [MINE_DETECTOR, ROPE]
+# Mine detector search head in the model frame (vr_models/items/vr_item_mine_detector.glb).
+const MINE_HEAD := Vector3(0.0, -0.465, -0.62)
+# Beeps while the head passes over a mine: horizontal reach and height above it (real metres).
+const MINE_REACH := 0.4
+const MINE_HEIGHT := 1.2
+const BEEP_SLOW := 0.5
+const BEEP_FAST := 0.06
+const BODY_ARMOR := 8
+const SUPPRESSOR := 23
+# Fitted where their yellow copy shows: the suppressor on the SOCOM, the armour on the chest.
+const FITTED := [BODY_ARMOR, SUPPRESSOR]
+const FIT_REACH := 0.08
+# The worn vest (vr_item_body_armor.glb: origin at its bottom edge, front -Z, plates up to
+# 0.5 m) hangs from the shoulders, in the torso frame (x right, y up, z back, from the neck).
+const VEST_SPOT := Vector3(0.0, -0.74, 0.0)
+# Its front plate: where the held vest is put on and an empty hand takes it off.
+const CHEST_SPOT := Vector3(0.0, -0.42, -0.1)
+const CHEST_REACH := 0.2
+# After fitting the suppressor the game holds it as the equipped item until the SOCOM is rebuilt.
+const FIT_SETTLE := 1.0
+# The worn armour is put on again as soon as no other item is on (the game equips one item at a
+# time), unless an item was asked for this recently.
+const ARMOR_RETRY := 0.5
 # Held to the eye: native subjective view while held there.
 const EYE_DEVICES := [1, 12]
 const WEAPON_NAMES := ["SOCOM", "FA-MAS", "GRENADE", "NIKITA", "STINGER", "CLAYMORE", "C4", "STUN G.", "CHAFF G.", "PSG1", "FA-MAS"]
@@ -94,7 +132,10 @@ const ITEM_FILL := 0.9
 const SLOT_BLINK_HZ := 1.5
 # Native stance (VR exchange, set by vr_rig.gd): 0 standing, 1 crouching, 2 prone (ducts too).
 const PRONE := 2
-const PSG1 := 9
+# Weapons that cannot be held lying down (or in a duct): Nikita, Stinger.
+const NOT_PRONE := [3, 4]
+# Set by vr_rig.gd: Snake's head is under water (no weapon then).
+var underwater := false
 # Body (torso) facing: see _update_body.
 const BODY_TWIST := 40.0
 const BODY_DEADZONE := 8.0
@@ -133,6 +174,25 @@ var items := VrItems.new()
 var adopted := false
 # Grabbable guard centres (origin-local), from the native targets.
 var targets: Array = []
+# Set by the rig: the SOCOM's yellow suppressor guide (vr_firearm.gd suppressor_fit /
+# show_suppressor_fit). suppressor_fit returns its global transform, or null when the gun in
+# the hand takes none.
+var suppressor_fit := Callable()
+var suppressor_hint := Callable()
+var fitting_until := -10.0
+var armor_worn := false
+var armor_view: Node3D
+var armor_guide: Node3D
+var armor_guide_material := StandardMaterial3D.new()
+var item_asked_at := -10.0
+# Mines near Snake (global), from the native state; the detector beeps over them.
+var mines: Array = []
+var beep := AudioStreamPlayer.new()
+var next_beep := 0.0
+# Closeness 0..1 of the mine under the held detector (0 = none), for tests.
+var mine_signal := 0.0
+# The stealth camouflage was switched on by the trigger: it stays on without a hand.
+var stealth_on := false
 
 var radar := Node3D.new()
 var radar_screen := MeshInstance3D.new()
@@ -173,6 +233,10 @@ func setup(vr_layer: int, view: Node3D, inventory_actions: Node, texture: Textur
 		hand_views[side] = null
 	_build_radar()
 	_build_backpack()
+	beep.name = "MineBeep"
+	beep.stream = _beep_stream()
+	beep.volume_db = -6.0
+	add_child(beep)
 	if VrLens.requested():
 		lens = VrLens.new()
 		add_child(lens)
@@ -301,9 +365,11 @@ func _stow(object_side: int, id: int) -> void:
 			holster[index] = {"side": object_side, "id": id}
 			return
 
-## Prone (crawling, ducts): only the PSG1 can be held; nothing else is out.
+## Under water no weapon can be held; prone (crawling, ducts) the launchers cannot.
 func _allowed(object_side: int, id: int) -> bool:
-	return stance != PRONE or (object_side == WEAPON and id == PSG1)
+	if object_side != WEAPON: return true
+	if underwater: return false
+	return stance != PRONE or not NOT_PRONE.has(id)
 
 func prone() -> bool:
 	return stance == PRONE
@@ -513,6 +579,9 @@ func _owned() -> Array:
 		if entry.id < 0: continue
 		if entry.side == WEAPON and entry.quantity < 0: continue
 		if entry.side == ITEM and entry.quantity <= 0: continue
+		# Worn on the chest / being fitted on the gun: part of the body, not in the backpack.
+		if entry.side == ITEM and entry.id == BODY_ARMOR and armor_worn: continue
+		if entry.side == ITEM and entry.id == SUPPRESSOR and shot_clock < fitting_until: continue
 		owned.append(entry)
 		# VERY EASY with all weapons: the FA-MAS beside the MP5 SD.
 		if entry.side == WEAPON and entry.id == VrGuns.FAMAS_SLOT and VrGuns.both_rifles:
@@ -525,7 +594,9 @@ func _owned() -> Array:
 func _queue(kind: String, side: int, id: int) -> void:
 	if kind == "use": requests.use = id
 	elif side == WEAPON: requests.weapon = id
-	else: requests.item = id
+	else:
+		requests.item = id
+		item_asked_at = shot_clock
 
 func take_requests() -> Dictionary:
 	var taken := requests.duplicate()
@@ -571,14 +642,20 @@ func update(active: bool, now: float, delta: float, magazine_busy: Callable) -> 
 		var holding_again := holding_weapon()
 		if not holding_again and _equipped(WEAPON) == pending_unequip: _queue("equip", WEAPON, -1)
 		pending_unequip = -1
-	_enforce_prone()
+	_enforce_limits()
+	_keep_armor_on()
+	# Another item switched on (one at a time in the game): the camouflage is off.
+	if stealth_on and _equipped(ITEM) != STEALTH and requests.item == KEEP and shot_clock - item_asked_at > ARMOR_RETRY:
+		stealth_on = false
 	var bits := 0
 	var backpack_hand := ""
 	for side in ["left", "right"]:
 		if hands[side].state == "backpack": backpack_hand = side
 	for side in ["left", "right"]:
 		bits |= _update_hand(side, now, delta, backpack_hand, magazine_busy)
+	_update_fit_guides()
 	_place_static(now)
+	_update_mine_detector(now)
 	_update_lens(delta)
 	return bits
 
@@ -590,27 +667,51 @@ func _adopt_equipped() -> void:
 		_stow(WEAPON, weapon)
 		_queue("equip", WEAPON, -1)
 	var item := _equipped(ITEM)
-	if item >= 0 and not worn.has(item) and not _in_hand(ITEM, item):
+	if item == BODY_ARMOR and not _in_hand(ITEM, item):
+		armor_worn = true
+	elif item == STEALTH and not _in_hand(ITEM, item):
+		stealth_on = true
+	elif item >= 0 and not _kept_on(item) and not _in_hand(ITEM, item):
 		if WEARABLES.has(item):
 			worn[item] = true
 		else:
 			_stow(ITEM, item)
 			_queue("equip", ITEM, -1)
 
-## Lying down (or in a duct): every held object but the PSG1 is put away, as if let go.
-func _enforce_prone() -> void:
-	if stance != PRONE: return
+## Under water (every weapon) or lying down / in a duct (the launchers): a weapon that cannot
+## be held there is put away, as if let go (back to its slot or the backpack).
+func _enforce_limits() -> void:
 	for side in hands:
 		var hand: Dictionary = hands[side]
 		if hand.state == "object" and not _allowed(int(hand.side), int(hand.id)):
 			hand.erase("by_trigger")
 			_release(side, Vector3(INF, INF, INF))
-	# Drawn without a hand (e.g. just before lying down): put away too.
-	if _equipped(WEAPON) >= 0 and _equipped(WEAPON) != PSG1 and not _in_hand(WEAPON, _equipped(WEAPON)) and pending_unequip < 0:
+	# Drawn without a hand (e.g. just before diving or lying down): put away too.
+	var weapon := _equipped(WEAPON)
+	if weapon >= 0 and not _allowed(WEAPON, weapon) and pending_unequip < 0:
 		_queue("equip", WEAPON, -1)
-	var item := _equipped(ITEM)
-	if item >= 0 and not worn.has(item) and not _in_hand(ITEM, item):
-		_queue("equip", ITEM, -1)
+
+## Items that stay on without a hand: worn ones, the armour on the chest, the suppressor while
+## the game fits it.
+func _kept_on(item: int) -> bool:
+	return worn.has(item) or (item == BODY_ARMOR and armor_worn) or (item == SUPPRESSOR and shot_clock < fitting_until) or (item == STEALTH and stealth_on)
+
+## The game equips one item at a time: the worn armour protects while it is the item, so it is
+## put on again whenever no other item is on. It comes off when it is no longer owned.
+func _keep_armor_on() -> void:
+	if not armor_worn: return
+	var listed := false
+	var owned := false
+	for entry in _snapshot().get("entries", []):
+		if int(entry.side) != ITEM or int(entry.id) < 0: continue
+		listed = true
+		if int(entry.id) == BODY_ARMOR and int(entry.quantity) > 0: owned = true
+	# Without any item listed (scripted scenes switch equipment off) nothing is known.
+	if listed and not owned:
+		armor_worn = false
+		return
+	if _equipped(ITEM) == -1 and requests.item == KEEP and shot_clock - item_asked_at > ARMOR_RETRY:
+		_queue("equip", ITEM, BODY_ARMOR)
 
 func _release_all() -> void:
 	for side in hands:
@@ -652,6 +753,11 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 		if grip_pressed: hand.erase("by_trigger")
 		else: hand["by_trigger"] = true
 		hand["used"] = true
+	elif hand.state == "empty" and grip_pressed and armor_worn and _hand_with(ITEM).is_empty() and not bool(magazine_busy.call(side)) and _at_chest(position):
+		# Grip at the chest takes the worn armour back into the hand.
+		armor_worn = false
+		if _equipped(ITEM) == BODY_ARMOR: _queue("equip", ITEM, -1)
+		_hold(side, ITEM, BODY_ARMOR, "backpack")
 	elif hand.state == "empty" and not bool(magazine_busy.call(side)):
 		if grip_pressed: _grab(side, position, backpack_hand, now)
 		# The trigger alone also grabs an enemy (spec: trigger or grip on contact).
@@ -677,9 +783,10 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 		# Taken off the face with the trigger: held while the trigger or grip is held.
 		if not grip and not trigger:
 			hand.erase("by_trigger")
-			_release(side, position)
+			if not _fit_held(side): _release(side, position)
 	elif grip_released and hand.state != "empty":
-		_release(side, position)
+		# Let go inside its yellow copy, a fitted item goes on; anything else is let go.
+		if not _fit_held(side): _release(side, position)
 	var bits := 0
 	match hand.state:
 		"object":
@@ -714,6 +821,18 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 					elif trigger_pressed and bool(hand.at_eye):
 						lens.next_level()
 						controller.trigger_haptic_pulse(&"haptic", 0.0, 0.2, 0.03, 0.0)
+				elif FITTED.has(hand.id):
+					# Never switched on in the hand: the trigger fits it when inside its yellow copy.
+					if trigger_pressed: _fit_held(side)
+				elif HELD_ON.has(hand.id):
+					# On while held (the trigger does nothing): asked again if the game dropped it.
+					if _equipped(ITEM) != hand.id and requests.item == KEEP and shot_clock - item_asked_at > ARMOR_RETRY:
+						_queue("equip", ITEM, hand.id)
+				elif hand.id == STEALTH:
+					if trigger_pressed:
+						stealth_on = not (stealth_on and _equipped(ITEM) == STEALTH)
+						_queue("equip", ITEM, STEALTH if stealth_on else -1)
+						controller.trigger_haptic_pulse(&"haptic", 0.0, 0.5 if stealth_on else 0.25, 0.08, 0.0)
 				elif trigger_pressed and not bool(hand.get("by_trigger", false)):
 					_queue("equip", ITEM, -1 if _equipped(ITEM) == hand.id else hand.id)
 				# A worn item taken off can be put on again once it has left the face.
@@ -768,13 +887,15 @@ func _grab(side: String, position: Vector3, backpack_hand: String, now: float) -
 		var card := backpack.card_at(_on_backpack(position))
 		var entry: Dictionary = backpack.slots[card].entry if card >= 0 else {}
 		if not entry.is_empty():
-			if _equipped(entry.side) == entry.id and not _in_hand(entry.side, entry.id):
+			# The camouflage is taken out still on: the trigger in the hand switches it off.
+			var stealth_back: bool = int(entry.side) == ITEM and int(entry.id) == STEALTH and _hand_with(ITEM).is_empty()
+			if _equipped(entry.side) == entry.id and not _in_hand(entry.side, entry.id) and not stealth_back:
 				# Taking what is already on takes it off: it stays in the backpack.
 				worn.erase(entry.id)
 				_queue("equip", entry.side, -1)
 				(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.3, 0.05, 0.0)
 			elif not _allowed(int(entry.side), int(entry.id)):
-				# Prone / in a duct: only the PSG1 comes out.
+				# Under water no weapon comes out; prone / in a duct no launcher.
 				(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.15, 0.03, 0.0)
 			elif _hand_with(entry.side).is_empty():
 				_hold(side, entry.side, entry.id, "backpack")
@@ -831,6 +952,7 @@ func _hold(side: String, object_side: int, id: int, source: String) -> void:
 	hand["source"] = source
 	hand.erase("at_eye")
 	if object_side == WEAPON: _queue("equip", WEAPON, id)
+	elif HELD_ON.has(id): _queue("equip", ITEM, id)
 	(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.3, 0.05, 0.0)
 
 func _release(side: String, position: Vector3) -> void:
@@ -838,7 +960,7 @@ func _release(side: String, position: Vector3) -> void:
 	if hand.state == "object":
 		var object_side: int = hand.side
 		var id: int = hand.id
-		var target := _slot_near(position, REACH * 1.2) if stance != PRONE else -1
+		var target := _slot_near(position, REACH * 1.2)
 		if target >= 0:
 			# Into this slot (either one, any kind); what was in it goes back to the backpack.
 			_unstow(object_side, id)
@@ -851,9 +973,104 @@ func _release(side: String, position: Vector3) -> void:
 		if object_side == WEAPON and _equipped(WEAPON) == id:
 			if keep_weapon.is_valid() and bool(keep_weapon.call()): pending_unequip = id
 			else: _queue("equip", WEAPON, -1)
-		elif object_side == ITEM and _equipped(ITEM) == id and not worn.has(id):
-			_queue("equip", ITEM, -1)
+		elif object_side == ITEM and (_equipped(ITEM) == id or (HELD_ON.has(id) and requests.item == id)) and not _kept_on(id):
+			# Whatever is worn at the face goes on again (the game equips one item at a time).
+			var back_on := -1
+			for on in worn:
+				if int(on) != id: back_on = int(on)
+			_queue("equip", ITEM, back_on)
 	hand.state = "empty"
+
+## ---------------------------------------------------------------- fitted items
+
+func _at_chest(position: Vector3) -> bool:
+	return position.distance_to(_body_point(CHEST_SPOT)) < CHEST_REACH
+
+## Where the vest hangs when worn (origin-local).
+func _vest_frame() -> Transform3D:
+	var frame := _yaw_frame()
+	return Transform3D(frame.basis, _body_point(VEST_SPOT)).scaled_local(Vector3.ONE * world_scale)
+
+## Centre of the object a hand holds (origin-local): the middle of its model, else the palm.
+func _held_centre(side: String) -> Vector3:
+	var view: Node3D = hand_views.get(side)
+	if view == null or not view.is_inside_tree(): return _hand_position(side)
+	return _local_of_point(view.global_transform * _bounds(view).get_center())
+
+func _local_of_point(point: Vector3) -> Vector3:
+	return global_transform.affine_inverse() * point if is_inside_tree() else point
+
+## Where the item held in this hand goes (origin-local), or null: the suppressor in front of the
+## barrel of the SOCOM in the other hand, the armour on the chest.
+func _fit_spot(side: String, id: int) -> Variant:
+	if id == BODY_ARMOR: return _body_point(CHEST_SPOT)
+	if id != SUPPRESSOR or not suppressor_fit.is_valid(): return null
+	var other := "left" if side == "right" else "right"
+	if not _in_hand(WEAPON, 0) or weapon_hand() != other or _equipped(WEAPON) != 0: return null
+	var spot = suppressor_fit.call()
+	return _local_of_point((spot as Transform3D).origin) if spot is Transform3D else null
+
+## The item held in this hand is inside its yellow copy.
+func _fit_touching(side: String, id: int) -> bool:
+	var spot = _fit_spot(side, id)
+	if spot == null: return false
+	if id == BODY_ARMOR:
+		# The vest at the chest: its middle there, or the hand that holds it against the chest.
+		return _held_centre(side).distance_to(spot) < CHEST_REACH or _at_chest(_hand_position(side))
+	return _held_centre(side).distance_to(spot) < FIT_REACH * world_scale
+
+## Fits the item this hand holds when it is inside its yellow copy; true when it did.
+func _fit_held(side: String) -> bool:
+	var hand: Dictionary = hands[side]
+	if hand.state != "object" or int(hand.side) != ITEM or not FITTED.has(int(hand.id)): return false
+	var id := int(hand.id)
+	if not _fit_touching(side, id): return false
+	hand.erase("by_trigger")
+	hand.state = "empty"
+	_unstow(ITEM, id)
+	if id == SUPPRESSOR:
+		# Equipped as the item, as the original menu does: the game fits it on the SOCOM it
+		# holds (socom.c) and takes the item away.
+		fitting_until = shot_clock + FIT_SETTLE
+		_queue("equip", ITEM, SUPPRESSOR)
+		var other := "left" if side == "right" else "right"
+		(controllers[other] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.6, 0.08, 0.0)
+	else:
+		# One item at a time: whatever was worn at the face comes off.
+		worn.clear()
+		armor_worn = true
+		_queue("equip", ITEM, BODY_ARMOR)
+	(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.6, 0.08, 0.0)
+	return true
+
+## The yellow copies: the suppressor's on the gun (vr_firearm.gd), the vest's around the chest.
+func _update_fit_guides() -> void:
+	var suppressor_state := 0
+	var armor_state := 0
+	for side in hands:
+		var hand: Dictionary = hands[side]
+		if hand.state != "object" or int(hand.side) != ITEM: continue
+		var id := int(hand.id)
+		if not FITTED.has(id) or _fit_spot(side, id) == null: continue
+		var state := 2 if _fit_touching(side, id) else 1
+		if id == SUPPRESSOR: suppressor_state = state
+		else: armor_state = state
+	if suppressor_hint.is_valid(): suppressor_hint.call(suppressor_state)
+	_show_armor_guide(armor_state)
+
+func _show_armor_guide(state: int) -> void:
+	if state > 0 and armor_guide == null:
+		armor_guide = _make_view(ITEM, BODY_ARMOR)
+		armor_guide_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		armor_guide_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		armor_guide_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		for mesh in armor_guide.find_children("*", "MeshInstance3D", true, false):
+			(mesh as MeshInstance3D).material_override = armor_guide_material
+		add_child(armor_guide)
+	if armor_guide == null: return
+	armor_guide.visible = state > 0
+	armor_guide_material.albedo_color = Color(1.0, 0.85, 0.1, 0.6 if state > 1 else 0.3)
+	if state > 0: armor_guide.transform = _vest_frame()
 
 func _local_of(node: Node3D) -> Vector3:
 	return global_transform.affine_inverse() * node.global_transform.origin
@@ -965,11 +1182,77 @@ func _end_grab(side: String, hand: Dictionary, now: float) -> int:
 		return PadBits.THROW
 	return 0
 
+## ---------------------------------------------------------------- mine detector
+
+## Held and on: beeps (and ticks the controller) faster the closer its search head passes over
+## a mine.
+func _update_mine_detector(now: float) -> void:
+	mine_signal = 0.0
+	var side := _hand_with(ITEM)
+	if side.is_empty() or int(hands[side].id) != MINE_DETECTOR or _equipped(ITEM) != MINE_DETECTOR: return
+	var closeness := mine_closeness(_mine_head(side))
+	mine_signal = closeness
+	if closeness <= 0.0:
+		next_beep = 0.0
+		return
+	if now < next_beep: return
+	next_beep = now + lerpf(BEEP_SLOW, BEEP_FAST, closeness)
+	beep.pitch_scale = 1.0 + 0.35 * closeness
+	if beep.is_inside_tree(): beep.play()
+	(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.25 + 0.55 * closeness, 0.03, 0.0)
+
+## Where the held detector's search head is (global).
+func _mine_head(side: String) -> Vector3:
+	var view: Node3D = hand_views.get(side)
+	if view != null and view.is_inside_tree(): return view.global_transform * MINE_HEAD
+	var controller: XRController3D = controllers[side]
+	return controller.global_transform.origin if controller.is_inside_tree() else _hand_position(side)
+
+## 0 when no mine is under the point (global), rising to 1 straight over one.
+func mine_closeness(point: Vector3) -> float:
+	var scale := maxf(world_scale, 1e-3)
+	var best := 0.0
+	for mine in mines:
+		var offset: Vector3 = (point - (mine as Vector3)) / scale
+		if offset.y < -0.25 or offset.y > MINE_HEIGHT: continue
+		var across := Vector2(offset.x, offset.z).length()
+		if across < MINE_REACH: best = maxf(best, 1.0 - across / MINE_REACH)
+	return best
+
+## A short sine beep (the detector's tone).
+static func _beep_stream() -> AudioStreamWAV:
+	var rate := 22050
+	var count := int(rate * 0.05)
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	for index in count:
+		var t := float(index) / rate
+		var envelope := minf(1.0, minf(index, count - index) / (rate * 0.005))
+		data.encode_s16(index * 2, int(sin(TAU * 2000.0 * t) * envelope * 20000.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.data = data
+	return stream
+
+## The stealth camouflage is on: the gloves are drawn see-through.
+func cloaked() -> bool:
+	return gameplay and _equipped(ITEM) == STEALTH
+
 func grabbing() -> bool:
 	return hands.left.state in ["grab", "assist"] or hands.right.state in ["grab", "assist"]
 
 func hand_empty(side: String) -> bool:
 	return hands[side].state == "empty"
+
+## A grenade was thrown: the hand that held it is left empty (as if let go away from the hip
+## slots), so the next one is taken again from the backpack, or from the hip slot it came from.
+## The weapon is put away once the throw is over (keep_weapon -> pending_unequip).
+func empty_weapon_hand() -> void:
+	var side := weapon_hand()
+	if side.is_empty(): return
+	hands[side].erase("by_trigger")
+	_release(side, Vector3(INF, INF, INF))
 
 func holding_weapon() -> bool:
 	return not weapon_hand().is_empty()
@@ -1042,6 +1325,13 @@ func _place_static(now: float) -> void:
 		var size := Vector2(radar_source.get_size())
 		if rect.size.x > 0.0 and size.x > 0.0:
 			radar_material.set_shader_parameter("region", Vector4(rect.position.x / size.x, rect.position.y / size.y, rect.size.x / size.x, rect.size.y / size.y))
+	# The worn vest on the torso, part of the body.
+	if armor_worn and armor_view == null:
+		armor_view = _make_view(ITEM, BODY_ARMOR)
+		add_child(armor_view)
+	if armor_view != null:
+		armor_view.visible = armor_worn
+		if armor_worn: armor_view.transform = _vest_frame()
 	# Backpack: in the hand that holds it, screen towards the player.
 	var bag_hand := ""
 	for side in hands:
@@ -1055,15 +1345,15 @@ func _place_static(now: float) -> void:
 		if facing.length_squared() > 1e-4:
 			backpack.transform = Transform3D(Basis.looking_at(-facing.normalized(), Vector3.UP), at + Vector3(0, 0.12, 0) * world_scale).scaled_local(Vector3.ONE * world_scale)
 	# Hip slots: green edges blinking while an object is held (steady when the hand is in one),
-	# and what each holds, unless that object is in a hand. Prone (crawling, ducts) they are
-	# hidden: only a PSG1 in a slot still shows.
+	# and what each holds, unless that object is in a hand. A weapon that cannot be held now
+	# (under water, a launcher prone) is not shown in its slot.
 	var in_hand: Array = []
 	var holding_hands: Array = []
 	for side in hands:
 		if hands[side].state == "object":
 			in_hand.append({"side": int(hands[side].side), "id": int(hands[side].id)})
 			holding_hands.append(side)
-	var picking := not in_hand.is_empty() and stance != PRONE
+	var picking := not in_hand.is_empty()
 	var blink := 0.35 + 0.55 * (0.5 + 0.5 * sin(now * TAU * SLOT_BLINK_HZ))
 	for index in 2:
 		var box: Node3D = holster_boxes[index]
@@ -1077,7 +1367,7 @@ func _place_static(now: float) -> void:
 		var edge_material: StandardMaterial3D = slot_materials[index]
 		edge_material.albedo_color = Color(0.25, 1.0, 0.35, 1.0 if inside else blink)
 		var slot: Dictionary = holster[index]
-		var shown := not slot.is_empty() and not in_hand.has(slot) and (stance != PRONE or _allowed(int(slot.side), int(slot.id)))
+		var shown := not slot.is_empty() and not in_hand.has(slot) and _allowed(int(slot.side), int(slot.id))
 		holster_views[index] = _set_view(box, holster_views[index], int(slot.side) if shown else ITEM, int(slot.id) if shown else -1)
 		if holster_views[index] != null:
 			var view: Node3D = holster_views[index]

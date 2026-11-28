@@ -42,7 +42,9 @@ enum {
     MGS_VR_VIEW_BOTH_RIFLES = 16u, /* VERY EASY with all weapons: FA-MAS and MP5 SD both offered */
     MGS_VR_VIEW_FAMAS = 32u,    /* ... and the FA-MAS is the one picked */
     MGS_VR_VIEW_PHOTO = 64u,    /* a photo is being taken or saved: show the flat screen */
-    MGS_VR_VIEW_CALM = 8u       /* Diazepam is working: the sniper follows the hand at half speed */
+    MGS_VR_VIEW_CALM = 8u,      /* Diazepam is working: the sniper follows the hand at half speed */
+    MGS_VR_VIEW_SUPPRESSED = 128u, /* the suppressor is fitted on the SOCOM */
+    MGS_VR_VIEW_UNDERWATER = 256u  /* Snake's head is under water: no weapon can be held */
 };
 
 typedef struct {
@@ -165,5 +167,20 @@ int MgsVrTakeShutter(void);
  * button (elevator call buttons) accept it, and from a little further away (libhzd/trap.c).
  */
 int MgsVrTakeUse(void);
+/*
+ * Mines (bullet/jirai.c claymores, scenario mines included) note where they are each game tick
+ * (time = GV_Time); the headset's mine detector beeps over them. MgsVrGetMines returns the ones
+ * noted in the last ticks, nearest to near[3] first, at most MGS_VR_MINES.
+ */
+#define MGS_VR_MINES 4
+void MgsVrNoteMine(const void *key, const short position[3], int time);
+int MgsVrGetMines(int positions[MGS_VR_MINES * 3], const int near[3], int time);
+/*
+ * Water areas (takabe/wt_area.c, wt_area2.c) note each game tick (time = GV_Time) that Snake's
+ * head is under their surface, the game's own test for diving; MgsVrUnderwater is true while
+ * that was noted in the last ticks.
+ */
+void MgsVrNoteUnderwater(int time);
+int MgsVrUnderwater(int time);
 
 #endif

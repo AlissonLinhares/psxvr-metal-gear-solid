@@ -1,0 +1,14 @@
+diff --git a/source/bullet/jirai.c b/source/bullet/jirai.c
+--- a/source/bullet/jirai.c
++++ b/source/bullet/jirai.c
+@@ -304,6 +304,10 @@ static void Act(JiraiWork *work)
+     {
+         GM_ConfigControlAttribute(control, 0);
+     }
++#ifdef MGS_NATIVE
++    /* VR: the hand-held mine detector beeps over it. */
++    MgsVrNoteMine(work, &control->mov.vx, GV_Time);
++#endif
+ 
+     if (
+ #ifdef VR_EXE

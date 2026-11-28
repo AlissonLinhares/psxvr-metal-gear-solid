@@ -94,6 +94,9 @@ var land_point := Vector3.ZERO
 var armed_at := 0.0
 var ready_until := 0.0
 var throw_until := 0.0
+## Set when a grenade leaves the hand; the rig empties the hand (vr_inventory.gd), so the next
+## grenade has to be taken again from the backpack or the hip.
+var thrown_pending := false
 var next_tick := 0.0
 var arc_dots: MultiMeshInstance3D
 var arc_ring: MeshInstance3D
@@ -161,7 +164,7 @@ func update(active: bool, native_weapon: int, left_free: bool, now: float, delta
 		_hide_arc()
 		return
 	if state == "thrown":
-		# The grenade has left the hand; the next one appears once the throw is over.
+		# The grenade has left the hand; the hand is emptied (take_thrown), nothing reappears.
 		if model != null: model.visible = false
 		_hide_arc()
 		right_trigger_was = right.get_float(&"trigger") > 0.6
@@ -310,14 +313,21 @@ func _throw(now: float) -> void:
 		_fly(spoon, model.global_transform.basis.y.normalized() * 1.5 * world_scale)
 		parts.erase("Spoon")
 	state = "thrown"
+	thrown_pending = true
 	ready_until = maxf(now, armed_at + MIN_READY)
 	throw_until = now + THROW_HOLD
 	right.trigger_haptic_pulse(&"haptic", 0.0, 0.7, 0.08, 0.0)
 	_hide_arc()
-	# The game draws the grenade in flight; the next one in the hand is a fresh model (pin + spoon).
+	# The game draws the grenade in flight; the hand is left empty (take_thrown).
 	model.queue_free()
 	model = null
 	parts = {}
+
+## True once after a grenade was thrown: the rig then empties the hand that held it.
+func take_thrown() -> bool:
+	var was := thrown_pending
+	thrown_pending = false
+	return was
 
 ## Native world units <-> Godot renderer space (vr_rig.gd NATIVE_TO_GODOT).
 static func _native(godot: Vector3) -> Vector3:

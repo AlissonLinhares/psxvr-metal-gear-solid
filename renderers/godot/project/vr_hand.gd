@@ -30,6 +30,12 @@ var holding := false
 var posed_fingers: Dictionary = {}
 # Set by every hold this frame; end_frame() lets go of a hand nobody held (see vr_rig.gd).
 var claimed := false
+# Stealth camouflage: the gloves fade into the game's see-through cloak (camouflage.gdshader).
+const CLOAK_FADE := 0.4
+var glove_material: StandardMaterial3D
+var cloak_material: ShaderMaterial
+var cloak := 0.0
+var glove_meshes: Array = []
 
 func load_hand(side: String, layer: int) -> String:
 	var path := "res://vr_hand_%s.gltf" % side
@@ -56,9 +62,11 @@ func load_hand(side: String, layer: int) -> String:
 	# Snake's dark tactical gloves.
 	material.albedo_color = Color(0.11, 0.12, 0.12)
 	material.roughness = 0.85
+	glove_material = material
 	for mesh in model.find_children("*", "MeshInstance3D", true, false):
 		mesh.layers = layer
 		mesh.material_override = material
+		glove_meshes.append(mesh)
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var open := load("res://vr_hand_%s_open.res" % side) as Animation
 	var closed := load("res://vr_hand_%s_closed.res" % side) as Animation
@@ -131,6 +139,25 @@ func end_frame() -> void:
 	if holding and not claimed: release_pose()
 
 ## Back on the controller with the trigger/grip finger curl.
+## Fades the gloves into (on) or out of (off) the stealth camouflage.
+func set_cloak(on: bool, delta: float) -> void:
+	var target := 1.0 if on else 0.0
+	if cloak == target: return
+	cloak = move_toward(cloak, target, maxf(delta, 0.0) / CLOAK_FADE)
+	if cloak_material == null:
+		cloak_material = ShaderMaterial.new()
+		cloak_material.shader = preload("res://camouflage.gdshader")
+		cloak_material.set_shader_parameter("base_color", glove_material.albedo_color if glove_material != null else Color(0.11, 0.12, 0.12))
+		cloak_material.set_shader_parameter("distortion", 0.04)
+		cloak_material.set_shader_parameter("tint_color", Color(0.75, 0.9, 1.0))
+		cloak_material.set_shader_parameter("tint_strength", 0.35)
+		cloak_material.set_shader_parameter("rim_energy", 0.5)
+		cloak_material.set_shader_parameter("rim_power", 2.5)
+	cloak_material.set_shader_parameter("camouflage_amount", cloak)
+	var material: Material = cloak_material if cloak > 0.0 else glove_material
+	for mesh in glove_meshes:
+		if (mesh as MeshInstance3D).material_override != material: (mesh as MeshInstance3D).material_override = material
+
 func set_world_scale(value: float) -> void:
 	if is_equal_approx(value, world_scale): return
 	world_scale = value

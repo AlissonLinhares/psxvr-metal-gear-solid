@@ -32,6 +32,9 @@ const VIEW_PHOTO := 64
 const VIEW_CALM := 8
 const VIEW_BOTH_RIFLES := 16
 const VIEW_FAMAS := 32
+const VIEW_SUPPRESSED := 128
+# Snake's head is under water: no weapon can be held (vr_inventory.gd).
+const VIEW_UNDERWATER := 256
 const REPLY_BYTES := 128
 # Muzzle: bullets leave this far in front of the right controller.
 const MUZZLE_DISTANCE := 0.15
@@ -230,6 +233,9 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 	inventory.inventory_art = inventory_art
 	# A readied grenade keeps the weapon drawn until it has left the hand.
 	inventory.keep_weapon = ordnance.keeps_weapon
+	# The suppressor is fitted on the gun in the other hand (yellow guide in front of the barrel).
+	inventory.suppressor_fit = weapon_handler.suppressor_fit
+	inventory.suppressor_hint = weapon_handler.show_suppressor_fit
 	inventory.set_palms(left_hand.palm_in_controller, right_hand.palm_in_controller)
 	inventory.set_gloves(left_hand, right_hand)
 	inventory.set_radar_texture(radar_texture if radar_texture != null else flat_texture)
@@ -276,13 +282,16 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		VrGuns.both_rifles = (native_flags & VIEW_BOTH_RIFLES) != 0
 		photo_active = (native_flags & VIEW_PHOTO) != 0
 		weapon_handler.calm = (native_flags & VIEW_CALM) != 0
+		VrGuns.suppressed = (native_flags & VIEW_SUPPRESSED) != 0
+		weapon_handler.set_suppressed(VrGuns.suppressed)
+		inventory.underwater = (native_flags & VIEW_UNDERWATER) != 0
 		if native_flags & VIEW_GAMEPLAY and payload.size() >= 40:
 			var native_eye := Vector3(payload.decode_s32(8), payload.decode_s32(12), payload.decode_s32(16))
 			var native_facing := Vector3(payload.decode_s32(20), 0, payload.decode_s32(24))
 			if native_facing.length_squared() > 0: facing = (native_facing * NATIVE_TO_GODOT).normalized()
 			var floor := payload.decode_s32(28)
 			var stance := payload.decode_u32(112) if payload.size() >= 116 else 0
-			# Prone / in a duct: the hip slots hide and only the PSG1 stays out (vr_inventory.gd).
+			# Prone / in a duct: the Nikita and the Stinger cannot be held (vr_inventory.gd).
 			inventory.stance = stance
 			if floor > -32000 and stance == 0:
 				# Snake's standing eye height, measured only while he stands on a known floor.
@@ -319,6 +328,13 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 					var where := Vector3(payload.decode_s32(at + 4), payload.decode_s32(at + 8), payload.decode_s32(at + 12)) * NATIVE_TO_GODOT
 					var back := Vector3(payload.decode_s32(at + 16), payload.decode_s32(at + 20), payload.decode_s32(at + 24)) * NATIVE_TO_GODOT
 					effects.start(payload.decode_s32(at), where, back, up)
+			if payload.size() >= 388:
+				# Mines near Snake (global): the hand-held mine detector beeps over them.
+				var mines: Array = []
+				for index in mini(payload.decode_s32(336), 4):
+					var at := 340 + index * 12
+					mines.append(Vector3(payload.decode_s32(at), payload.decode_s32(at + 4), payload.decode_s32(at + 8)) * NATIVE_TO_GODOT)
+				inventory.mines = mines
 			if payload.size() >= 112:
 				# Grabbable guards, converted to the origin's local space for hand contact.
 				var centres: Array = []
@@ -677,8 +693,13 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 	_set_weapon_hand()
 	ordnance.update(gameplay and inventory.holding_weapon(), weapon_handler.weapon, inventory.hand_empty(ordnance.off_side()), now, delta, gameplay)
 	hand_bits = ordnance.filter(hand_bits, now)
+	# A thrown grenade leaves the hand empty: the next one must be taken again.
+	if ordnance.take_thrown(): inventory.empty_weapon_hand()
 	left_hand.end_frame()
 	right_hand.end_frame()
+	# Stealth camouflage on: the gloves are see-through too.
+	left_hand.set_cloak(inventory.cloaked(), delta)
+	right_hand.set_cloak(inventory.cloaked(), delta)
 	if hand_bits & VrInventory.PadBits.THROW: throw_pending = true
 	bits |= hand_bits & 0xffff
 	var recenter_button := _pressed(right, &"primary_click")

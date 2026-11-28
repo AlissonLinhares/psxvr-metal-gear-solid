@@ -80,6 +80,38 @@ func run() -> void:
 	check(not gun.fires(), "Empty, locked gun can still fire")
 	gun._drop_gun()
 
+	# Suppressor: a yellow guide in front of the barrel while the other hand offers it, the
+	# model's own part once the game fitted it, and shots leave from its end.
+	gun.set_native(-1, 0, 0, 0)
+	gun.set_native(0, 13, 13, 40)
+	gun._build_gun()
+	gun.held = true
+	check(gun.suppressor_ghost != null and not gun.suppressor_ghost.visible, "Suppressor guide missing or shown without a suppressor offered")
+	var fit = gun.suppressor_fit()
+	check(fit is Transform3D, "A bare SOCOM offers no suppressor fit")
+	if fit is Transform3D:
+		var along: Vector3 = gun.gun.global_transform.affine_inverse() * (fit as Transform3D).origin
+		check(along.z < (VrGuns.config(0).muzzle as Vector3).z and absf(along.x) < 0.01, "Suppressor guide not in front of the barrel: %s" % along)
+	gun.show_suppressor_fit(2)
+	check(gun.suppressor_ghost.visible and gun.suppressor_material.albedo_color.a > 0.5, "Touching guide not shown brighter")
+	gun.show_suppressor_fit(0)
+	check(not gun.suppressor_ghost.visible, "Guide did not hide")
+	gun.take_request()
+	gun.set_suppressed(true)
+	check(gun.suppressor_part.visible and not gun.suppressor_ghost.visible and gun.suppressor_fit() == null, "Fitted suppressor not shown, or still offered")
+	check(gun.take_request() == 13, "Fitting (native SOCOM rebuilt, magazine refilled) did not set the magazine again")
+	var muzzle_at: Vector3 = gun.gun.global_transform.affine_inverse() * gun.muzzle().origin
+	check(muzzle_at.is_equal_approx(VrGuns.config(0).muzzle_suppressed), "Shots do not leave from the suppressor's end")
+	gun.set_suppressed(false)
+	gun.set_native(0, 13, 13, 40) # the native side confirms the count it was sent
+	gun._drop_gun()
+	VrGuns.suppressed = true
+	var fitted := guns.build(0, 1)
+	check((fitted.model.find_child("Suppressor", true, false) as Node3D).visible, "Copies of a suppressed SOCOM (hip, backpack) hide the suppressor")
+	check(VrGuns.view_key(1, 0) != "1:0", "Cached SOCOM views are not rebuilt when the suppressor goes on")
+	fitted.model.free()
+	VrGuns.suppressed = false
+
 	# Rifles from the same scripts: FA-MAS and PSG1 load with their parts and real lengths,
 	# and their bolts close on an empty chamber instead of locking open.
 	for weapon in [1, 9]:

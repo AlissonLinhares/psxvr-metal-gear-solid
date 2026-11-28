@@ -161,23 +161,59 @@ func run() -> void:
 	inventory.hands.left.source = "backpack"
 	inventory._release("left", Vector3(3, 3, 3))
 	check(inventory._slot_of(0, 13) == -1, "An object dropped in the air went to a slot")
-	# Prone (ducts too): nothing comes out of a slot or the backpack but the PSG1, and what
-	# a hand holds is put away.
+	# Prone (ducts too): items and weapons come out of the slots and go back in, except the
+	# Nikita and the Stinger, which a hand cannot hold (put away if held).
 	inventory.stance = 2
 	inventory._grab("left", inventory._hip(0), "", now)
-	check(inventory.hands.left.state != "object", "Prone, an item came out of its slot")
-	inventory.holster[1] = {"side": 1, "id": 9}
+	check(inventory.hands.left.state == "object" and inventory.hands.left.id == 14, "Prone, an item did not come out of its slot")
+	inventory._release("left", inventory._hip(0))
+	check(inventory.hands.left.state == "empty" and inventory._slot_of(0, 14) == 0, "Prone, an item did not go back into its slot")
+	inventory.holster[1] = {"side": 1, "id": 3}
 	inventory._grab("right", inventory._hip(1), "", now)
-	check(inventory.weapon_hand() == "right" and inventory.hands.right.id == 9, "Prone, the PSG1 did not come out")
-	inventory.hands.left.state = "object"
-	inventory.hands.left.side = 0
-	inventory.hands.left.id = 14
-	inventory.hands.left.source = "hip"
-	inventory._enforce_prone()
-	check(inventory.hands.left.state == "empty" and inventory.hands.right.state == "object", "Prone, the item stayed in the hand or the PSG1 was put away")
+	check(inventory.hands.right.state != "object", "Prone, the Nikita came out of its slot")
+	inventory.holster[1] = {"side": 1, "id": 0}
+	inventory._grab("right", inventory._hip(1), "", now)
+	check(inventory.weapon_hand() == "right" and inventory.hands.right.id == 0, "Prone, the SOCOM did not come out")
+	inventory.hands.left.merge({"state": "object", "side": 1, "id": 4, "source": "backpack"}, true)
+	check(not inventory._allowed(1, 4) and inventory._allowed(1, 9), "Prone, the Stinger allowed or the PSG1 not")
+	inventory.hands.left.state = "empty"
+	inventory.hands.left.merge({"state": "object", "side": 0, "id": 14, "source": "hip"}, true)
+	inventory._enforce_limits()
+	check(inventory.hands.left.state == "object" and inventory.hands.right.state == "object", "Prone, the item or the SOCOM was put away")
+	# Under water no weapon at all: the SOCOM is put away, the item stays in the hand.
 	inventory.stance = 0
+	inventory.underwater = true
+	inventory._enforce_limits()
+	check(inventory.hands.right.state == "empty" and inventory.hands.left.state == "object", "Under water, a weapon stayed in the hand or the item was put away")
+	inventory._grab("right", inventory._hip(1), "", now)
+	check(inventory.hands.right.state != "object", "Under water, a weapon came out of its slot")
+	inventory.underwater = false
 	inventory.hands.left.state = "empty"
 	inventory.hands.right.state = "empty"
+	inventory.take_requests()
+	# A thrown grenade leaves the hand empty; one from the backpack is gone from the slots, one
+	# taken from the hip stays there to be taken again. The weapon is put away after the throw.
+	var throwing := [true]
+	inventory.keep_weapon = func() -> bool: return throwing[0]
+	inventory.native_weapon = 2
+	inventory._hold("right", 1, 2, "backpack")
+	inventory.hands.right.grip = true
+	inventory.empty_weapon_hand()
+	check(inventory.hand_empty("right") and inventory._slot_of(1, 2) == -1 and inventory.pending_unequip == 2, "Thrown grenade from the backpack stayed in the hand")
+	inventory.pending_unequip = -1
+	inventory.holster[1] = {"side": 1, "id": 7}
+	inventory.native_weapon = 7
+	inventory._grab("right", inventory._hip(1), "", now)
+	check(inventory.weapon_hand() == "right" and inventory.hands.right.id == 7, "Stun grenade not taken from the hip")
+	inventory.empty_weapon_hand()
+	check(inventory.hand_empty("right") and inventory._slot_of(1, 7) == 1, "Thrown grenade from the hip left the hand full or its slot empty")
+	inventory.empty_weapon_hand()
+	check(inventory.hand_empty("right"), "Emptying an empty hand changed it")
+	throwing[0] = false
+	inventory.keep_weapon = Callable()
+	inventory.pending_unequip = -1
+	inventory.holster[1] = {}
+	inventory.native_weapon = -1
 	inventory.holster = [{}, {}]
 	# Radar tablet behind the neck, either hand; everywhere else behind the body
 	# is the backpack, for either hand.
@@ -314,6 +350,174 @@ func run() -> void:
 	inventory._fit(view, 0.1)
 	check(absf(view.scale.x - 0.125) < 0.001, "Scaled model fitted to the wrong size: %f" % view.scale.x)
 	view.free()
+	# Suppressor: SOCOM in the right hand, suppressor in the left. The yellow guide shows and
+	# lights up inside; letting go there fits it (equipped as the item, as the menu does).
+	var guide := [0]
+	var fit_spot := Transform3D(Basis.IDENTITY, head.position + Vector3(0.1, -0.3, -0.5))
+	inventory.suppressor_fit = func() -> Variant: return fit_spot
+	inventory.suppressor_hint = func(state: int) -> void: guide[0] = state
+	# Held objects are measured at the palm here (no model in the hands).
+	for side in ["left", "right"]:
+		if inventory.hand_views[side] != null: (inventory.hand_views[side] as Node).free()
+		inventory.hand_views[side] = null
+	inventory.hands.right.merge({"state": "object", "side": 1, "id": 0, "source": "backpack"}, true)
+	inventory.hands.left.merge({"state": "object", "side": 0, "id": 23, "source": "backpack"}, true)
+	inventory.native_weapon = 0
+	inventory.native_item = -1
+	inventory.take_requests()
+	left.position = fit_spot.origin + Vector3(0, 0, 0.3)
+	inventory._update_fit_guides()
+	check(guide[0] == 1, "Suppressor guide not shown while both are held (%d)" % guide[0])
+	check(not inventory._fit_held("left") and inventory.hands.left.state == "object", "Suppressor fitted away from the barrel")
+	left.position = fit_spot.origin
+	inventory._update_fit_guides()
+	check(guide[0] == 2, "Suppressor guide not lit inside it")
+	check(inventory._fit_held("left") and inventory.hands.left.state == "empty" and inventory.take_requests().item == 23, "Suppressor not fitted inside its guide")
+	check(inventory._kept_on(23), "The suppressor being fitted would be switched off")
+	inventory._update_fit_guides()
+	check(guide[0] == 0, "Guide still shown after fitting")
+	# Without the SOCOM in the other hand there is nothing to fit it on.
+	inventory.hands.left.merge({"state": "object", "side": 0, "id": 23}, true)
+	inventory.hands.right.state = "empty"
+	inventory._update_fit_guides()
+	check(guide[0] == 0 and not inventory._fit_held("left"), "Suppressor offered without the SOCOM held")
+	inventory.hands.left.state = "empty"
+	inventory.native_weapon = -1
+	# Body armour: a held vest is put on at the chest and stays on as part of the body.
+	inventory.shot_clock = 20.0
+	inventory.hands.right.merge({"state": "object", "side": 0, "id": 8, "source": "backpack"}, true)
+	right.position = head.position + Vector3(0.3, 0.2, -0.5)
+	inventory._update_fit_guides()
+	check(inventory.armor_guide != null and inventory.armor_guide.visible, "No yellow vest at the chest while the armour is held")
+	check(not inventory._fit_held("right"), "Armour put on away from the chest")
+	right.position = inventory._body_point(inventory.CHEST_SPOT)
+	check(inventory._fit_held("right") and inventory.armor_worn and inventory.hands.right.state == "empty" and inventory.take_requests().item == 8, "Armour not put on at the chest")
+	inventory._update_fit_guides()
+	check(not inventory.armor_guide.visible, "Yellow vest still shown once worn")
+	inventory.native_item = 8
+	inventory.stance = inventory.PRONE
+	inventory._enforce_limits()
+	check(inventory.take_requests().item == inventory.KEEP, "Lying down took the worn armour off")
+	inventory.stance = 0
+	# Another item on (one at a time in the game): the armour goes on again once it is off.
+	inventory.native_item = -1
+	inventory.shot_clock = 20.1
+	inventory._keep_armor_on()
+	check(inventory.take_requests().item == inventory.KEEP, "Armour put on again right after another item was asked for")
+	inventory.shot_clock = 21.0
+	inventory._keep_armor_on()
+	check(inventory.take_requests().item == 8, "Worn armour not put on again once no item is on")
+	check(inventory._at_chest(inventory._body_point(inventory.CHEST_SPOT)) and not inventory._at_chest(head.position) and not inventory._at_chest(inventory._hip(0)), "Chest zone wrong")
+	inventory.armor_worn = false
+	inventory.native_item = -1
+
+	# Cinematics and stage changes (elevators): the hip slots, the worn armour and the fitted
+	# suppressor's look are kept; adopting the equipment at a new stage does not move them.
+	var VrGunsScript = load("res://vr_guns.gd")
+	var socom_slot := {"side": inventory.WEAPON, "id": 0}
+	var item_slot := {"side": inventory.ITEM, "id": 7}
+	inventory.holster = [item_slot.duplicate(), socom_slot.duplicate()]
+	inventory.armor_worn = true
+	VrGunsScript.suppressed = true
+	inventory.take_requests()
+	inventory._place_static(30.0)
+	var socom_view: Node3D = inventory.holster_views[1]
+	check(socom_view != null and (socom_view.find_child("Suppressor", true, false) as Node3D).visible, "Holstered SOCOM does not show its fitted suppressor")
+	for frame in 30: inventory.update(false, 30.0 + frame / 30.0, 1.0 / 30.0, func(_side): return false)
+	inventory._place_static(31.0)
+	check(inventory.holster[0] == item_slot and inventory.holster[1] == socom_slot, "A cinematic changed the hip slots: %s" % [inventory.holster])
+	check(inventory.armor_worn, "A cinematic took the worn armour off")
+	check(inventory.holster_views[1] == socom_view and (socom_view.find_child("Suppressor", true, false) as Node3D).visible, "Holstered SOCOM lost its suppressor through a cinematic")
+	# New stage: the game reports the SOCOM drawn and the armour as the item.
+	inventory.native_weapon = 0
+	inventory.native_item = 8
+	inventory._adopt_equipped()
+	check(inventory.holster[0] == item_slot and inventory.holster[1] == socom_slot, "Adopting at a new stage moved the hip slots: %s" % [inventory.holster])
+	check(inventory.armor_worn and inventory.take_requests().weapon == -1, "Stage start did not put the SOCOM away or took the armour off")
+	# The suppressor flag drops (e.g. lost) and comes back: the cached holster view follows it.
+	VrGunsScript.suppressed = false
+	inventory._place_static(32.0)
+	check(not (inventory.holster_views[1].find_child("Suppressor", true, false) as Node3D).visible, "Holstered SOCOM shows a suppressor that is not fitted")
+	VrGunsScript.suppressed = true
+	inventory._place_static(33.0)
+	check((inventory.holster_views[1].find_child("Suppressor", true, false) as Node3D).visible, "Holstered SOCOM view not rebuilt when the suppressor is fitted again")
+	VrGunsScript.suppressed = false
+	inventory.holster = [{}, {}]
+	inventory._place_static(34.0)
+	inventory.armor_worn = false
+	inventory.native_weapon = -1
+	inventory.native_item = -1
+	inventory.take_requests()
+
+	# Mine detector and rope: on as soon as a hand holds them, off when let go (worn mask back on).
+	inventory._hold("right", inventory.ITEM, inventory.MINE_DETECTOR, "backpack")
+	check(inventory.take_requests().item == inventory.MINE_DETECTOR, "Holding the mine detector did not switch it on")
+	inventory.native_item = inventory.MINE_DETECTOR
+	inventory._release("right", Vector3(INF, INF, INF))
+	check(inventory.take_requests().item == -1, "Letting go of the mine detector left it on")
+	inventory.native_item = -1
+	inventory.worn[7] = true
+	inventory._hold("left", inventory.ITEM, inventory.ROPE, "backpack")
+	check(inventory.take_requests().item == inventory.ROPE, "Holding the rope did not equip it")
+	inventory.native_item = inventory.ROPE
+	inventory._release("left", Vector3(INF, INF, INF))
+	check(inventory.take_requests().item == 7, "Letting go of the rope did not put the worn gas mask on again")
+	inventory.worn.clear()
+	inventory.native_item = -1
+	# The detector beeps over a mine: straight over it fully, beside or high above it not at all.
+	inventory.world_scale = 1.0
+	inventory.mines = [Vector3(2.0, 0.0, -1.0)]
+	check(is_equal_approx(inventory.mine_closeness(Vector3(2.0, 0.3, -1.0)), 1.0), "Detector straight over a mine did not read it")
+	check(inventory.mine_closeness(Vector3(2.2, 0.3, -1.0)) > 0.3, "Detector 20 cm beside a mine did not read it")
+	check(inventory.mine_closeness(Vector3(2.6, 0.3, -1.0)) == 0.0, "Detector 60 cm beside a mine read it")
+	check(inventory.mine_closeness(Vector3(2.0, 2.0, -1.0)) == 0.0, "Detector 2 m above a mine read it")
+	inventory.hands.right.state = "object"
+	inventory.hands.right.side = inventory.ITEM
+	inventory.hands.right.id = inventory.MINE_DETECTOR
+	inventory.hand_views.right = null
+	inventory.native_item = inventory.MINE_DETECTOR
+	right.position = Vector3(2.0, 0.4, -1.0)
+	# (Silent here: a playback still mixing at exit leaks in the headless audio server.)
+	inventory.remove_child(inventory.beep)
+	inventory._update_mine_detector(40.0)
+	check(inventory.mine_signal > 0.5 and inventory.next_beep > 40.0, "Held detector over a mine did not beep")
+	inventory.native_item = -1
+	inventory._update_mine_detector(41.0)
+	check(inventory.mine_signal == 0.0, "Detector that is not switched on beeped")
+	inventory.add_child(inventory.beep)
+	inventory.hands.right.state = "empty"
+	inventory.mines = []
+	right.position = Vector3.ZERO
+	inventory.take_requests()
+	# Stealth: no longer worn at the face; switched on it stays on without a hand, gloves cloaked.
+	check(not inventory.WEARABLES.has(inventory.STEALTH), "Stealth is still put on at the face")
+	inventory._hold("right", inventory.ITEM, inventory.STEALTH, "backpack")
+	check(inventory.take_requests().item == inventory.KEEP, "Taking the stealth switched it on without the trigger")
+	inventory.stealth_on = true
+	inventory.native_item = inventory.STEALTH
+	inventory.gameplay = true
+	check(inventory.cloaked(), "Stealth on but the gloves are not cloaked")
+	inventory._release("right", Vector3(INF, INF, INF))
+	check(inventory.take_requests().item == inventory.KEEP, "Letting go of the switched-on stealth took it off")
+	inventory._enforce_limits()
+	check(inventory.take_requests().item == inventory.KEEP, "Stealth switched off without a hand")
+	inventory.native_item = -1
+	inventory.item_asked_at = -10.0
+	inventory.shot_clock = 50.0
+	check(not inventory.cloaked(), "Gloves still cloaked with the stealth off")
+	inventory.stealth_on = false
+	inventory.gameplay = false
+	inventory.take_requests()
+	# The gloves fade into the cloak and back.
+	var glove = load("res://vr_hand.gd").new()
+	root.add_child(glove)
+	check(glove.load_hand("right", 1).is_empty(), "Glove model did not load")
+	for frame in 60: glove.set_cloak(true, 1.0 / 60.0)
+	check(glove.cloak == 1.0 and (glove.glove_meshes[0] as MeshInstance3D).material_override is ShaderMaterial, "Glove not cloaked")
+	for frame in 60: glove.set_cloak(false, 1.0 / 60.0)
+	check(glove.cloak == 0.0 and (glove.glove_meshes[0] as MeshInstance3D).material_override is StandardMaterial3D, "Glove still cloaked")
+	glove.free()
+
 	# The body zones follow the torso: a glance or flinch (30 degrees) leaves them in place, a
 	# real turn (90 degrees) brings the body along to BODY_TWIST behind the head.
 	inventory.body_forward = Vector3.ZERO

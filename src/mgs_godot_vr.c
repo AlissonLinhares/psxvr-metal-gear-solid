@@ -5,6 +5,7 @@
 #include "transport.h"
 #include "game/game.h"
 #include "libhzd/libhzd.h"
+#include "libgv/libgv.h"
 #include <psyz/input.h>
 #include <stdio.h>
 #include <stdint.h>
@@ -12,12 +13,13 @@
 
 /*
  * Wire layout (protocol command MGS_GODOT_VR):
- *   native -> Godot: schema, view flags, native eye (x, y, z), Snake facing (x, z) * 4096,
+ *   native -> Godot: schema, view flags (MGS_VR_VIEW_*), native eye (x, y, z), Snake facing (x, z) * 4096,
  *                   floor height, body position (x, z), held weapon/item scene instance,
  *                   weapon, magazine, magazine size, total ammo, grabbable guards (count + 4 centres), stance,
  *                   item, grenade arc hit point (3) and frames | kind,
  *                   flying Nikita missile: alive, position (3), forward (3) * 4096,
- *                   effects started: count, then 6 x kind, position (3), back along the shot (3)
+ *                   effects started: count, then 6 x kind, position (3), back along the shot (3),
+ *                   mines: count, then 4 x position (3), nearest to Snake first
  *   Godot -> native: schema, pose flags, head forward (3), move reference (2), stick (2),
  *                   room-scale body shift (2), right-hand aim (3) and muzzle (3), grab facing (2), punch fist (3),
  *                   requests: weapon, item, use item, magazine count (-2 = none),
@@ -41,6 +43,8 @@ typedef struct {
     int32_t missile_alive, missile[3], missile_forward[3];
     int32_t effect_count;
     MgsVrFx effects[MGS_VR_EFFECTS];
+    int32_t mine_count;
+    int32_t mines[MGS_VR_MINES * 3]; /* nearest mines to Snake (mine detector) */
 } VrState;
 
 typedef struct {
@@ -59,7 +63,7 @@ typedef struct {
 } VrReply;
 
 /* The reply fills the transport's whole deferred result buffer (32 words). */
-_Static_assert(sizeof(VrState) == 336 && sizeof(VrReply) == 128, "VR wire layout");
+_Static_assert(sizeof(VrState) == 388 && sizeof(VrReply) == 128, "VR wire layout");
 
 /* Scene captures can repeat before the next exchange (loading); keep one request in flight. */
 static int pending;
@@ -188,11 +192,22 @@ void MgsGodotPublishVr(void)
     state.magazine_max = GM_MagazineMax;
     state.ammo = GM_Weapon >= 0 ? GM_Weapons[GM_Weapon] : 0;
     state.target_count = MgsVrGetTargets(state.targets);
-    state.stance = (GM_PlayerStatus & PLAYER_GROUND) ? 2 : (GM_PlayerStatus & PLAYER_SQUAT) ? 1 : 0;
+    state.stance = (GM_PlayerStatus & (PLAYER_GROUND | PLAYER_INTRUDE)) ? 2 : (GM_PlayerStatus & PLAYER_SQUAT) ? 1 : 0;
     state.item = GM_Item;
     state.lob_hit = PredictLob(state.lob_land);
     state.missile_alive = MgsVrGetMissile(state.missile, state.missile_forward);
     state.effect_count = MgsVrTakeEffects(state.effects);
+    {
+        int near[3] = {0, 0, 0};
+
+        if (GM_PlayerControl)
+        {
+            near[0] = GM_PlayerControl->mov.vx;
+            near[1] = GM_PlayerControl->mov.vy;
+            near[2] = GM_PlayerControl->mov.vz;
+        }
+        state.mine_count = MgsVrGetMines(state.mines, near, GV_Time);
+    }
     if (GM_GameLevel < 0)
         flags |= MGS_VR_VIEW_VERY_EASY | (MgsAllWeaponsEnabled() ? MGS_VR_VIEW_BOTH_RIFLES : 0) |
                  (MgsFamasIsMp5(GM_GameLevel) ? 0 : MGS_VR_VIEW_FAMAS);
@@ -200,6 +215,10 @@ void MgsGodotPublishVr(void)
         flags |= MGS_VR_VIEW_PHOTO;
     if (GM_TranquilizerTimer > 0)
         flags |= MGS_VR_VIEW_CALM;
+    if (GM_SilencerFlag == 0)
+        flags |= MGS_VR_VIEW_SUPPRESSED;
+    if (MgsVrUnderwater(GV_Time))
+        flags |= MGS_VR_VIEW_UNDERWATER;
     state.flags = flags;
     MgsGodotRequest(MGS_GODOT_VR, &state, sizeof(state), sizeof(VrReply), ReceivePose);
 }

@@ -108,6 +108,7 @@ func run() -> void:
 	_cartridges()
 	_laser(gun, right)
 	_two_hands(gun)
+	_weapon_switch(gun)
 	origin.free()
 	print("MGS_VR_FIREARM_TEST failures=%d" % failures)
 	quit(1 if failures else 0)
@@ -319,3 +320,22 @@ func _two_hands(gun) -> void:
 	gun._place_gun(step)
 	check(gun.two_hand_rotation == null, "Two hands: filter kept after letting go")
 	gun._drop_gun()
+
+## A magazine count still on its way when the weapon changes belonged to the old gun: it is
+## never sent for the new one, and the new gun's first shots are counted.
+func _weapon_switch(gun) -> void:
+	gun.set_native(-1, 0, 0, 0)
+	gun.set_native(0, 13, 13, 40)
+	gun._build_gun()
+	gun.take_request()
+	gun.native_magazine = -1
+	gun._sync()
+	check(gun.awaiting != gun.KEEP, "SOCOM request not pending before the switch")
+	gun.set_native(1, 26, 26, 120)
+	check(gun.awaiting == gun.KEEP and gun.request == gun.KEEP, "SOCOM request survived the switch to the FA-MAS")
+	gun._build_gun()
+	check(gun.take_request() != 13, "The FA-MAS was sent the SOCOM's magazine count")
+	var before: int = gun.seated_rounds
+	for shot in 3:
+		gun.set_native(1, 25 - shot, 26, 119 - shot)
+	check(gun.seated_rounds == before - 3 and gun.chambered, "First FA-MAS shots after the switch not counted: %d -> %d" % [before, gun.seated_rounds])

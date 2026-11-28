@@ -468,3 +468,79 @@ int MgsVrStickBytes(unsigned char *lx, unsigned char *ly)
         *ly = StickByte(-pose.stick[1]);
     return 1;
 }
+
+/* Mines noted by bullet/jirai.c; an entry not noted for a few ticks is gone. */
+#define VR_MINE_SLOTS 32
+#define VR_MINE_STALE 3
+static struct { const void *key; int position[3]; int time; } mines[VR_MINE_SLOTS];
+
+void MgsVrNoteMine(const void *key, const short position[3], int time)
+{
+    int index, slot = -1;
+
+    if (!enabled || !key || !position)
+        return;
+    for (index = 0; index < VR_MINE_SLOTS; ++index)
+    {
+        if (mines[index].key == key)
+        {
+            slot = index;
+            break;
+        }
+        if (slot < 0 && (!mines[index].key || time - mines[index].time > VR_MINE_STALE || time < mines[index].time))
+            slot = index;
+    }
+    if (slot < 0)
+        return;
+    mines[slot].key = key;
+    mines[slot].time = time;
+    for (index = 0; index < 3; ++index)
+        mines[slot].position[index] = position[index];
+}
+
+int MgsVrGetMines(int positions[MGS_VR_MINES * 3], const int near[3], int time)
+{
+    long long best[MGS_VR_MINES];
+    int count = 0, index, at, axis;
+
+    for (index = 0; index < VR_MINE_SLOTS; ++index)
+    {
+        long long distance = 0;
+
+        if (!mines[index].key || time - mines[index].time > VR_MINE_STALE || time < mines[index].time)
+            continue;
+        for (axis = 0; axis < 3; ++axis)
+        {
+            long long d = (long long)mines[index].position[axis] - (near ? near[axis] : 0);
+            distance += d * d;
+        }
+        /* Insertion into the nearest-first list. */
+        for (at = count; at > 0 && best[at - 1] > distance; --at)
+        {
+            if (at < MGS_VR_MINES)
+            {
+                best[at] = best[at - 1];
+                memcpy(&positions[at * 3], &positions[(at - 1) * 3], 3 * sizeof(int));
+            }
+        }
+        if (at >= MGS_VR_MINES)
+            continue;
+        best[at] = distance;
+        memcpy(&positions[at * 3], mines[index].position, 3 * sizeof(int));
+        if (count < MGS_VR_MINES)
+            ++count;
+    }
+    return count;
+}
+
+static int underwater_time = -1000;
+
+void MgsVrNoteUnderwater(int time)
+{
+    underwater_time = time;
+}
+
+int MgsVrUnderwater(int time)
+{
+    return enabled && time >= underwater_time && time - underwater_time <= 2;
+}

@@ -1,0 +1,52 @@
+diff --git a/source/takabe/wt_area.c b/source/takabe/wt_area.c
+index 546dc0fb..d25cd4c1 100644
+--- a/source/takabe/wt_area.c
++++ b/source/takabe/wt_area.c
+@@ -10,6 +10,9 @@
+ #include "takabe/thing.h"       // for THING_*
+ #include "takabe/wt_view.h"     // for NewWaterView2
+ #include "takabe/ripple.h"      // for NewRipple
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ extern CONTROL         *tenage_ctrls_800BDD30[16];
+ extern int              tenage_ctrls_count_800BDD70;
+@@ -173,6 +176,11 @@ static void Act( Work *work )
+         }
+     }
+ 
++#ifdef MGS_NATIVE
++    /* VR: Snake's head is under the surface; weapons cannot be held there. */
++    if ( work->field_48 ) MgsVrNoteUnderwater( GV_Time );
++#endif
++
+     eye = &DG_Chanl(0)->eye;
+     snake_pos.vx = eye->t[0];
+     snake_pos.vy = eye->t[1];
+diff --git a/source/takabe/wt_area2.c b/source/takabe/wt_area2.c
+index a5b44714..608ef5b2 100644
+--- a/source/takabe/wt_area2.c
++++ b/source/takabe/wt_area2.c
+@@ -9,6 +9,9 @@
+ 
+ #include "takabe/thing.h"       // for THING_*
+ #include "takabe/wt_view.h"     // for NewWaterView2
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ extern void NewSplash2_800DB6F0( int angy, SVECTOR *pos, int noripple );
+ 
+@@ -152,6 +155,11 @@ static void Act( Work *work )
+         work->field_48 = 0;
+     }
+ 
++#ifdef MGS_NATIVE
++    /* VR: Snake's head is under the surface; weapons cannot be held there. */
++    if ( work->field_48 ) MgsVrNoteUnderwater( GV_Time );
++#endif
++
+     eye = &DG_Chanl(0)->eye;
+     pos.vx = eye->t[0];
+     pos.vy = eye->t[1];

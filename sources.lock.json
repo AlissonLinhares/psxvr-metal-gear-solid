@@ -196,7 +196,10 @@
         "patches/mgs-vr-ducts-trucks.patch",
         "patches/mgs-vr-ordnance.patch",
         "patches/mgs-vr-reach-grab.patch",
-        "patches/mgs-godot-gameplay-effects.patch"
+        "patches/mgs-godot-gameplay-effects.patch",
+        "patches/mgs-vr-suppressor.patch",
+        "patches/mgs-vr-mine-detector.patch",
+        "patches/mgs-vr-underwater.patch"
       ]
     },
     {

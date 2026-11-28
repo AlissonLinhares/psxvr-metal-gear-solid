@@ -143,10 +143,13 @@ const FAMAS := 10
 const FAMAS_SLOT := 1
 const FAMAS_REQUEST := 64
 static var both_rifles := false
+## The suppressor is fitted on the SOCOM (native state, set by vr_rig.gd): every copy shows it.
+static var suppressed := false
 
 ## Key of a cached view (backpack, holsters, hands): the FA-MAS slot shows another gun on VERY EASY.
 static func view_key(side: int, id: int) -> String:
-	return "%d:%d%s" % [side, id, ":mp5" if side == 1 and id == FAMAS_SLOT and very_easy else ""]
+	var variant := ":mp5" if side == 1 and id == FAMAS_SLOT and very_easy else ":suppressed" if side == 1 and id == 0 and suppressed else ""
+	return "%d:%d%s" % [side, id, variant]
 
 static func has_model(weapon: int) -> bool:
 	return weapon == FAMAS or MODELS.has(weapon)
@@ -224,7 +227,7 @@ func build(weapon: int, layer: int) -> Dictionary:
 		if settings.has("rail") and mesh.name in ["Breech", "Monitor", "Joystick", "Uncage"]: moving[String(mesh.name).to_lower()] = mesh
 		if mesh.name == settings.get("bolt", ""): moving["bolt"] = mesh
 		if mesh.name == settings.get("hammer", ""): moving["hammer"] = mesh
-		if mesh.name in settings.get("hidden", []): mesh.visible = false
+		if mesh.name in settings.get("hidden", []) and not (mesh.name == "Suppressor" and suppressed): mesh.visible = false
 	var model_xform: Transform3D = settings.get("model_xform", Transform3D.IDENTITY)
 	model.transform = model_xform
 	var magazine_mesh: Mesh = null
