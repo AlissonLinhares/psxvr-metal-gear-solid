@@ -46,6 +46,8 @@ namespace ReIntegral
         public bool VrRoomScale = true;
         public int VrHeightCm;
         public int VrWorldSize = 100; public bool VrPhysicalLenses = true;
+        public bool VrRecordTas;
+        public bool TasReplayOnMonitor = true;
         public bool DebugOverlay;
         public bool AllWeapons;
         public string MantisMemory = "off";

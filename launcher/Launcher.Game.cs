@@ -23,6 +23,7 @@ namespace ReIntegral
                 string executable = activeRenderer.Executable;
                 activeArguments = activeRenderer.Arguments(settings);
                 activeSettings = settings;
+                tas = null;
                 await GameLaunch.ValidateDisc(executable, settings.DiscOne, 1, dataDirectory);
                 await GameLaunch.ValidateDisc(executable, settings.DiscTwo, 2, dataDirectory);
                 await GameLaunch.ValidateLanguage(executable, settings.TextPack, dataDirectory);
@@ -30,11 +31,53 @@ namespace ReIntegral
                     await GameLaunch.ValidateLanguage(executable, settings.VoicePack, dataDirectory);
                 settings.Save(settingsPath);
                 rapidRestarts = 0;
+                if (settings.VrRecordTas && activeRenderer.IsGodot)
+                    tas = TasSession.Record(dataDirectory, settings, activeArguments);
                 await StartGame();
             }
             catch (Exception error)
             {
                 status.Text = "Setup needs attention.";
+                MessageBox.Show(this, error.Message, "RE:INTEGRAL", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                FinishStartupProgress();
+                validating = false;
+                play.Enabled = game == null;
+                tabs.Enabled = game == null;
+            }
+        }
+
+        private TasSession tas;
+        private string pendingReplay;
+        private bool pendingReplayHeadset;
+
+        /* Replays a TAS recording with its recorded settings; onMonitor shows it without a headset. */
+        private async Task ReplayTas(string movie, bool onMonitor)
+        {
+            if (game != null || validating) return;
+            validating = true;
+            play.Enabled = false;
+            tabs.Enabled = false;
+            ShowStartupProgress("Preparing the TAS replay…");
+            try
+            {
+                var replay = TasSession.Replay(dataDirectory, movie);
+                activeRenderer = SelectedRenderer;
+                if (!activeRenderer.IsGodot) throw new InvalidOperationException("TAS replays use the Godot renderer; select it in Graphics.");
+                activeSettings = replay.Settings;
+                if (onMonitor) activeSettings.VrMode = false; // Godot only: the engine keeps the recorded --vr
+                activeArguments = replay.Arguments;
+                tas = replay;
+                rapidRestarts = 0;
+                await StartGame();
+                status.Text = "Replaying " + Path.GetFileName(movie) + ". You get the controls back when it ends.";
+            }
+            catch (Exception error)
+            {
+                tas = null;
+                status.Text = "TAS replay needs attention.";
                 MessageBox.Show(this, error.Message, "RE:INTEGRAL", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
@@ -81,8 +124,11 @@ namespace ReIntegral
             log = new StreamWriter(path, true) { AutoFlush = true };
             log.WriteLine("RE:INTEGRAL " + BuildInfo.Version + " (" + BuildInfo.Commit + ")");
             log.WriteLine("Renderer " + activeRenderer.Id + " " + activeRenderer.Version + " — " + activeRenderer.Executable);
-            log.WriteLine(activeArguments);
-            game = new Process { StartInfo = GameLaunch.StartInfo(activeRenderer.Executable, activeArguments, dataDirectory) };
+            string arguments = tas != null ? tas.EngineArguments : activeArguments;
+            log.WriteLine(arguments);
+            if (tas != null) log.WriteLine((tas.Replaying ? "TAS replay: " : "TAS recording: ") + tas.MoviePath);
+            game = new Process { StartInfo = GameLaunch.StartInfo(activeRenderer.Executable, arguments,
+                tas != null ? tas.WorkingDirectory : dataDirectory) };
             game.StartInfo.EnvironmentVariables["REI_CODEC_TURBO"] = activeSettings.CodecTurbo ? "1" : "0";
             if (godot != null) godot.Configure(game.StartInfo);
             game.OutputDataReceived += WriteLog;
@@ -94,7 +140,8 @@ namespace ReIntegral
             started = DateTime.UtcNow;
             play.Enabled = false;
             tabs.Enabled = false;
-            status.Text = "Game running. Saves and logs are stored outside the installation folder.";
+            status.Text = tas != null && !tas.Replaying ? "Game running. Recording TAS: " + Path.GetFileName(tas.MoviePath) :
+                "Game running. Saves and logs are stored outside the installation folder.";
         }
 
         private void WriteLog(object sender, DataReceivedEventArgs args)
@@ -150,6 +197,9 @@ namespace ReIntegral
             int code = game.ExitCode;
             log.WriteLine("Native process exited with code " + code + " (0x" + code.ToString("X8") + ").");
             game.Dispose(); game = null;
+            if (tas != null) log.WriteLine("TAS file: " + tas.MoviePath);
+            // A restarted engine (code 75) starts a normal session: the movie covers one process.
+            tas = null;
             var finishedRenderer = godot;
             Guard(StopGodot);
             if (code != 0 && code != 75 && finishedRenderer != null)

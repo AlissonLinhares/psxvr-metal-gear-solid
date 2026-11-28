@@ -16,6 +16,18 @@ typedef struct MgsInputSample
     int state[MGS_INPUT_STATE_FIELDS];
 } MgsInputSample;
 
+/*
+ * A renderer reply that changes game state (VR pose, Godot menu actions): replayed at the
+ * same input sample it was delivered at while recording. Written as "R <operation> <hex>".
+ */
+#define MGS_INPUT_REPLY_BYTES 128
+typedef struct MgsInputReply
+{
+    unsigned operation;
+    unsigned bytes;
+    unsigned char data[MGS_INPUT_REPLY_BYTES];
+} MgsInputReply;
+
 /* Zero-initialize before opening. The error message remains available after close. */
 typedef struct MgsInputLog
 {
@@ -25,6 +37,7 @@ typedef struct MgsInputLog
     int mode;
     int ended;
     int failed;
+    int truncated; /* read mode: the file ended without its E footer (a killed recording) */
     char error[160];
 } MgsInputLog;
 
@@ -32,8 +45,16 @@ int MgsInputLogOpenWrite(MgsInputLog *log, const char *path, const char *identit
 int MgsInputLogOpenRead(MgsInputLog *log, const char *path, const char *identity);
 int MgsInputLogWriteSample(MgsInputLog *log, const MgsInputSample *sample);
 int MgsInputLogWriteEnd(MgsInputLog *log, const MgsInputSample *sample);
+int MgsInputLogWriteReply(MgsInputLog *log, const MgsInputReply *reply);
 /* Returns 1 for P, 2 for E, or 0 for an error. Stop reading after E. */
 int MgsInputLogReadNext(MgsInputLog *log, MgsInputSample *sample);
+/* Like ReadNext, and returns 3 for an R record (stored in reply; reply may be NULL to reject them). */
+int MgsInputLogReadNextAny(MgsInputLog *log, MgsInputSample *sample, MgsInputReply *reply);
+/*
+ * After a read failed with log->truncated (no footer: the recording process was killed),
+ * accept the samples read so far as the end of the movie, so close succeeds.
+ */
+void MgsInputLogAcceptTruncated(MgsInputLog *log);
 /* A missing E record makes close fail in either mode. Always closes the file. */
 int MgsInputLogClose(MgsInputLog *log);
 const char *MgsInputLogError(const MgsInputLog *log);

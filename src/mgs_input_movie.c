@@ -16,10 +16,54 @@ static unsigned tail_limit, tail_start;
 static int active, recording, failed, finished, next_type, checkpoint_valid;
 static int tail_active;
 static int rumble[2];
+/* Live: the movie ended (or failed with continue_live) and the player has the controls. */
+static int continue_live, live, unhook_pending;
+static MgsInputReply next_reply;
+static MgsInputMovieReplyFlush reply_flush;
+static MgsInputMovieReplyApply reply_apply;
 
 unsigned MgsInputMovieSamples(void)
 {
     return samples;
+}
+
+unsigned MgsInputMovieVSyncs(void)
+{
+    return vsync;
+}
+
+const char *MgsInputMovieArea(void)
+{
+    return GM_GetArea(0);
+}
+
+void MgsInputMovieContinueLive(int enabled)
+{
+    continue_live = enabled != 0;
+}
+
+void MgsInputMovieSetReplyBridge(MgsInputMovieReplyFlush flush, MgsInputMovieReplyApply apply)
+{
+    reply_flush = flush;
+    reply_apply = apply;
+}
+
+int MgsInputMovieJournal(void)
+{
+    if (!active || live || failed || tail_active)
+        return 0;
+    return recording ? 1 : 2;
+}
+
+/* The player takes over: pads and renderer replies go straight to the game from now on. */
+static void GoLive(const char *reason)
+{
+    if (live)
+        return;
+    live = 1;
+    unhook_pending = 1;
+    fprintf(stderr, "[input] %s at sample=%u vsync=%u; continuing live.\n", reason, samples, vsync);
+    fflush(NULL);
 }
 
 static const char *const state_names[MGS_INPUT_STATE_FIELDS] = {
@@ -31,7 +75,7 @@ static const char *const state_names[MGS_INPUT_STATE_FIELDS] = {
 
 int MgsInputMovieReplaying(void)
 {
-    return active && !recording;
+    return active && !recording && !live;
 }
 
 int MgsInputMovieSupportsRumble(int port)
@@ -79,6 +123,8 @@ static int Fail(const char *reason)
     if (!failed)
         fprintf(stderr, "[input] FAIL at sample=%u vsync=%u: %s\n", samples, vsync, reason);
     failed = 1;
+    if (continue_live && active)
+        GoLive(recording ? "Recording stopped" : "Replay stopped");
     return 0;
 }
 
@@ -106,7 +152,7 @@ static void InputSample(char frames[2][PSYZ_PAD_BUF_LEN],
 {
     MgsInputSample sample = {0};
     (void)context;
-    if (failed)
+    if (failed || live)
         return;
     if (tail_active) {
         memcpy(frames, held_input.pads, sizeof(held_input.pads));
@@ -116,6 +162,21 @@ static void InputSample(char frames[2][PSYZ_PAD_BUF_LEN],
         return;
     }
     if (!recording) {
+        /* Renderer replies delivered at this sample while recording (VR poses, menu actions). */
+        while (next_type == 3) {
+            if (reply_apply)
+                reply_apply(next_reply.operation, next_reply.data, next_reply.bytes);
+            next_type = MgsInputLogReadNextAny(&movie, &next, &next_reply);
+        }
+        if (!next_type && movie.truncated && continue_live) {
+            MgsInputLogAcceptTruncated(&movie);
+            finished = 1;
+            fprintf(stderr, "[input] END of an unfinished recording (no footer: the recorded game "
+                    "was closed or killed here): %u input samples, %u VSyncs, stage=%s.\n",
+                    samples, vsync, GM_GetArea(0));
+            GoLive("Replay finished");
+            return;
+        }
         if (next_type != 1) {
             Fail("unexpected input sample after the recorded stream");
             return;
@@ -123,6 +184,10 @@ static void InputSample(char frames[2][PSYZ_PAD_BUF_LEN],
         rumble[0] = next.state[16];
         rumble[1] = next.state[17];
     }
+    if (recording && reply_flush)
+        reply_flush();
+    if (failed)
+        return;
     CaptureState(&sample);
     if (recording) {
         memcpy(sample.pads, frames, sizeof(sample.pads));
@@ -139,8 +204,8 @@ static void InputSample(char frames[2][PSYZ_PAD_BUF_LEN],
         kinds[0] = (PsyzControllerKind)next.kinds[0];
         kinds[1] = (PsyzControllerKind)next.kinds[1];
         held_input = next;
-        next_type = MgsInputLogReadNext(&movie, &next);
-        if (!next_type)
+        next_type = MgsInputLogReadNextAny(&movie, &next, &next_reply);
+        if (!next_type && !(movie.truncated && continue_live))
             Fail(MgsInputLogError(&movie));
     }
     ++samples;
@@ -150,6 +215,13 @@ int MgsInputMovieVSync(void)
 {
     if (!active)
         return 1;
+    if (live) {
+        if (unhook_pending) {
+            Psyz_PadsSetPollHook(NULL, NULL);
+            unhook_pending = 0;
+        }
+        return 1;
+    }
     if (failed)
         return 0;
     ++vsync;
@@ -175,6 +247,10 @@ int MgsInputMovieVSync(void)
         finished = 1;
         printf("[input] PASS replay: %u input samples, %u VSyncs; final stage=%s.\n",
                samples, vsync, checkpoint.stage);
+        if (continue_live) {
+            GoLive("Replay finished");
+            return 1;
+        }
         return 2;
     }
     return 1;
@@ -183,8 +259,16 @@ int MgsInputMovieVSync(void)
 int MgsInputMovieClose(void)
 {
     if (!active)
-        return !failed;
+        return !failed || live;
     Psyz_PadsSetPollHook(NULL, NULL);
+    if (live) {
+        if (!recording || failed)
+            MgsInputLogAcceptTruncated(&movie);
+        movie.ended = 1;
+        MgsInputLogClose(&movie);
+        active = 0;
+        return 1;
+    }
     if (recording && !failed) {
         if (!checkpoint_valid || !samples || checkpoint.sample != samples)
             Fail("recording stopped without a complete input boundary");
@@ -213,6 +297,19 @@ static void CloseAtExit(void)
     }
 }
 
+int MgsInputMovieRecordReply(unsigned operation, const void *data, unsigned bytes)
+{
+    MgsInputReply reply = {operation, bytes, {0}};
+    if (MgsInputMovieJournal() != 1)
+        return 0;
+    if (!bytes || bytes > MGS_INPUT_REPLY_BYTES)
+        return Fail("renderer reply is too large for the input movie");
+    memcpy(reply.data, data, bytes);
+    if (!MgsInputLogWriteReply(&movie, &reply))
+        return Fail(MgsInputLogError(&movie));
+    return 1;
+}
+
 int MgsInputMovieConfigure(const char *record, const char *replay, const char *identity,
                           unsigned diagnostic_tail_frames)
 {
@@ -234,8 +331,8 @@ int MgsInputMovieConfigure(const char *record, const char *replay, const char *i
     if (atexit(CloseAtExit) != 0)
         return Fail("cannot register input movie shutdown");
     if (!recording) {
-        next_type = MgsInputLogReadNext(&movie, &next);
-        if (next_type != 1)
+        next_type = MgsInputLogReadNextAny(&movie, &next, &next_reply);
+        if (next_type != 1 && next_type != 3)
             return Fail("replay contains no input samples");
     }
     Psyz_PadsSetPollHook(InputSample, NULL);

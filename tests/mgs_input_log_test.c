@@ -328,6 +328,48 @@ static void ReadWhileWriting(void)
     CHECK(MgsInputLogClose(&writer));
 }
 
+/* Renderer replies (R) between samples, and a recording killed before its footer. */
+static void RepliesAndUnfinished(void)
+{
+    MgsInputLog writer = {0}, reader = {0};
+    MgsInputSample sample = Sample(0), actual;
+    MgsInputReply reply = {32, MGS_INPUT_REPLY_BYTES, {0}}, read;
+    unsigned i;
+    for (i = 0; i < MGS_INPUT_REPLY_BYTES; ++i)
+        reply.data[i] = (unsigned char)(i * 7 + 3);
+    CHECK(remove(path) == 0);
+    CHECK(MgsInputLogOpenWrite(&writer, path, identity));
+    CHECK(MgsInputLogWriteReply(&writer, &reply));
+    CHECK(MgsInputLogWriteSample(&writer, &sample));
+    reply.bytes = 1;
+    CHECK(MgsInputLogWriteReply(&writer, &reply));
+    reply.bytes = 0;
+    CHECK(!MgsInputLogWriteReply(&writer, &reply));
+    fclose(writer.file); /* killed: no footer */
+    writer.file = NULL;
+
+    CHECK(MgsInputLogOpenRead(&reader, path, identity));
+    CHECK(MgsInputLogReadNextAny(&reader, &actual, &read) == 3);
+    CHECK(read.operation == 32 && read.bytes == MGS_INPUT_REPLY_BYTES);
+    for (i = 0; i < MGS_INPUT_REPLY_BYTES; ++i)
+        CHECK(read.data[i] == (unsigned char)(i * 7 + 3));
+    CHECK(MgsInputLogReadNextAny(&reader, &actual, &read) == 1);
+    SameSample(&actual, &sample);
+    CHECK(MgsInputLogReadNextAny(&reader, &actual, &read) == 3);
+    CHECK(read.bytes == 1 && read.data[0] == 3);
+    CHECK(MgsInputLogReadNextAny(&reader, &actual, &read) == 0);
+    CHECK(reader.truncated);
+    MgsInputLogAcceptTruncated(&reader);
+    CHECK(MgsInputLogClose(&reader));
+
+    /* Old readers (ReadNext) refuse reply records instead of skipping game state. */
+    memset(&reader, 0, sizeof(reader));
+    CHECK(MgsInputLogOpenRead(&reader, path, identity));
+    CHECK(MgsInputLogReadNext(&reader, &actual) == 0);
+    CHECK(!reader.truncated);
+    CHECK(!MgsInputLogClose(&reader));
+}
+
 int main(int argc, char **argv)
 {
     char valid[8192];
@@ -342,6 +384,7 @@ int main(int argc, char **argv)
     EmptyAndCrLf();
     WriterFailures();
     ReadWhileWriting();
+    RepliesAndUnfinished();
     CHECK(remove(path) == 0);
     printf("Input log tests passed: %u checks\n", checks);
     return 0;

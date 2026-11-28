@@ -16,6 +16,10 @@
 #include "mgs_first_person.h"
 #include "mgs_vr.h"
 #include "mgs_input_movie.h"
+#include "mgs_watchdog.h"
+#ifdef MGS_GODOT_SCENE
+#include "mgs_godot_tas.h"
+#endif
 #include "mgs_controller_ports.h"
 #include "mgs_mantis_memory.h"
 #include "mgs_checkpoint.h"
@@ -38,7 +42,7 @@ typedef struct {
     int stage_explicit, stage_map, bonus_items, invulnerable, first_person, vr, all_weapons;
     unsigned replay_tail_frames, mantis_memory_seed;
     int replay_fast, debug_overlay, auto_card, texture_correction, geometry_precision, depth_buffer;
-    int fast_loading;
+    int fast_loading, input_continue;
     MgsVideoOptions video;
 } StartupOptions;
 
@@ -93,6 +97,7 @@ static int CaptureIntermediateFrame(void)
 
 static void OnVSync(void)
 {
+    MgsWatchdogBeat();
     int movie_status = MgsInputMovieVSync();
     if (!movie_status)
         exit(EXIT_FAILURE);
@@ -340,6 +345,10 @@ static int ParseOption(StartupOptions *options, const char *name, const char *va
         if (strcmp(value, "1") && strcmp(value, "0"))
             return 0;
         options->replay_fast = value[0] == '1';
+    } else if (strcmp(name, "--input-continue") == 0) {
+        if (strcmp(value, "1") && strcmp(value, "0"))
+            return 0;
+        options->input_continue = value[0] == '1';
     } else if (strcmp(name, "--fast-loading") == 0) {
         if (strcmp(value, "1") && strcmp(value, "0"))
             return 0;
@@ -434,6 +443,7 @@ static void PrintUsage(FILE *stream)
           "  --stage <linked stage> [--stage-map id] --frames count\n"
           "  --record-input <path> | --replay-input <path>\n"
           "  --input-identity sha256 --replay-fast 0|1 --replay-tail-frames count\n"
+          "  --input-continue 0|1 (keep playing live after a replay ends or a recording fails)\n"
           "  --load-checkpoint <path> --save-checkpoint <path>\n"
           "  --capture <frame.bmp> [--capture-every count] --cadence-log <samples.csv>\n"
           "  --probe <named development probe>\n"
@@ -514,9 +524,18 @@ int main(int argc, char **argv)
     }
     if (!InitializeAudio())
         return 1;
+    MgsInputMovieContinueLive(options.input_continue);
     if (!MgsInputMovieConfigure(options.record_input, options.replay_input, options.input_identity,
                                options.replay_tail_frames))
         return 1;
+#ifdef MGS_GODOT_SCENE
+    MgsGodotTasInstall();
+    MgsWatchdogStart(options.record_input ? options.record_input : options.replay_input,
+                     MgsInputMovieArea, MgsGodotTasBlocked);
+#else
+    MgsWatchdogStart(options.record_input ? options.record_input : options.replay_input,
+                     MgsInputMovieArea, NULL);
+#endif
     if (!MgsLoadingConfigure(options.fast_loading)) {
         fputs("Fast loading requires the deterministic game clock.\n", stderr);
         return 1;

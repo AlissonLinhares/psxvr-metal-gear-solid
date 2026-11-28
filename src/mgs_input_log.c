@@ -89,7 +89,12 @@ static int ReadLine(MgsInputLog *log, char line[INPUT_LINE_BYTES])
     while ((c = fgetc(log->file)) != '\n')
     {
         if (c == EOF)
-            return Fail(log, ferror(log->file) ? "Input read failed" : "Truncated input log");
+        {
+            if (ferror(log->file))
+                return Fail(log, "Input read failed");
+            log->truncated = 1;
+            return Fail(log, "Truncated input log");
+        }
         if (c == 0 || size == INPUT_LINE_BYTES - 1)
             return Fail(log, "Invalid or overlong input line");
         line[size++] = (char)c;
@@ -202,6 +207,27 @@ int MgsInputLogWriteEnd(MgsInputLog *log, const MgsInputSample *sample)
     return WriteRecord(log, sample, 1);
 }
 
+int MgsInputLogWriteReply(MgsInputLog *log, const MgsInputReply *reply)
+{
+    static const char digits[] = "0123456789abcdef";
+    char hex[MGS_INPUT_REPLY_BYTES * 2 + 1];
+    unsigned i;
+    if (!Ready(log, INPUT_WRITE))
+        return 0;
+    if (!reply->bytes || reply->bytes > MGS_INPUT_REPLY_BYTES)
+        return Fail(log, "Invalid renderer reply size");
+    for (i = 0; i < reply->bytes; ++i)
+    {
+        hex[i * 2] = digits[reply->data[i] >> 4];
+        hex[i * 2 + 1] = digits[reply->data[i] & 15];
+    }
+    hex[reply->bytes * 2] = '\0';
+    /* Flushed with the next P record (a killed recording loses at most one frame). */
+    if (fprintf(log->file, "R %u %s\n", reply->operation, hex) < 0)
+        return Fail(log, "Cannot write renderer reply");
+    return 1;
+}
+
 static char *Token(char **cursor)
 {
     char *start;
@@ -273,6 +299,30 @@ static int ReadPad(const char *text, unsigned char *pad)
     return 1;
 }
 
+static int ParseReply(MgsInputLog *log, char *line, MgsInputReply *reply)
+{
+    char *type = Token(&line), *operation = Token(&line), *hex = Token(&line);
+    size_t length;
+    unsigned i;
+    if (!type || !operation || !hex || Token(&line))
+        return Fail(log, "Invalid renderer reply record");
+    memset(reply, 0, sizeof(*reply));
+    length = strlen(hex);
+    if (!Unsigned(operation, &reply->operation) || !length || length % 2 ||
+        length > MGS_INPUT_REPLY_BYTES * 2)
+        return Fail(log, "Invalid renderer reply fields");
+    reply->bytes = (unsigned)(length / 2);
+    for (i = 0; i < reply->bytes; ++i)
+    {
+        int high = HexDigit(hex[i * 2]);
+        int low = HexDigit(hex[i * 2 + 1]);
+        if (high < 0 || low < 0)
+            return Fail(log, "Invalid renderer reply bytes");
+        reply->data[i] = (unsigned char)(high * 16 + low);
+    }
+    return 3;
+}
+
 static int ParseRecord(MgsInputLog *log, char *line, MgsInputSample *sample)
 {
     char *tokens[INPUT_TOKENS];
@@ -304,11 +354,22 @@ static int ParseRecord(MgsInputLog *log, char *line, MgsInputSample *sample)
 
 int MgsInputLogReadNext(MgsInputLog *log, MgsInputSample *sample)
 {
+    return MgsInputLogReadNextAny(log, sample, NULL);
+}
+
+int MgsInputLogReadNextAny(MgsInputLog *log, MgsInputSample *sample, MgsInputReply *reply)
+{
     char line[INPUT_LINE_BYTES];
     MgsInputSample parsed;
     int type;
     if (!Ready(log, INPUT_READ) || !ReadLine(log, line))
         return 0;
+    if (line[0] == 'R' && line[1] == ' ')
+    {
+        if (!reply)
+            return Fail(log, "Unexpected renderer reply record");
+        return ParseReply(log, line, reply);
+    }
     type = ParseRecord(log, line, &parsed);
     if (!type)
         return 0;
@@ -339,6 +400,14 @@ int MgsInputLogClose(MgsInputLog *log)
         Fail(log, "Cannot close input log");
     log->file = NULL;
     return !log->failed;
+}
+
+void MgsInputLogAcceptTruncated(MgsInputLog *log)
+{
+    if (log->mode != INPUT_READ || !log->truncated)
+        return;
+    log->failed = 0;
+    log->ended = 1;
 }
 
 const char *MgsInputLogError(const MgsInputLog *log)

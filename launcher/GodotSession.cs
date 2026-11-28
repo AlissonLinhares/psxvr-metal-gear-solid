@@ -213,6 +213,8 @@ namespace ReIntegral
             start.EnvironmentVariables["MGS_PRESENTATION_MINOR"] = "35";
             start.EnvironmentVariables["MGS_GODOT_SESSION_TOKEN"] = sessionToken;
             start.EnvironmentVariables["MGS_GODOT_SCENE_VIEW"] = sceneEnabled ? "1" : "0";
+            // The native freeze watchdog also dumps the renderer's threads.
+            if (renderer != null) start.EnvironmentVariables["MGS_GODOT_PID"] = renderer.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         public void Dispose()

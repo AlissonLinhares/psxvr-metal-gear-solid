@@ -20,6 +20,7 @@ namespace ReIntegral
         private readonly CheckBox allWeapons = new CheckBox();
         private readonly CheckBox fastLoading = new CheckBox(), codecTurbo = new CheckBox();
         private readonly CheckBox vrMode = new CheckBox(), vrRoomScale = new CheckBox(), vrLens = new CheckBox();
+        private readonly CheckBox vrRecordTas = new CheckBox(), tasOnMonitor = new CheckBox();
         private readonly ComboBox vrMovement = new ComboBox(), vrTurn = new ComboBox();
         private readonly NumericUpDown vrHeight = new NumericUpDown { Minimum = -50, Maximum = 50, Increment = 1 };
         private readonly NumericUpDown vrWorldSize = new NumericUpDown { Minimum = 50, Maximum = 250, Increment = 5, Value = 100 };
@@ -41,8 +42,10 @@ namespace ReIntegral
         private bool smoke;
         private bool validating;
 
-        public Launcher(string directory, bool smokeTest)
+        public Launcher(string directory, bool smokeTest, string replayTas = null, bool replayHeadset = false)
         {
+            pendingReplay = replayTas;
+            pendingReplayHeadset = replayHeadset;
             dataDirectory = directory;
             smoke = smokeTest;
             Directory.CreateDirectory(dataDirectory);
@@ -71,6 +74,7 @@ namespace ReIntegral
             WindowFit.ScaleToSystemDpi(this);
             ResumeLayout(false);
             Load += delegate { WindowFit.ToWorkingArea(this); };
+            if (pendingReplay != null) Shown += async delegate { await ReplayTas(pendingReplay, !pendingReplayHeadset); };
         }
 
         private void BuildLayout()
@@ -191,6 +195,18 @@ namespace ReIntegral
             LabelAt(page, "Grip holds, trigger uses/fires. Backpack behind you, radar on the chest, holsters on the hips.", 292);
             CheckAt(page, vrRoomScale, "Room-scale: Snake follows you when you step physically", 318);
             CheckAt(page, vrLens, "Physical lenses: binoculars and PSG1 show the view in their own lens (no cinema screen)", 344);
+            CheckAt(page, vrRecordTas, "Record TAS: save this session's controls and VR movements to a .tas file", 384);
+            CheckAt(page, tasOnMonitor, "Replay TAS on the monitor (no headset needed)", 412);
+            AddButton(page.Controls, "Replay TAS…", 16, 444, delegate {
+                using (var dialog = new OpenFileDialog { Filter = "TAS recordings (*.tas)|*.tas", CheckFileExists = true,
+                    Title = "Replay a TAS recording", InitialDirectory = TasSession.Folder(dataDirectory) })
+                    if (dialog.ShowDialog(this) == DialogResult.OK) { var unused = ReplayTas(dialog.FileName, tasOnMonitor.Checked); }
+            });
+            AddButton(page.Controls, "TAS folder", 158, 444, delegate {
+                Directory.CreateDirectory(TasSession.Folder(dataDirectory));
+                Guard(delegate { OpenFolder("tas"); });
+            });
+            LabelAt(page, "Recordings start at boot. A replay plays itself, then gives you the controls back.", 484);
         }
 
         private void BuildAdvanced()
@@ -262,6 +278,7 @@ namespace ReIntegral
             invulnerable.Checked = value.Invulnerable; autoCard.Checked = value.AutoCard;
             fastLoading.Checked = value.FastLoading; codecTurbo.Checked = value.CodecTurbo;
             vrMode.Checked = value.VrMode; vrRoomScale.Checked = value.VrRoomScale; vrLens.Checked = value.VrPhysicalLenses;
+            vrRecordTas.Checked = value.VrRecordTas; tasOnMonitor.Checked = value.TasReplayOnMonitor;
             vrHeight.Value = Math.Max(vrHeight.Minimum, Math.Min(vrHeight.Maximum, value.VrHeightCm));
             vrWorldSize.Value = Math.Max(vrWorldSize.Minimum, Math.Min(vrWorldSize.Maximum, value.VrWorldSize));
             vrMovement.SelectedItem = value.VrMovement == "controller" ? "controller" : "head";
@@ -285,7 +302,8 @@ namespace ReIntegral
                 GeometryPrecision = geometryPrecision.Checked, DepthBuffer = depthBuffer.Checked,
                 BonusItems = bonus.Checked, Invulnerable = invulnerable.Checked, AutoCard = autoCard.Checked,
                 FastLoading = fastLoading.Checked, CodecTurbo = codecTurbo.Checked,
-                VrMode = vrMode.Checked, VrRoomScale = vrRoomScale.Checked, VrPhysicalLenses = vrLens.Checked, VrHeightCm = (int)vrHeight.Value, VrWorldSize = (int)vrWorldSize.Value, VrMovement = (string)vrMovement.SelectedItem ?? "head",
+                VrMode = vrMode.Checked, VrRoomScale = vrRoomScale.Checked, VrPhysicalLenses = vrLens.Checked,
+                VrRecordTas = vrRecordTas.Checked, TasReplayOnMonitor = tasOnMonitor.Checked, VrHeightCm = (int)vrHeight.Value, VrWorldSize = (int)vrWorldSize.Value, VrMovement = (string)vrMovement.SelectedItem ?? "head",
                 VrTurn = (string)vrTurn.SelectedItem ?? "smooth",
                 DebugOverlay = overlay.Checked, AllWeapons = allWeapons.Checked, MantisMemory = mantis.Text.Trim(), Stage = stage.Text.Trim(),
                 Frames = frames.Text.Trim(), Advanced = advanced.Text.Replace("\r", " ").Replace("\n", " "),
@@ -388,9 +406,22 @@ namespace ReIntegral
             {
                 string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RE-INTEGRAL");
                 bool smoke = args.Length == 3 && args[0] == "--smoke-ui" && args[1] == "--data-dir";
+                string replay = null;
+                bool headset = false;
                 if (smoke) data = Path.GetFullPath(args[2]);
+                else if (args.Length >= 2 && args[0] == "--replay-tas")
+                {
+                    // RE-INTEGRAL.exe --replay-tas <file.tas> [--headset] [--data-dir <folder>]
+                    replay = Path.GetFullPath(args[1]);
+                    for (int index = 2; index < args.Length; ++index)
+                    {
+                        if (args[index] == "--headset") headset = true;
+                        else if (args[index] == "--data-dir" && index + 1 < args.Length) data = Path.GetFullPath(args[++index]);
+                        else throw new ArgumentException("Usage: RE-INTEGRAL.exe --replay-tas <file.tas> [--headset] [--data-dir <folder>]");
+                    }
+                }
                 else if (args.Length != 0) throw new ArgumentException("Launch RE-INTEGRAL.exe without arguments to configure the game.");
-                using (var launcher = new Launcher(data, smoke)) Application.Run(launcher);
+                using (var launcher = new Launcher(data, smoke, replay, headset)) Application.Run(launcher);
                 return 0;
             }
             catch (Exception error)

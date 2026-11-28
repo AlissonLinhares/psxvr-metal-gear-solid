@@ -36,7 +36,7 @@ set(launcher_sources "${CMAKE_CURRENT_SOURCE_DIR}/Launcher.cs"
     "${CMAKE_CURRENT_SOURCE_DIR}/SettingsBridge.cs"
     "${CMAKE_CURRENT_SOURCE_DIR}/LanguageImport.cs" "${CMAKE_CURRENT_SOURCE_DIR}/LanguageImportDialog.cs"
     "${CMAKE_CURRENT_SOURCE_DIR}/ModPackage.cs" "${CMAKE_CURRENT_SOURCE_DIR}/ModsPanel.cs"
-    "${CMAKE_CURRENT_SOURCE_DIR}/GodotProject.cs" "${CMAKE_CURRENT_SOURCE_DIR}/GodotSession.cs"
+    "${CMAKE_CURRENT_SOURCE_DIR}/GodotProject.cs" "${CMAKE_CURRENT_SOURCE_DIR}/GodotSession.cs" "${CMAKE_CURRENT_SOURCE_DIR}/TasSession.cs"
     "${CMAKE_CURRENT_BINARY_DIR}/BuildInfo.cs")
 set(launcher_output "${CMAKE_BINARY_DIR}/RE-INTEGRAL.exe")
 file(TO_NATIVE_PATH "${launcher_output}" launcher_native_output)
@@ -48,7 +48,7 @@ add_custom_command(OUTPUT "${launcher_output}"
         /reference:System.IO.Compression.dll /reference:System.Web.Extensions.dll
         /win32manifest:app.manifest "/resource:${launcher_logo},logo.png"
         "/out:${launcher_native_output}" Launcher.cs Launcher.Game.cs Launcher.Renderers.cs RendererPackage.cs RendererCatalog.cs PresentationContract.cs PresentationSession.cs RendererSession.cs Settings.cs GameLaunch.cs LanguageImport.cs LanguageImportDialog.cs
-        ModPackage.cs ModsPanel.cs GodotProject.cs GodotSession.cs Launcher.Progress.cs StartupProgress.cs DisplaySettings.cs SettingsRegistry.cs SettingsBridge.cs "${launcher_build_info}"
+        ModPackage.cs ModsPanel.cs GodotProject.cs GodotSession.cs TasSession.cs Launcher.Progress.cs StartupProgress.cs DisplaySettings.cs SettingsRegistry.cs SettingsBridge.cs "${launcher_build_info}"
     DEPENDS ${launcher_sources} app.manifest "${PROJECT_SOURCE_DIR}/assets/branding/re-integral-logo.png"
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
 add_custom_target(reintegral_launcher ALL DEPENDS "${launcher_output}")
