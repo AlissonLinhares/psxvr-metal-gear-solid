@@ -63,6 +63,38 @@ func run() -> void:
 		if held_square and not last: presses += 1
 		last = held_square
 	check(presses == 9, "Holding a guard still for 4 s gave %d Square presses, not 9" % presses)
+	# The same hold as the pipelined game sees it: native frames (30 Hz) answered in bursts of
+	# up to three, each burst read at once, so the game only sees the buttons of every burst.
+	hand.grab_since = 10.0
+	hand.taps = 0
+	hand.tap_until = 0.0
+	hand.tap_ticks_until = 0
+	hand.tap_up = false
+	hand.auto_squeezes = 0
+	hand.next_squeeze = 10.0 + 0.1 + inventory.AUTO_SQUEEZE_EVERY
+	inventory.native_ticks = 0
+	presses = 0
+	last = 0
+	now = 10.0
+	var owed := 0.0
+	var burst := 0
+	var bursts := [3, 1, 2, 3]
+	for frame in 540:
+		now += 1.0 / 90.0
+		owed += 30.0 / 90.0
+		var sent := 0
+		if owed >= float(bursts[burst % bursts.size()]):
+			sent = int(bursts[burst % bursts.size()])
+			burst += 1
+			owed -= sent
+		var bits: int = inventory._update_grab("right", hand, now) & (1 << 7)
+		if sent > 0:
+			# Answered with these buttons and read in one go: one sample for the game.
+			inventory.native_ticks += sent
+			if bits and not last: presses += 1
+			last = bits
+	check(presses == 9, "Bursty native reads saw %d Square presses of a still hold, not 9" % presses)
+	inventory.native_ticks = -1
 	hand.state = "empty"
 	# Reaching for a guard: his shoulder at arm's length grabs, empty air beside or above him does not.
 	inventory.targets = [Vector3(0, 1.0, -1.0)]

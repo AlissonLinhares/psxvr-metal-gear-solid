@@ -47,6 +47,12 @@ const SHAKE_SPEED := 1.0
 const TAPS_PER_SHAKE := 3
 const TAP_UP := 0.05
 const TAP_DOWN := 0.05
+# Each half of a tap also lasts TAP_TICKS native game frames (VR states received, see
+# native_ticks). With frame pipelining (transport.c) the game reads Godot's replies whenever
+# they are ready, up to three frames' worth in one go, and keeps only the newest buttons: a
+# 50 ms tap could fall between two reads and the press was lost. Lost presses leave the
+# guard's faint above 0, he wakes when let go and raises the alarm.
+const TAP_TICKS := 3
 const THROW_WINDOW := 0.35
 # Holding a guard still chokes him by itself: a Square press every AUTO_SQUEEZE_EVERY, up to
 # AUTO_SQUEEZES after the grab. With the grab press that is 9: his faint (10) reaches 0, so a
@@ -115,6 +121,9 @@ var page := 0
 var entries: Array = []
 var models: Dictionary = {}
 var square_bits := 0
+# Native game frames seen (one VR state each, counted by vr_rig.exchange); -1 = unknown
+# (taps then last only TAP_UP / TAP_DOWN).
+var native_ticks := -1
 var face_direction := Vector3.ZERO
 var gameplay := false
 # XROrigin world scale: tablet, holsters and views keep their real size.
@@ -930,9 +939,10 @@ func _update_grab(side: String, hand: Dictionary, now: float) -> int:
 		hand["auto_squeezes"] = int(hand.auto_squeezes) + 1
 		hand["next_squeeze"] = now + AUTO_SQUEEZE_EVERY
 	# Tap = Square up for a moment, then down again (the game counts the press).
-	if now < float(hand.get("tap_until", 0.0)):
+	if now < float(hand.get("tap_until", 0.0)) or (native_ticks >= 0 and native_ticks < int(hand.get("tap_ticks_until", 0))):
 		return 0 if bool(hand.get("tap_up", false)) else PadBits.SQUARE
 	if int(hand.get("taps", 0)) > 0:
+		hand["tap_ticks_until"] = native_ticks + TAP_TICKS
 		if bool(hand.get("tap_up", false)):
 			hand["tap_up"] = false
 			hand["taps"] = int(hand.taps) - 1

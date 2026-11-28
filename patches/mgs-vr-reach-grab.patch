@@ -1,8 +1,27 @@
 diff --git a/source/chara/snake/sna_init.c b/source/chara/snake/sna_init.c
-index 60adcad..27c73b0 100644
+index a5c43a2..cb8ed16 100644
 --- a/source/chara/snake/sna_init.c
 +++ b/source/chara/snake/sna_init.c
-@@ -6802,6 +6802,25 @@ void sna_anim_punch_80058C10(SnaInitWork *work, int time)
+@@ -3888,6 +3888,18 @@ void sna_anim_chokethrow_begin1_80054210(SnaInitWork *work, int time)
+     void *pFn;
+     work->field_9C8_anim_update_fn_3p = sna_fn_nothing_80053B80;
+     work->field_9CC_anim_update_fn_1p = sna_fn_nothing_80053B80;
++#ifdef MGS_NATIVE
++    /*
++     * VR: a hand grab always chokes. With the stick held (walking up to the guard) the
++     * original turns Square into a throw: the guard lands awake, gets up facing Snake and
++     * raises the alarm. VR throws by flinging the held guard (MgsVrTakeThrow) instead.
++     */
++    if (MgsVrEnabled())
++    {
++        pFn = sna_anim_chokethrow_begin2_80058C80;
++    }
++    else
++#endif
+     if (gSnaMoveDir_800ABBA4 >= 0)
+     {
+         pFn = sna_anim_throw_800589C8;
+@@ -6803,6 +6815,25 @@ void sna_anim_punch_80058C10(SnaInitWork *work, int time)
      }
  }
  
@@ -28,7 +47,7 @@ index 60adcad..27c73b0 100644
  void sna_anim_chokethrow_begin2_80058C80(SnaInitWork *work, int time)
  {
      int        bClear;            // $s0
-@@ -6818,7 +6837,7 @@ void sna_anim_chokethrow_begin2_80058C80(SnaInitWork *work, int time)
+@@ -6819,7 +6850,7 @@ void sna_anim_chokethrow_begin2_80058C80(SnaInitWork *work, int time)
          bClear = 0;
          work->field_A54.choke_count = 0;
  
@@ -37,7 +56,29 @@ index 60adcad..27c73b0 100644
          {
              bClear = 1;
              work->field_A38_local_data = 1;
-@@ -6837,6 +6856,21 @@ void sna_anim_chokethrow_begin2_80058C80(SnaInitWork *work, int time)
+@@ -6833,11 +6864,43 @@ void sna_anim_chokethrow_begin2_80058C80(SnaInitWork *work, int time)
+ 
+             field_8E8_pTarget->faint--;
+ 
++#ifdef MGS_NATIVE
++            /*
++             * VR: Snake's facing comes from the hand and the headset, not from walking into
++             * the guard, so it may point past him. Face the guard himself: Snake then steps in
++             * behind him (below), and the held guard, who turns to Snake's facing, looks away.
++             */
++            if (MgsVrEnabled())
++            {
++                SVECTOR to_guard;
++
++                GV_SubVec3(&field_8E8_pTarget->center, &work->control.mov, &to_guard);
++                if (to_guard.vx != 0 || to_guard.vz != 0)
++                {
++                    work->control.rot.vy = work->control.turn.vy = GV_VecDir2(&to_guard);
++                }
++            }
++#endif
+             DG_SetPos2(&field_8E8_pTarget->center, &work->control.rot);
+ 
              DG_PutVector(&svector_800AB7FC, p, 1);
              DG_SetPos2(&work->control.mov, &work->control.rot);
              GV_SubVec3(p, &work->control.mov, p);
@@ -282,3 +323,328 @@ index 8240057..d324666 100644
      ExecEnterEvent( hzd, ev );
      ExecLeaveEvent( hzd, ev );
  }
+diff --git a/source/animal/zako11a/zk11aact.c b/source/animal/zako11a/zk11aact.c
+index 311554b7..e23fbe3d 100644
+--- a/source/animal/zako11a/zk11aact.c
++++ b/source/animal/zako11a/zk11aact.c
+@@ -1,4 +1,7 @@
+ #include "zako.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ #include "enemy/asiato.h"
+ 
+@@ -183,6 +186,20 @@ static void CheckVision( Work *work )
+ 
+     dis = GV_VecLen3( &tmp );
+     work->sn_dis = dis;
++#ifdef MGS_NATIVE
++    /*
++     * VR: a guard held by Snake (choke or neck-snap hold, side turned to PLAYER_SIDE) does
++     * not see him and drops the alert he had built up: a hand reach keeps Snake within 500,
++     * seen whatever the facing, and the held think (think2 4) turns alert_level > 1 into "!".
++     */
++    if ( MgsVrEnabled() && work->target->side == PLAYER_SIDE )
++    {
++        work->vision.pad = 0;
++        work->field_B90 = 0;
++        work->alert_level = 0;
++        return;
++    }
++#endif
+ 
+     height = ABS( pos->vy - work->control.mov.vy );
+ 
+diff --git a/source/animal/zako11e/zk11eenemy.c b/source/animal/zako11e/zk11eenemy.c
+index 46d3211a..15406ad1 100644
+--- a/source/animal/zako11e/zk11eenemy.c
++++ b/source/animal/zako11e/zk11eenemy.c
+@@ -1,4 +1,7 @@
+ #include "enemy/enemy.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ #include "mgstype.h"
+ #include "libgv/libgv.h"
+@@ -253,6 +256,20 @@ void s11e_zk11ecom_800D8668( ZakoWork* work )
+     dis = GV_VecLen3( &svec );
+ 
+     work->sn_dis = dis;
++#ifdef MGS_NATIVE
++    /*
++     * VR: a guard held by Snake (choke or neck-snap hold, side turned to PLAYER_SIDE) does
++     * not see him and drops the alert he had built up: a hand reach keeps Snake within 500,
++     * seen whatever the facing, and the held think (think2 4) turns alert_level > 1 into "!".
++     */
++    if ( MgsVrEnabled() && work->target->side == PLAYER_SIDE )
++    {
++        work->vision.field_B92 = 0;
++        work->field_B94 = 0;
++        work->alert_level = 0;
++        return;
++    }
++#endif
+ 
+     diff = pos->vy - work->control.mov.vy;
+     if ( diff < 0 )
+diff --git a/source/animal/zako11f/zk11fact.c b/source/animal/zako11f/zk11fact.c
+index 2cf4d699..c927448d 100644
+--- a/source/animal/zako11f/zk11fact.c
++++ b/source/animal/zako11f/zk11fact.c
+@@ -1,4 +1,7 @@
+ #include "enemy/enemy.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ #define SEGMENT_ATR ( HZD_SEG_NO_PLAYER )
+ 
+@@ -253,6 +256,20 @@ void s11i_asiato_800CDD64( Zako11FWork *work )
+     dis = GV_VecLen3( &diff );
+ 
+     work->sn_dis = dis;
++#ifdef MGS_NATIVE
++    /*
++     * VR: a guard held by Snake (choke or neck-snap hold, side turned to PLAYER_SIDE) does
++     * not see him and drops the alert he had built up: a hand reach keeps Snake within 500,
++     * seen whatever the facing, and the held think (think2 4) turns alert_level > 1 into "!".
++     */
++    if ( MgsVrEnabled() && work->target->side == PLAYER_SIDE )
++    {
++        work->vision.field_B92 = 0;
++        work->field_B94 = 0;
++        work->alert_level = 0;
++        return;
++    }
++#endif
+ 
+     height = pos->vy - work->control.mov.vy;
+     if ( height < 0 )
+diff --git a/source/enemy/command.c b/source/enemy/command.c
+index 74db707e..22dd32f8 100644
+--- a/source/enemy/command.c
++++ b/source/enemy/command.c
+@@ -14,6 +14,10 @@
+ #include "game/game.h"
+ #include "game/vibrate.h"
+ #include "strcode.h"
++#ifdef MGS_NATIVE
++#include <stdlib.h>
++#include "mgs_vr.h"
++#endif
+ 
+ int SECTION(".bss") bikkuri_time;
+ int SECTION(".bss") s00a_dword_800E0CA4;
+@@ -614,6 +618,58 @@ void s00a_command_800CF6A0( int val, ENEMY_COMMAND* command )
+     ENE_SetTopCommAL( 0 );
+ }
+ 
++#ifdef MGS_NATIVE
++extern void s00a_command_800C6FA8( WatcherWork *work, int time );
++
++/*
++ * VR diagnostic: who raised the alarm. Printed to the native stdout (the RE-INTEGRAL
++ * session log) once per alarm, VR only; MGS_VR_ALARM_LOG=0 turns it off.
++ */
++static void VrAlarmLog( ENEMY_COMMAND *command, int from_mode )
++{
++    static int enabled = -1;
++    int i;
++
++    if ( !MgsVrEnabled() )
++    {
++        return;
++    }
++    if ( enabled < 0 )
++    {
++        const char *env = getenv( "MGS_VR_ALARM_LOG" );
++        enabled = !( env && env[0] == '0' );
++    }
++    if ( !enabled )
++    {
++        return;
++    }
++
++    printf( "[vr-alarm] alarm from mode %d: alert %d, player status 0x%08x action %d at (%d %d %d)\n",
++            from_mode, command->alert, (unsigned)GM_PlayerStatus, GM_PlayerAction,
++            GM_PlayerPosition.vx, GM_PlayerPosition.vy, GM_PlayerPosition.vz );
++
++    for ( i = 0; i < command->field_0x08 && i < 8; i++ )
++    {
++        WatcherWork *w;
++
++        if ( command->field_0xC8[ i ].field_04 != 2 || !command->field_0xC8[ i ].watcher )
++        {
++            continue;
++        }
++        w = command->field_0xC8[ i ].watcher;
++        printf( "[vr-alarm]  watcher %d: alert_level %d B92 %d B94 %d think %d/%d/%d/%d act_status 0x%x "
++                "sn_dis %d mode %p%s motion %d captured %d side %d vision len %d at (%d %d %d)\n",
++                i, w->alert_level, w->vision.field_B92, w->field_B94,
++                w->think1, w->think2, w->think3, w->think4, w->act_status, w->sn_dis,
++                w->action, w->action == (void *)s00a_command_800C6FA8 ? " (held)" : "",
++                w->unknown.last_set,
++                w->target ? w->target->captured : -1, w->target ? w->target->side : -1,
++                w->vision.length, w->control.mov.vx, w->control.mov.vy, w->control.mov.vz );
++    }
++    fflush( stdout );
++}
++#endif
++
+ void s00a_command_800CF704( ENEMY_COMMAND *command )
+ {
+     int alert;
+@@ -629,6 +685,9 @@ void s00a_command_800CF704( ENEMY_COMMAND *command )
+             if ( command->alert >= 255 )
+             {
+                 command->alert = 255;
++#ifdef MGS_NATIVE
++                VrAlarmLog( command, 0 );
++#endif
+                 GM_AlertModeSet(3);
+                 command->mode = 1;
+                 EnemyCommand.reset_enemy_num = 0;
+@@ -678,6 +737,9 @@ void s00a_command_800CF704( ENEMY_COMMAND *command )
+             if ( command->alert >= 255 )
+             {
+                 command->alert = 0xFF;
++#ifdef MGS_NATIVE
++                VrAlarmLog( command, 2 );
++#endif
+                 GM_AlertModeSet(3);
+                 command->mode = 1;
+             }
+diff --git a/source/enemy/enemy.c b/source/enemy/enemy.c
+index b699779d..46d6fffe 100644
+--- a/source/enemy/enemy.c
++++ b/source/enemy/enemy.c
+@@ -1,4 +1,7 @@
+ #include "enemy.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ #include "libgv/libgv.h"
+ #include "libdg/libdg.h"
+@@ -276,6 +279,20 @@ void s00a_command_800C9E68( WatcherWork* work )
+     dis = GV_VecLen3( &svec );
+ 
+     work->sn_dis = dis;
++#ifdef MGS_NATIVE
++    /*
++     * VR: a guard held by Snake (choke or neck-snap hold, side turned to PLAYER_SIDE) does
++     * not see him and drops the alert he had built up: a hand reach keeps Snake within 500,
++     * seen whatever the facing, and the held think (think2 4) turns alert_level > 1 into "!".
++     */
++    if ( MgsVrEnabled() && work->target->side == PLAYER_SIDE )
++    {
++        work->vision.field_B92 = 0;
++        work->field_B94 = 0;
++        work->alert_level = 0;
++        return;
++    }
++#endif
+     if ( dis == 0 )
+     {
+         dis = 1;
+diff --git a/source/enemy/merylenemy.c b/source/enemy/merylenemy.c
+index 85887bcf..ee7eb41f 100644
+--- a/source/enemy/merylenemy.c
++++ b/source/enemy/merylenemy.c
+@@ -1,4 +1,7 @@
+ #include "enemy/enemy.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ #include "mgstype.h"
+ #include "libgv/libgv.h"
+@@ -295,6 +298,20 @@ void s07a_meryl_unk_800DAFD8( WatcherWork* work )
+     dis = GV_VecLen3( &svec );
+ 
+     work->sn_dis = dis;
++#ifdef MGS_NATIVE
++    /*
++     * VR: a guard held by Snake (choke or neck-snap hold, side turned to PLAYER_SIDE) does
++     * not see him and drops the alert he had built up: a hand reach keeps Snake within 500,
++     * seen whatever the facing, and the held think (think2 4) turns alert_level > 1 into "!".
++     */
++    if ( MgsVrEnabled() && work->target->side == PLAYER_SIDE )
++    {
++        work->vision.field_B92 = 0;
++        work->field_B94 = 0;
++        work->alert_level = 0;
++        return;
++    }
++#endif
+ 
+     diff = pos->vy - work->control.mov.vy;
+     if ( diff < 0 )
+diff --git a/source/overlays/s14e/animal/zako14/zk11aact.c b/source/overlays/s14e/animal/zako14/zk11aact.c
+index 13ca913a..8796397b 100644
+--- a/source/overlays/s14e/animal/zako14/zk11aact.c
++++ b/source/overlays/s14e/animal/zako14/zk11aact.c
+@@ -1,4 +1,7 @@
+ #include "native.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ #include "enemy/asiato.h"
+ 
+@@ -189,6 +192,20 @@ static void Z14_CheckVision(Work *work)
+ 
+     dis = GV_VecLen3(&tmp);
+     work->sn_dis = dis;
++#ifdef MGS_NATIVE
++    /*
++     * VR: a guard held by Snake (choke or neck-snap hold, side turned to PLAYER_SIDE) does
++     * not see him and drops the alert he had built up: a hand reach keeps Snake within 500,
++     * seen whatever the facing, and the held think (think2 4) turns alert_level > 1 into "!".
++     */
++    if ( MgsVrEnabled() && work->target->side == PLAYER_SIDE )
++    {
++        work->vision.pad = 0;
++        work->field_B9C = 0;
++        work->alert_level = 0;
++        return;
++    }
++#endif
+ 
+     height = ABS(pos->vy - work->control.mov.vy);
+ 
+diff --git a/source/overlays/s19a/guard/sensing.c b/source/overlays/s19a/guard/sensing.c
+index aedbea3f..b703f690 100644
+--- a/source/overlays/s19a/guard/sensing.c
++++ b/source/overlays/s19a/guard/sensing.c
+@@ -1,4 +1,7 @@
+ #include "native.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ int s19a_800D1D34(HZD_HDL *a1, SVECTOR *a2, SVECTOR *a3)
+ {
+@@ -170,6 +173,20 @@ int s19a_800D220C(S19Work *work)
+     work->sn_dir = v2;
+     v3 = GV_VecLen3(&vec3);
+     work->sn_dis = v3;
++#ifdef MGS_NATIVE
++    /*
++     * VR: a guard held by Snake (choke or neck-snap hold, side turned to PLAYER_SIDE) does
++     * not see him and drops the alert he had built up: a hand reach keeps Snake within 500,
++     * seen whatever the facing, and the held think (think2 4) turns alert_level > 1 into "!".
++     */
++    if ( MgsVrEnabled() && work->target->side == PLAYER_SIDE )
++    {
++        work->vision.pad = 0;
++        work->field_B90 = 0;
++        work->alert_level = 0;
++        return 0;
++    }
++#endif
+     vy = work->control.mov.vy;
+     v5 = GM_PlayerPosition.vy - vy;
+     if (v5 < 0)

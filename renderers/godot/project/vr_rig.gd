@@ -268,6 +268,8 @@ func _build_screen(target: MeshInstance3D, flat_texture: Texture2D, width: float
 ## Native frame: receive the eye/facing state, reply with the headset pose.
 func exchange(payload: PackedByteArray) -> PackedByteArray:
 	if payload.size() >= 32 and payload.decode_u32(0) == 1:
+		# One VR state per native game frame: grab taps last a few of them (vr_inventory.gd TAP_TICKS).
+		inventory.native_ticks += 1
 		native_flags = payload.decode_u32(4)
 		# VERY EASY swaps the FA-MAS for the MP5 SD (vr_guns.gd VERY_EASY_MODELS).
 		VrGuns.very_easy = (native_flags & VIEW_VERY_EASY) != 0
