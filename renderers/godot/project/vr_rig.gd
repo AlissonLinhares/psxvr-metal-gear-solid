@@ -736,3 +736,18 @@ func _axis_held(action: String, value: float) -> bool:
 
 func buttons() -> int:
 	return pad_bits
+
+## The radar tablet's horizontal offset from Snake, in native units (x, z): the tablet's radar
+## draws its white dot where the tablet is, not where Snake's body is (room scale moves him
+## under the head with a delay, so the dot would drift while the player stands still).
+## Zero outside gameplay. Snake is the smoothed anchor the origin is placed on, so the
+## offset is steady while the stick walks him (the tablet moves with that same anchor).
+func radar_offset() -> Vector2:
+	if not have_anchor or inventory == null: return Vector2.ZERO
+	return horizontal_native_offset(inventory.radar.global_transform.origin, last_anchor, up)
+
+## World point minus Snake's anchor, without the up component, in native units (x, z).
+static func horizontal_native_offset(point: Vector3, anchor: Vector3, up_axis: Vector3) -> Vector2:
+	var shift := point - anchor
+	shift -= up_axis * shift.dot(up_axis)
+	return Vector2(shift.x / NATIVE_TO_GODOT.x, shift.z / NATIVE_TO_GODOT.z)

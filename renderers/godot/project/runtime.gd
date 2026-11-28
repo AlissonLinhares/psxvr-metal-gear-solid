@@ -441,10 +441,33 @@ func _present_vr_radar() -> void:
 	var snapshot: Dictionary = radar.state.current.duplicate(true)
 	if snapshot.has("x"): snapshot.x = 0
 	if snapshot.has("y"): snapshot.y = 0
+	if vr != null and snapshot.get("active", false):
+		_center_radar_on_tablet(snapshot, vr.radar_offset())
 	vr_radar.visible = snapshot.get("active", false)
 	if snapshot != vr_radar_snapshot and vr_radar.ui != null:
 		vr_radar_snapshot = snapshot
 		vr_radar.ui.call("apply_native_state", snapshot)
+
+## The tablet's white dot is the tablet itself: the radar stays centred on its dot, so the
+## map, cones and contacts move by the tablet's offset from Snake (native units, x/z). The
+## game draws them at world * scale / 4096 radar pixels from Snake (menu/radar.c). Snake's
+## own first-person cone starts at his dot (point 1 at the origin) and stays with it.
+static func _center_radar_on_tablet(snapshot: Dictionary, offset: Vector2) -> void:
+	var shift := -offset * float(snapshot.get("scale", 0)) / 4096.0
+	if shift.length_squared() < 1e-6: return
+	for wall in snapshot.get("walls", []):
+		wall.from += shift
+		wall.to += shift
+	for sight in snapshot.get("sights", []):
+		var points: PackedVector2Array = sight.points
+		if points.size() > 1 and points[1] == Vector2.ZERO: continue
+		for index in points.size(): points[index] += shift
+		sight.points = points
+	for contact in snapshot.get("contacts", []):
+		if contact.kind == 0: continue
+		contact.position += shift
+		var noise: Array = contact.noise
+		for index in noise.size(): noise[index] += shift
 
 func update_presentation() -> void:
 	var region := Rect2(0, 0, 1024, 512) if legacy_vram else presentation_region
