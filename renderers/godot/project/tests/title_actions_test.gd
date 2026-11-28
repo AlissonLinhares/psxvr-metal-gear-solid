@@ -26,6 +26,11 @@ func _initialize() -> void:
 	check(actions.request("activate",0)==1,"New game action rejected")
 	check(actions.request("back")==0,"Overlapping action accepted")
 	check(actions.exchange(ack()).reply==PackedInt32Array([1,1,3,7,1,2,0]).to_byte_array(),"Wrong title wire request")
+	# Pipelined VR frames: states built before the native side read that reply still carry
+	# the previous acknowledgement; they are accepted and deliver nothing new.
+	var stale: Dictionary = actions.exchange(ack())
+	check(not stale.has("error") and stale.reply==PackedInt32Array([1,0,0,0,0,0,0]).to_byte_array(),"Stale state rejected")
+	check(actions.exchange(ack(5,1)).has("error"),"Unknown acknowledgement accepted")
 	actions.action_finished.connect(func(_id,_error):completed+=1)
 	actions.exchange(ack(1,2))
 	check(completed==0,"Completed before FRAME")

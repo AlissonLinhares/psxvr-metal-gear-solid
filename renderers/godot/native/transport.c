@@ -35,15 +35,44 @@ static Uint64 exchange_ns;
 static unsigned char session_id[16];
 static unsigned selected_capabilities;
 static unsigned selected_minor;
+/*
+ * Replies still to be read, oldest first: deferred requests, plus FRAME markers
+ * (complete == NULL) while frames are pipelined. The first reply_sent entries were already
+ * transferred to Godot; the rest are queued in commands.
+ */
+#define MGS_REPLY_LIMIT 128u
 static struct {
     uint32_t operation, result_bytes;
     void (*complete)(const void *);
-} requests[16];
-static unsigned request_count;
+} replies[MGS_REPLY_LIMIT];
+static unsigned reply_count, reply_sent;
 static bool servicing_wait;
 static bool frame_pipelining;
-static bool frame_pending; /* a FRAME was sent and its reply is not read yet */
+/* Frames the native clock may run ahead of Godot before it waits (about 33 ms at 60 Hz). */
+enum { FRAMES_AHEAD = 2 };
+static unsigned frames_in_flight;
+static MgsGodotReplyHook reply_hook;
+/* Freeze watchdog: when the current socket transfer started (0 = none) and its direction. */
+static volatile Uint64 transfer_since_ns;
+static volatile int transfer_sending;
+static volatile uint32_t transfer_operation;
 static void Fail(const char *message);
+
+/* Last callback registered per deferred operation: a replayed reply is delivered through it. */
+#define MGS_REQUEST_OPERATIONS 64u
+static void (*request_callbacks[MGS_REQUEST_OPERATIONS])(const void *);
+
+void MgsGodotSetReplyHook(MgsGodotReplyHook hook) { reply_hook = hook; }
+
+void (*MgsGodotRequestCallback(uint32_t operation))(const void *) {
+    return operation < MGS_REQUEST_OPERATIONS ? request_callbacks[operation] : NULL;
+}
+
+unsigned long long MgsGodotBlockedSinceNs(int *sending, uint32_t *operation) {
+    if (sending) *sending = transfer_sending;
+    if (operation) *operation = transfer_operation;
+    return transfer_since_ns;
+}
 
 static void WaitForReply(void) {
     const Uint64 started = SDL_GetTicksNS();
@@ -78,6 +107,8 @@ static void Fail(const char *message) {
 
 static void Transfer(void *buffer, uint32_t count, bool sending) {
     unsigned char *cursor = buffer;
+    transfer_sending = sending;
+    transfer_since_ns = SDL_GetTicksNS();
     while (count) {
         const uint32_t limit = sending ? MGS_SEND_CHUNK_BYTES : INT_MAX;
         int size = (int)(count > limit ? limit : count);
@@ -88,6 +119,7 @@ static void Transfer(void *buffer, uint32_t count, bool sending) {
         count -= (uint32_t)done;
         cursor += done;
     }
+    transfer_since_ns = 0;
 }
 
 bool MgsGodotConnect(void) {
@@ -187,8 +219,8 @@ void MgsGodotClose(void) {
     exchange_ns = 0;
     selected_capabilities = 0;
     selected_minor = 0;
-    request_count = 0;
-    frame_pending = false;
+    reply_count = reply_sent = 0;
+    frames_in_flight = 0;
     frame_pipelining = false;
     memset(session_id, 0, sizeof(session_id));
 }
@@ -206,6 +238,7 @@ void MgsGodotQueue(uint32_t operation, const void *header, uint32_t header_bytes
     if (command_bytes > MGS_COMMAND_LIMIT - total) {
         Transfer(commands, command_bytes, true);
         command_bytes = 0;
+        reply_sent = reply_count;
     }
     uint32_t prefix[] = {header_bytes + data_bytes, operation};
     memcpy(commands + command_bytes, prefix, sizeof(prefix));
@@ -233,30 +266,42 @@ static void ReceiveReply(uint32_t operation, void *result, uint32_t result_bytes
     }
 }
 
-static void CompleteFirstRequests(unsigned count) {
-    for (unsigned index = 0; index < count; ++index) {
-        uint32_t result[32];
-        ReceiveReply(requests[index].operation, result, requests[index].result_bytes);
-        requests[index].complete(result);
-    }
-    memmove(requests, requests + count, (request_count - count) * sizeof(requests[0]));
-    request_count -= count;
+static void SendCommands(void) {
+    Transfer(commands, command_bytes, true);
+    command_bytes = 0;
+    reply_sent = reply_count;
 }
 
-/* Replies arrive in stream order: the pending FRAME reply precedes any later request's. */
-static void CompletePendingFrame(void) {
-    if (!frame_pending) return;
-    frame_pending = false;
-    ReceiveReply(MGS_GODOT_FRAME, NULL, 0);
+static bool ReplyReady(void) {
+    fd_set readable;
+    FD_ZERO(&readable);
+    FD_SET(connection, &readable);
+    struct timeval none = {0, 0};
+    return select((int)connection + 1, &readable, NULL, NULL, &none) > 0;
 }
 
-static void CompleteRequests(void) {
-    CompletePendingFrame();
-    CompleteFirstRequests(request_count);
+/* Reads the oldest outstanding reply; blocks until Godot sends it. */
+static void ReceiveNext(void) {
+    uint32_t result[32];
+    if (!reply_sent) Fail("reply expected for an unsent command");
+    const uint32_t operation = replies[0].operation, bytes = replies[0].result_bytes;
+    transfer_operation = operation;
+    ReceiveReply(operation, result, bytes);
+    void (*complete)(const void *) = replies[0].complete;
+    memmove(replies, replies + 1, (reply_count - 1) * sizeof(replies[0]));
+    --reply_count;
+    --reply_sent;
+    if (complete && reply_hook) reply_hook(operation, complete, result, bytes);
+    else if (complete) complete(result);
+    else --frames_in_flight;
+}
+
+static void CompleteSentReplies(void) {
+    while (reply_sent) ReceiveNext();
 }
 
 void MgsGodotSetFramePipelining(bool enabled) {
-    if (!enabled) CompletePendingFrame();
+    if (!enabled) CompleteSentReplies();
     frame_pipelining = enabled;
 }
 
@@ -267,26 +312,26 @@ void MgsGodotExchange(uint32_t operation, const void *header, uint32_t header_by
     const Uint64 started = SDL_GetTicksNS();
     if (frame_pipelining && operation == MGS_GODOT_FRAME && result_bytes == 0) {
         /*
-         * Collect the previous frame (normally answered already), then send this one.
-         * Deferred requests queued before it are still completed now: Godot answers them
-         * while parsing the batch, without waiting for a render, and the menu action
-         * handshakes (title, options, save, codec, inventory) require every state to carry
-         * the acknowledgement of the previous reply. Only the FRAME reply itself is left
-         * for the next present.
+         * The native clock must not wait for the headset. Send this frame and read only the
+         * replies Godot has already written; block only when more than FRAMES_AHEAD frames
+         * are unanswered. Godot answers in stream order and tolerates action states built
+         * before its newest reply was read (native_menu_actions.gd).
          */
-        CompletePendingFrame();
         MgsGodotQueue(operation, header, header_bytes, NULL, 0);
-        Transfer(commands, command_bytes, true);
-        command_bytes = 0;
-        CompleteFirstRequests(request_count);
-        frame_pending = true;
+        if (reply_count == MGS_REPLY_LIMIT) Fail("invalid or excessive deferred replies");
+        replies[reply_count].operation = operation;
+        replies[reply_count].result_bytes = 0;
+        replies[reply_count++].complete = NULL;
+        ++frames_in_flight;
+        SendCommands();
+        while (reply_sent && ReplyReady()) ReceiveNext();
+        while (frames_in_flight > FRAMES_AHEAD) ReceiveNext();
         exchange_ns += SDL_GetTicksNS() - started;
         return;
     }
     MgsGodotQueue(operation, header, header_bytes, NULL, 0);
-    Transfer(commands, command_bytes, true);
-    command_bytes = 0;
-    CompleteRequests();
+    SendCommands();
+    CompleteSentReplies();
     ReceiveReply(operation, result, result_bytes);
     exchange_ns += SDL_GetTicksNS() - started;
 }
@@ -299,13 +344,17 @@ double MgsGodotTakeExchangeTimeUs(void) {
 
 void MgsGodotRequest(uint32_t operation, const void *header, uint32_t header_bytes,
                      uint32_t result_bytes, void (*complete)(const void *)) {
-    uint32_t result[32];
-    if (result_bytes > sizeof(result) || !complete || request_count == 16)
-        Fail("invalid or excessive deferred replies");
+    if (result_bytes > 32 * sizeof(uint32_t) || !complete) Fail("invalid deferred reply");
+    if (operation < MGS_REQUEST_OPERATIONS) request_callbacks[operation] = complete;
+    if (reply_count == MGS_REPLY_LIMIT) {
+        /* Repeated scene captures without a present (loading): settle what is queued. */
+        SendCommands();
+        CompleteSentReplies();
+    }
     MgsGodotQueue(operation, header, header_bytes, NULL, 0);
-    requests[request_count].operation = operation;
-    requests[request_count].result_bytes = result_bytes;
-    requests[request_count++].complete = complete;
+    replies[reply_count].operation = operation;
+    replies[reply_count].result_bytes = result_bytes;
+    replies[reply_count++].complete = complete;
 }
 
 bool MgsGodotInputCaptured(void) { return MgsGodotHasCapability(67108864u) && (buttons & 0x40000000u) != 0; }

@@ -273,6 +273,7 @@ func _ready() -> void:
 		if not vr_error.is_empty():
 			fail(vr_error)
 			return
+		_apply_vr_eye_profile()
 		add_child(vr)
 	var port := int(OS.get_environment("MGS_GODOT_PORT"))
 	var token_error := session_gate.configure_token(OS.get_environment("MGS_GODOT_SESSION_TOKEN"))
@@ -496,6 +497,7 @@ func _process(delta: float) -> void:
 			stop_poll_elapsed = 0
 			if FileAccess.file_exists(stop_request_path): request_close()
 	if shutting_down: return
+	if vr != null: _update_vr_profile(delta)
 	if peer == null:
 		if server.is_connection_available():
 			peer = server.take_connection()
@@ -902,3 +904,124 @@ func send_reply(operation: int, result: PackedByteArray) -> void:
 		fail("Socket reply failed")
 	elif switch_port:
 		pending_port_switches -= 1
+
+# ---------------------------------------------------------------- VR performance
+
+# In VR the headset renders the shared world through the XR viewport; the flat world only
+# reaches the player on the cinema screen (menus, Codec, cutscenes, event cameras). During
+# VR gameplay the flat world keeps rendering (its depth feeds world composition) but without
+# positional shadows and at half internal scale. VR uses a cheaper soft shadow filter
+# (stereo Ultra is expensive). The headset resolution is not scaled: resizing the XR
+# viewport's 3D buffers at runtime corrupts its draw lists in Godot 4.8 beta (seen on the
+# Quest 3 at 2064x2208 per eye). With the debug overlay on, the log gets one MGS_VR_PERF line every ~10 s.
+const VR_FLAT_SCALE := 0.5
+var vr_xr_budget_ms := 1000.0 / 90.0
+const VR_SHADOW_QUALITY := RenderingServer.SHADOW_QUALITY_SOFT_LOW
+const VR_PERF_FRAMES := 600
+var vr_flat_cheap := -1
+var vr_flat_saved := {}
+var vr_perf_frames := 0
+var vr_perf_time := 0.0
+var vr_perf_max := 0.0
+var vr_perf_batches := 0
+var vr_perf_measured: Array[RID] = []
+var vr_profile_ready := false
+
+func _update_vr_profile(delta: float) -> void:
+	_update_vr_shadows(delta)
+	if not vr_profile_ready:
+		vr_profile_ready = true
+		RenderingServer.positional_soft_shadow_filter_set_quality(VR_SHADOW_QUALITY)
+		RenderingServer.directional_soft_shadow_filter_set_quality(VR_SHADOW_QUALITY)
+		var interface := XRServer.find_interface("OpenXR")
+		if interface != null and interface.has_method("get_display_refresh_rate"):
+			var rate: float = interface.call("get_display_refresh_rate")
+			if rate > 30.0: vr_xr_budget_ms = 1000.0 / rate
+	var cheap := 0
+	if (vr.native_flags & VrRig.VIEW_GAMEPLAY) != 0 and not vr.menu_active and not vr.photo_active:
+		cheap = 1
+	if cheap != vr_flat_cheap:
+		vr_flat_cheap = cheap
+		if cheap:
+			vr_flat_saved = {"atlas": world_viewport.positional_shadow_atlas_size,
+				"meta_atlas": metadata_viewport.positional_shadow_atlas_size,
+				"scale": world_viewport.scaling_3d_scale, "meta_scale": metadata_viewport.scaling_3d_scale}
+			world_viewport.positional_shadow_atlas_size = 0
+			metadata_viewport.positional_shadow_atlas_size = 0
+			world_viewport.scaling_3d_scale = minf(world_viewport.scaling_3d_scale, VR_FLAT_SCALE)
+			metadata_viewport.scaling_3d_scale = minf(metadata_viewport.scaling_3d_scale, VR_FLAT_SCALE)
+		elif not vr_flat_saved.is_empty():
+			world_viewport.positional_shadow_atlas_size = vr_flat_saved.atlas
+			metadata_viewport.positional_shadow_atlas_size = vr_flat_saved.meta_atlas
+			world_viewport.scaling_3d_scale = vr_flat_saved.scale
+			metadata_viewport.scaling_3d_scale = vr_flat_saved.meta_scale
+	if not debug_panel.visible: return
+	vr_perf_frames += 1
+	vr_perf_time += delta
+	vr_perf_max = maxf(vr_perf_max, delta)
+	if vr_perf_frames % VR_PERF_FRAMES != 0: return
+	var lines: Array[String] = []
+	for viewport: Viewport in get_tree().root.find_children("*", "SubViewport", true, false):
+		var rid := viewport.get_viewport_rid()
+		if not rid in vr_perf_measured:
+			RenderingServer.viewport_set_measure_render_time(rid, true)
+			vr_perf_measured.append(rid)
+			continue
+		var cpu := RenderingServer.viewport_get_measured_render_time_cpu(rid)
+		var gpu_ms := RenderingServer.viewport_get_measured_render_time_gpu(rid)
+		if cpu + gpu_ms > 0.05: lines.append("%s cpu %.2f gpu %.2f" % [viewport.name, cpu, gpu_ms])
+	var lights := 0
+	var shadowed := {}
+	for light: Light3D in scene_view.find_children("*", "Light3D", true, false):
+		if not light.is_visible_in_tree(): continue
+		lights += 1
+		if light.shadow_enabled:
+			var kind := light.get_class()
+			shadowed[kind] = shadowed.get(kind, 0) + 1
+	print("MGS_VR_PERF godot frame avg %.2f ms max %.2f ms (%.1f fps) budget %.2f ms native_frames=%d scene_cpu %.2f ms flat_cheap=%d stage=%s draws=%d objects=%d primitives=%d lights=%d shadowed=%s | %s" % [
+		vr_perf_time / VR_PERF_FRAMES * 1000.0, vr_perf_max * 1000.0, VR_PERF_FRAMES / maxf(vr_perf_time, 0.001),
+		vr_xr_budget_ms, frame_number - vr_perf_batches, scene_update_ms, vr_flat_cheap, scene_view.scene_stage,
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
+		lights, shadowed, "; ".join(lines)])
+	vr_perf_batches = frame_number
+	vr_perf_time = 0.0
+	vr_perf_max = 0.0
+
+# Fixed once, before the XR viewport enters the tree and allocates its buffers (resizing
+# them later corrupts draw lists in Godot 4.8 beta). A Quest 3 asks for 2064x2208 per eye at
+# 90 Hz: MSAA on that is a large share of the GPU frame (FXAA replaces it), and the shadow atlas is rendered
+# for each eye's view; both are lowered for the headset only.
+const VR_EYE_SHADOW_ATLAS := 2048
+func _apply_vr_eye_profile() -> void:
+	vr.viewport.msaa_3d = Viewport.MSAA_DISABLED
+	# FXAA instead: one cheap full-screen pass per eye smooths the edges MSAA did.
+	vr.viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+	vr.viewport.positional_shadow_atlas_size = mini(vr.viewport.positional_shadow_atlas_size, VR_EYE_SHADOW_ATLAS)
+	print("MGS_VR eye profile: msaa off, fxaa, shadow atlas %d" % vr.viewport.positional_shadow_atlas_size)
+
+# Original stages declare dozens of shadowed omni lights (the tank hangar has 62). Each one
+# renders a cube shadow map for the headset, which alone exceeds the frame on a Quest 3.
+# In VR only the VR_OMNI_SHADOWS omni lights nearest to the player's head keep shadows;
+# spot and directional lights are unchanged. The set is re-checked twice a second and a
+# light's shadow is switched only when it enters or leaves it (an ordinary light property,
+# no buffer is resized). Each light's authored setting is kept in metadata.
+const VR_OMNI_SHADOWS := 4
+var vr_shadow_clock := 0.0
+
+func _update_vr_shadows(delta: float) -> void:
+	vr_shadow_clock -= delta
+	if vr_shadow_clock > 0.0: return
+	vr_shadow_clock = 0.5
+	var eye: Vector3 = vr.head.global_position
+	var candidates: Array = []
+	for light: OmniLight3D in scene_view.find_children("*", "OmniLight3D", true, false):
+		if not light.has_meta("mgs_vr_shadow"): light.set_meta("mgs_vr_shadow", light.shadow_enabled)
+		if light.get_meta("mgs_vr_shadow") and light.is_visible_in_tree():
+			candidates.append([light.global_position.distance_squared_to(eye), light])
+	candidates.sort_custom(func(a, b): return a[0] < b[0])
+	for index in candidates.size():
+		var keep: bool = index < VR_OMNI_SHADOWS
+		var light: OmniLight3D = candidates[index][1]
+		if light.shadow_enabled != keep: light.shadow_enabled = keep

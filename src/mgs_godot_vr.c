@@ -69,7 +69,8 @@ static void ReceivePose(const void *data)
     VrReply reply;
     MgsVrPose pose = {0};
 
-    pending = 0;
+    if (pending > 0)
+        --pending;
     memcpy(&reply, data, sizeof(reply));
     if (reply.schema != 1)
     {
@@ -167,9 +168,13 @@ void MgsGodotPublishVr(void)
     if (!MgsGodotFramePipelining())
         MgsGodotSetFramePipelining(true);
     FollowControllerPort();
-    if (pending)
+    /*
+     * Pipelined frames answer each pose a few presents later (transport.c FRAMES_AHEAD); keep one
+     * request per frame in flight then, and a single one otherwise (repeated loading captures).
+     */
+    if (pending >= (MgsGodotFramePipelining() ? 6 : 1))
         return;
-    pending = 1;
+    ++pending;
     int body[3];
 
     MgsVrGetView(&flags, state.eye, state.facing);

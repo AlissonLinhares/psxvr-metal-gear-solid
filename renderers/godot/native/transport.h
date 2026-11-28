@@ -53,6 +53,17 @@ void MgsGodotExchange(uint32_t operation, const void *header, uint32_t header_by
 /* The next Exchange completes replies in order; callbacks must not use the transport. */
 void MgsGodotRequest(uint32_t operation, const void *header, uint32_t header_bytes,
                      uint32_t result_bytes, void (*complete)(const void *));
+/*
+ * Input movies (TAS): when set, deferred replies go to the hook instead of their callback, so
+ * the movie can record or replace them at the next pad sample (src/mgs_godot_tas.c).
+ */
+typedef void (*MgsGodotReplyHook)(uint32_t operation, void (*complete)(const void *),
+                                  const void *result, uint32_t result_bytes);
+void MgsGodotSetReplyHook(MgsGodotReplyHook hook);
+/* The callback the last MgsGodotRequest of this operation registered (NULL = none yet). */
+void (*MgsGodotRequestCallback(uint32_t operation))(const void *);
+/* Freeze watchdog (any thread): start of the socket transfer in progress, 0 when none. */
+unsigned long long MgsGodotBlockedSinceNs(int *sending, uint32_t *operation);
 unsigned MgsGodotButtons(void);
 bool MgsGodotInputCaptured(void);
 void MgsGodotFilterPad(unsigned port, unsigned char *frame);

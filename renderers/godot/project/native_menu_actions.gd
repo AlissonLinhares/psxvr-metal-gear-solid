@@ -13,6 +13,11 @@ var _current: Dictionary = {}
 var _next_id := 0
 var _active_id := 0
 var _sent_id := 0
+# The native side may run a few frames ahead (VR frame pipelining): states it built before
+# reading our last reply still carry the previous acknowledgement. Those are accepted, and
+# no further action is delivered, until the acknowledgement of the sent action arrives.
+var _stale_id := 0
+var _awaiting_ack := false
 var _queued := PackedByteArray()
 var _result := 0
 var _capture := false
@@ -60,18 +65,25 @@ func exchange(data: PackedByteArray) -> Dictionary:
 	if session_id.size() != 16 or data.slice(8,24) != session_id: return {"error":"%s action session mismatch" % _label}
 	var id := data.decode_u32(24)
 	var status := data.decode_u32(28)
-	if id != _sent_id or status > 5 or (id == 0 and status != 0) or (id != 0 and status == 0):
+	if status > 5 or (id == 0 and status != 0) or (id != 0 and status == 0):
 		return {"error":"Invalid %s action acknowledgement" % _label}
-	if id == _active_id and status >= 2: _result = status
+	var stale := _awaiting_ack and id == _stale_id and id != _sent_id
+	if id != _sent_id and not stale:
+		return {"error":"Invalid %s action acknowledgement" % _label}
+	if not stale:
+		_awaiting_ack = false
+		if id == _active_id and status >= 2: _result = status
 	var reply := PackedByteArray()
 	reply.resize(_word_count * 4)
 	reply.encode_u32(0,1)
-	if not _queued.is_empty():
+	if not _queued.is_empty() and not _awaiting_ack:
 		if _queued.decode_u32(8) != data.decode_u32(4):
 			_result = 3
 		else:
 			reply = _queued
+			_stale_id = _sent_id
 			_sent_id = _active_id
+			_awaiting_ack = true
 		_queued = PackedByteArray()
 	return {"reply":reply}
 
