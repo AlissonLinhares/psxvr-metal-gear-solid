@@ -561,6 +561,25 @@ func run() -> void:
 	for frame in 300: inventory._update_body(1.0 / 90.0)
 	turned = rad_to_deg(Vector3.FORWARD.signed_angle_to(inventory.body_forward, Vector3.UP))
 	check(absf(turned - 90.0) < inventory.BODY_DEADZONE + 0.5, "Body did not settle behind the head (%f)" % turned)
+	# Used up: the last ration leaves its hip slot; an owned item stays.
+	var stub := GDScript.new()
+	stub.source_code = "extends Node
+var snap := {}
+func get_snapshot() -> Dictionary:
+	return snap
+"
+	stub.reload()
+	var fake: Node = stub.new()
+	fake.snap = {"entries": [{"side": 0, "id": 13, "quantity": 0, "flags": 0}, {"side": 0, "id": 14, "quantity": 2, "flags": 0}]}
+	var real_actions = inventory.actions
+	inventory.actions = fake
+	inventory.holster[0] = {"side": 0, "id": 13}
+	inventory.holster[1] = {"side": 0, "id": 14}
+	inventory._drop_used_up()
+	check((inventory.holster[0] as Dictionary).is_empty(), "A used-up ration stayed in its hip slot")
+	check(int(inventory.holster[1].get("id", -1)) == 14, "An owned item left its hip slot")
+	inventory.actions = real_actions
+	fake.free()
 	origin.free()
 	print("MGS_VR_INVENTORY_TEST failures=%d" % failures)
 	quit(1 if failures else 0)

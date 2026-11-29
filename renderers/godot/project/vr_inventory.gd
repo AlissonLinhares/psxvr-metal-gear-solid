@@ -359,6 +359,20 @@ func _slot_near(position: Vector3, reach: float) -> int:
 		if distance < reach and (best < 0 or distance < position.distance_to(_hip(best))): best = index
 	return best
 
+## A slot keeps only what is still owned: a used-up item (last ration, medicine...) or a spent
+## weapon (last claymore, grenade, C4) leaves its slot empty. Scripted scenes that list nothing
+## leave the slots alone.
+func _drop_used_up() -> void:
+	if _snapshot().get("entries", []).is_empty(): return
+	var owned := _owned()
+	for index in 2:
+		var slot: Dictionary = holster[index]
+		if slot.is_empty(): continue
+		var still := false
+		for entry in owned:
+			if int(entry.side) == int(slot.side) and int(entry.id) == int(slot.id): still = true
+		if not still: holster[index] = {}
+
 func _unstow(object_side: int, id: int) -> void:
 	for index in 2:
 		if _slot_of(object_side, id) == index: holster[index] = {}
@@ -1403,6 +1417,7 @@ func _place_static(now: float) -> void:
 		if hands[side].state == "object":
 			in_hand.append({"side": int(hands[side].side), "id": int(hands[side].id)})
 			holding_hands.append(side)
+	_drop_used_up()
 	var picking := not in_hand.is_empty()
 	var blink := 0.35 + 0.55 * (0.5 + 0.5 * sin(now * TAU * SLOT_BLINK_HZ))
 	for index in 2:
