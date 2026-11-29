@@ -79,6 +79,10 @@ var square_until := 0.0
 var circle_until := 0.0
 var remote: Node3D
 var remote_cover_open := false
+## The last C4 was set: the game drops the C4 weapon (none left), but the charges on the walls
+## still go off with the remote. It stays in the free left hand until it is fired.
+var remote_only := false
+const REMOTE_KEEP_AFTER_SET := 3.0
 var flying: Array = []
 var left_grip_was := false
 var left_trigger_was := false
@@ -146,10 +150,20 @@ func grip_pose(pose_name: String) -> Dictionary:
 func update(active: bool, native_weapon: int, left_free: bool, now: float, delta: float, gameplay: bool = true) -> void:
 	_update_flying(delta)
 	if native_weapon != weapon:
+		var last_c4_set: bool = MODELS.has(weapon) and MODELS[weapon].kind == C4 and native_weapon < 0 and remote != null and now - square_until < REMOTE_KEEP_AFTER_SET
+		if remote_only and native_weapon >= 0: _end_remote()
 		# Put away or swapped: a grenade already in the air keeps its arc until it has left.
-		if not (state == "thrown" and now < throw_until): _clear()
+		if last_c4_set:
+			remote_only = true
+			_clear(true)
+		elif not (state == "thrown" and now < throw_until): _clear()
 		weapon = native_weapon
 		if state != "thrown": state = "safe"
+	if remote_only:
+		held = false
+		_update_remote(left_free and gameplay, now)
+		if remote_cover_open and now > circle_until + 0.5: _end_remote()
+		return
 	if state == "thrown" and now >= throw_until:
 		state = "safe"
 		lob_aimed = false
@@ -189,6 +203,7 @@ func filter(bits: int, now: float) -> int:
 	# The pin is out: Square readies the throw; releasing it throws (also after the hand opened,
 	# once the game has had time to see the throw readied).
 	var readied := _is_grenade() and (state == "armed" or (state == "thrown" and now < ready_until))
+	if remote_only and now < circle_until: bits |= PAD_CIRCLE
 	if not held: return bits | (PAD_SQUARE if readied else 0)
 	bits &= ~PAD_SQUARE
 	if readied: bits |= PAD_SQUARE
@@ -199,6 +214,7 @@ func filter(bits: int, now: float) -> int:
 ## True while the left hand is busy with the pin or the remote (other grabs keep off). A left
 ## hand reaching for the ring is claimed too, so the chest radar or a guard grab never wins.
 func claims(side: String) -> bool:
+	if remote_only: return side == off_side() and remote != null and remote.visible
 	if not held or side != off_side(): return false
 	if _is_grenade(): return state == "pulling" or (state == "safe" and _ring_near())
 	return remote != null and remote.visible
@@ -471,6 +487,9 @@ func _update_c4(left_free: bool, now: float) -> void:
 		square_until = now + PULSE
 		right.trigger_haptic_pulse(&"haptic", 0.0, 0.4, 0.05, 0.0)
 	right_trigger_was = trigger
+	_update_remote(left_free, now)
+
+func _update_remote(left_free: bool, now: float) -> void:
 	if remote == null: return
 	remote.visible = left_free
 	if not left_free: return
@@ -507,7 +526,16 @@ func _update_claymore(now: float) -> void:
 		if leg != null and parts.has(name + "_rest"): leg.transform = parts[name + "_rest"]
 
 ## vr_grips.json entry of the held charge.
+func _end_remote() -> void:
+	remote_only = false
+	if remote != null: remote.queue_free()
+	remote = null
+	parts = {}
+	remote_cover_open = false
+	weapon = -1
+
 func _grips_key() -> String:
+	if remote_only: return "ordnance/c4"
 	return "ordnance/" + String(MODELS[weapon].file).trim_prefix("vr_") if MODELS.has(weapon) else ""
 
 ## How each kind sits in the palm (model frame: Godot, fuze / top along +Y).
@@ -581,10 +609,14 @@ func display(id: int, view_layer: int) -> Node3D:
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return copy
 
-func _clear() -> void:
+func _clear(keep_remote := false) -> void:
 	if model != null: model.queue_free()
-	if remote != null: remote.queue_free()
 	model = null
+	lob_aimed = false
+	_hide_arc()
+	# The last C4 set: only the remote stays (its parts live under it).
+	if keep_remote: return
+	if remote != null: remote.queue_free()
 	remote = null
 	parts = {}
 	remote_cover_open = false

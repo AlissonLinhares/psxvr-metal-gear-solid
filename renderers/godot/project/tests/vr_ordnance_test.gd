@@ -79,6 +79,18 @@ func run() -> void:
 	check(ord.filter(0, 0.5) & SQUARE != 0, "C4 set pulse missing")
 	check(ord.filter(0, 1.5) & (SQUARE | CIRCLE) == 0, "C4 pulse did not end")
 	check(not ord.remote_cover_open, "Remote cover should start closed")
+	# The last C4 set: the game drops the weapon, the remote stays and still fires (Circle).
+	ord.square_until = 20.0
+	ord.update(false, -1, true, 20.1, 0.016)
+	check(ord.remote_only and ord.remote != null and ord.model == null, "The remote went away with the last C4")
+	ord.update(false, -1, true, 25.0, 0.016)
+	check(ord.remote_only and ord.remote != null, "The remote did not stay after a few seconds")
+	check(ord.claims(ord.off_side()) == ord.remote.visible, "The remote hand is not claimed")
+	ord.circle_until = 25.1
+	check(ord.filter(0, 25.05) & CIRCLE != 0, "The kept remote does not fire")
+	ord.remote_cover_open = true
+	ord.update(false, -1, true, 26.0, 0.016)
+	check(not ord.remote_only and ord.remote == null, "The remote stayed after firing")
 	ord._clear()
 	print("PASS: vr_ordnance_test" if failures == 0 else "TEST failures=%d" % failures)
 	quit(1 if failures > 0 else 0)
