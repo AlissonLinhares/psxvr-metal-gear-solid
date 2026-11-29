@@ -71,7 +71,7 @@ const MODELS := {
 		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
 		"secondary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.05, -0.19)), "secondary_anim": "secondary",
 		"two_handed": true, "chambers_on_seat": true, "locks_open": false,
-		"magazine": "Magazine", "well": Vector3(0.0, 0.085, 0.40), "hold": Vector3(0.0, 0.085, -0.04), "mag_anim": "mag",
+		"magazine": "Magazine", "well": Vector3(0.0, 0.085, 0.40), "hold": Vector3(0.0, 0.085, -0.04), "pouch_upright": true, "mag_anim": "mag",
 		"support": Vector3(0.0, -0.04, -0.192),
 		"rail": {"out": 1.0, "length": 0.72, "rear": Vector3(0.0, 0.085, 0.42)},
 		"recoil_rise": 1.0, "recoil_kick": 0.01, "trigger_angle": 14.0, "trigger_offset": 0.015, "trigger_travel": 0.0127,

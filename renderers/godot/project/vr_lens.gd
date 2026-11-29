@@ -22,7 +22,7 @@ const OPTICS := {
 	# native 320 x 224 picture); continuous zoom with the right stick. "frames" = housing boxes.
 	12: {"eyes": [Vector3(0.0, 0.0305, 0.0219)], "size": Vector2(0.0712, 0.0435), "frames": [[Vector3(0.0, 0.0305, 0.0206), Vector3(0.0770, 0.0492, 0.0022)]], "objective": Vector3(0.0, 0.032, -0.056), "half_width": 144.0, "resolution": Vector2i(864, 528), "free_zoom": true},
 	# Nikita: the screen of its own folding monitor (frame: that part), the missile's view.
-	"nikita": {"eyes": [Vector3(-0.068, 0.010, 0.0215)], "size": Vector2(0.082, 0.052), "objective": Vector3.ZERO, "zoom": 280.0, "resolution": Vector2i(704, 446)},
+	"nikita": {"eyes": [Vector3(-0.081, 0.013, 0.0268)], "size": Vector2(0.1025, 0.065), "objective": Vector3.ZERO, "zoom": 280.0, "resolution": Vector2i(880, 558)},
 	1: {"eyes": [Vector3(-0.032, 0.0, 0.0655), Vector3(0.032, 0.0, 0.0655)], "radius": 0.0098, "objective": Vector3(0.0, 0.0, -0.075)},
 }
 

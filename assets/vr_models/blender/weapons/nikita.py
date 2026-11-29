@@ -17,6 +17,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import vr_model_kit as kit  # noqa: E402
+from mathutils import Matrix, Vector  # noqa: E402
 
 out_dir = kit.out_dir_from_args(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "build"))
 kit.reset()
@@ -179,6 +180,18 @@ for k in range(6):
     z = MZ0 + 0.022 + k * 0.008
     mon_parts.append(kit.box("BackVent", (MX0 + 0.025, MY + 0.0395, z), (MX1 - 0.025, MY + 0.0408, z + 0.0035), "bore"))
 hy = MY + 0.018
+# The monitor is 25% larger than first drawn (user's request): its body grows out from the arm.
+MON_SCALE = 1.25
+MON_PIVOT = Vector((MX1, hy, TZ + 0.055))
+_grow = Matrix.Translation(MON_PIVOT) @ Matrix.Scale(MON_SCALE, 4) @ Matrix.Translation(-MON_PIVOT)
+for part in mon_parts:
+    part.data.transform(part.matrix_world.inverted() @ _grow @ part.matrix_world)
+
+
+def mon_point(point):
+    return tuple(_grow @ Vector(point))
+
+
 mon_parts += [kit.box("MonitorArm", (MX1 - 0.004, hy - 0.008, TZ + 0.048), (-TR + 0.002, hy + 0.008, TZ + 0.062), "steel", bevel=0.002),
               kit.cylinder("MonitorHinge", (-TR - 0.010, hy, TZ + 0.036), (-TR - 0.010, hy, TZ + 0.074), 0.0085, "slide", segments=24),
               kit.cylinder("HingeCap", (-TR - 0.010, hy, TZ + 0.072), (-TR - 0.010, hy, TZ + 0.079), 0.0062, "steel", segments=6),
@@ -236,7 +249,7 @@ for part in (launcher, monitor, breech, trigger, joystick, magazine):
 kit.empty("Muzzle", (0, FRONT, TZ), root)
 kit.empty("MagWell", (0, REAR + 0.020, TZ), root)
 kit.empty("Support", (0, 0.192, -0.040), root)
-kit.empty("Screen", ((MX0 + MX1) / 2, MY - 0.0022, (MZ0 + MZ1) / 2), root)
+kit.empty("Screen", mon_point(((MX0 + MX1) / 2, MY - 0.0022, (MZ0 + MZ1) / 2)), root)
 kit.empty("SightEye", (0, S0 - 0.02, SZ), root)
 
 kit.finish("vr_gun_nikita", out_dir, previews=[
