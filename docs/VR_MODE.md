@@ -73,7 +73,7 @@ Gameplay (first person):
 | Right stick X / click | turn / recentre |
 | X | crouch / crawl (Cross) |
 | Y | Codec (Select) |
-| Left stick click | Start (pause). On the title screen and in cutscenes any button is Start. |
+| Left menu button | Start (pause; the pause screen shows on the flat screen). On the title screen and in cutscenes any button is Start. |
 | A (hold) | press against the wall you touch; sideways stick slides along it |
 | B | drop the magazine of the weapon in the right hand |
 
@@ -118,7 +118,7 @@ Hands (`vr_inventory.gd`, `vr_firearm.gd`, `vr_guns.gd`, `vr_hand.gd`):
 
 Menus, Codec and the cinema screen (the world is hidden while Codec, title, options or
 saves are open): left stick navigates, A = Circle (confirm),
-B = Cross (cancel), right grip = Triangle (fast-forward Codec), X/Y/left stick click as above.
+B = Cross (cancel), right grip = Triangle (fast-forward Codec), X/Y/left menu button as above.
 
 Psycho Mantis: the controller moves to port 2 automatically while the game expects it,
 and back afterwards. There is no manual port swap in VR.

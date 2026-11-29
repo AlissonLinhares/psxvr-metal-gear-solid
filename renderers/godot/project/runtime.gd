@@ -848,7 +848,9 @@ func completed(operation: int, payload: PackedByteArray, result: PackedByteArray
 		save_actions.present(save_load.state.current if display_enabled else {})
 		var hud_enabled: bool = display_enabled and not codec_open and not title.state.current.get("active",false) and not options.state.current.get("active",false) and not save_load.state.current.get("active",false)
 		if vr != null:
-			vr.menu_active = display_enabled and not hud_enabled
+			# Paused (Start): the flat screen shows the pause screen, the world stays still.
+			var paused: bool = (int(native_context.current.get("pause_mask", 0)) & 2) != 0
+			vr.menu_active = (display_enabled and not hud_enabled) or paused
 			vr.inventory_open = hud_enabled and inventory.state.current.get("active", false)
 			vr.title_active = display_enabled and title.state.current.get("active", false)
 		goggles.present(native_context.current.get("epoch", -1), hud_enabled)

@@ -626,7 +626,7 @@ func _pressed(controller: XRController3D, action: StringName) -> bool:
 	return controller.is_button_pressed(action)
 
 ## Controls (see docs/VR_MODE.md):
-##  gameplay: X crouch (Cross), Y Codec (Select), left stick click Start (any button on the title), A hold = press against the wall,
+##  gameplay: X crouch (Cross), Y Codec (Select), left menu button Start (pause) (any button on the title), A hold = press against the wall,
 ##            B = drop the magazine (see vr_weapon.gd for reloading by hand), fist punches = Circle;
 ##  menus and cinema screen: A = Circle (confirm), B = Cross (cancel), right grip = Triangle.
 ##  hands: see vr_inventory.gd (radar, backpack, holsters, grip holds / trigger uses,
@@ -644,8 +644,9 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 	right_hand.begin_frame()
 	if _pressed(left, &"ax_button"): bits |= PAD_CROSS
 	if _pressed(left, &"by_button"): bits |= PAD_SELECT
-	# The menu button belongs to SteamVR / the runtime dashboard: Start is the left stick click.
-	if _pressed(left, &"primary_click"): bits |= PAD_START
+	# Start (pause) is the left controller's menu button (user's choice, 2026-11-28). The
+	# left stick click is no longer Start: a click while walking paused the game.
+	if _pressed(left, &"menu_button"): bits |= PAD_START
 	# Title screen: any button starts.
 	if title_active:
 		for controller in [left, right]:
