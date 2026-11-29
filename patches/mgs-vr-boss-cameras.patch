@@ -1,0 +1,135 @@
+diff --git a/source/overlays/s05a/kojo/m1e1came.c b/source/overlays/s05a/kojo/m1e1came.c
+index 98125ce3..072b9274 100644
+--- a/source/overlays/s05a/kojo/m1e1came.c
++++ b/source/overlays/s05a/kojo/m1e1came.c
+@@ -85,6 +85,22 @@ void s05a_800E1AA8(void);
+ void s05a_800E1C14(void);
+ void s05a_800E1D7C(void);
+ void s05a_800E1F0C(void);
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++
++/*
++ * VR: while the tank battle is played (not its cut-aways), the original follows Snake with
++ * a scripted overhead camera (flag 2 + callback), which the first-person view treats as an
++ * event camera and hands back to the third person. In VR the player stays in Snake's eyes:
++ * the follow camera is left off (its callback only moves the camera).
++ */
++static void VrPlayFirstPerson(void)
++{
++    if (MgsVrEnabled())
++        GM_Camera.flag &= ~2;
++}
++#endif
++
+ const char s05a_dword_800E35D8[] = "m1e1came.c";
+ const char s05a_dword_800E35E4[] = {'n', 'o', 's', 'u', 'b', 'j', 'e', 'c', 't', 0x0, 'E', 'N'};
+ 
+@@ -285,6 +301,9 @@ void s05a_800E1448(Camera *actor)
+                 sub_800309B4(0, -1);
+                 GM_SetCameraCallbackFunc(0, NULL);
+                 GM_SetCameraCallbackFunc(1, s05a_800E1D7C);
++#ifdef MGS_NATIVE
++                VrPlayFirstPerson();
++#endif
+             }
+             else
+             {
+@@ -329,6 +348,9 @@ void s05a_800E1448(Camera *actor)
+             sub_800309B4(0, -1);
+             GM_SetCameraCallbackFunc(0, NULL);
+             GM_SetCameraCallbackFunc(1, s05a_800E1F0C);
++#ifdef MGS_NATIVE
++            VrPlayFirstPerson();
++#endif
+         }
+         else
+         {
+diff --git a/source/overlays/s08b/animal/ninja/ninja.c b/source/overlays/s08b/animal/ninja/ninja.c
+index 0fd1c403..8d5ea502 100644
+--- a/source/overlays/s08b/animal/ninja/ninja.c
++++ b/source/overlays/s08b/animal/ninja/ninja.c
+@@ -1,4 +1,7 @@
+ #include "mgstype.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ #include "takabe/cinema.h"
+ #include "chara/snake/sna_init.h"
+ #include "game/game.h"
+diff --git a/source/overlays/s08b/animal/ninja/ninja_native_setup.h b/source/overlays/s08b/animal/ninja/ninja_native_setup.h
+index 71b36e41..25344a91 100644
+--- a/source/overlays/s08b/animal/ninja/ninja_native_setup.h
++++ b/source/overlays/s08b/animal/ninja/ninja_native_setup.h
+@@ -207,6 +207,15 @@ int s08b_ninja_800C8848(Work *work)
+     GM_Camera.limit[0][0].vz = 5415;
+     GM_Camera.flag |= 2u;
+     work->camera_state = 1;
++#ifdef MGS_NATIVE
++    /*
++     * VR: this boss fight is played, not watched. Its scripted follow camera (flag 2 +
++     * callback, it only moves the camera) would hand the view back to the third person; in
++     * VR the player stays in Snake's eyes. Cut-aways still take the pad and use the cinema.
++     */
++    if (MgsVrEnabled())
++        GM_Camera.flag &= ~2;
++#endif
+     return 1;
+ }
+ 
+diff --git a/source/animal/liquid/liquid_core.c b/source/animal/liquid/liquid_core.c
+index da96f2d2..bedf166f 100644
+--- a/source/animal/liquid/liquid_core.c
++++ b/source/animal/liquid/liquid_core.c
+@@ -1,4 +1,7 @@
+ #include "liquid_native.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ void liquid_800C5F18(LiquidWork *work)
+ {
+@@ -101,6 +104,15 @@ GM_CameraSystemWork *liquid_800C6204(LiquidWork *work)
+     GM_Camera.type = 2;
+     GM_Camera.flag |= 2u;
+     work->field_998 = 0;
++#ifdef MGS_NATIVE
++    /*
++     * VR: this boss fight is played, not watched. Its scripted follow camera (flag 2 +
++     * callback, it only moves the camera) would hand the view back to the third person; in
++     * VR the player stays in Snake's eyes. Cut-aways still take the pad and use the cinema.
++     */
++    if (MgsVrEnabled())
++        GM_Camera.flag &= ~2;
++#endif
+     return &GM_Camera;
+ }
+ 
+diff --git a/source/animal/meryl72/meryl72.c b/source/animal/meryl72/meryl72.c
+index 3cab6842..8af1d8d4 100644
+--- a/source/animal/meryl72/meryl72.c
++++ b/source/animal/meryl72/meryl72.c
+@@ -1,4 +1,7 @@
+ #include <stdio.h>
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ #include "mgstype.h"
+ #include "mts/mts.h" // for fprintf
+ #include "chara/snake/shadow.h"
+@@ -291,6 +294,15 @@ void s07c_meryl72_800C722C( void )
+     GM_Camera.interp_mode = 2;
+     GM_Camera.interp = 0;
+     GM_Camera.flag |= 0x2;
++#ifdef MGS_NATIVE
++    /*
++     * VR: this boss fight is played, not watched. Its scripted follow camera (flag 2 +
++     * callback, it only moves the camera) would hand the view back to the third person; in
++     * VR the player stays in Snake's eyes. Cut-aways still take the pad and use the cinema.
++     */
++    if (MgsVrEnabled())
++        GM_Camera.flag &= ~2;
++#endif
+ }
+ 
+ void s07c_meryl72_800C730C(void)

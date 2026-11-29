@@ -1,0 +1,265 @@
+diff --git a/source/chara/snake/sna_init.c b/source/chara/snake/sna_init.c
+index cb8ed163..61f9342c 100644
+--- a/source/chara/snake/sna_init.c
++++ b/source/chara/snake/sna_init.c
+@@ -6088,10 +6088,12 @@ void sna_auto_aim_800579A0(SnaInitWork *work)
+     work->adjust[7].vx = 3 * out_x_copy / 2; // maybe aim gun/head up/down??
+ 
+ #ifdef MGS_NATIVE
+-    /* VR: the right hand aims; no automatic turn towards the nearest enemy. */
+-    if (snake_not_moving && MgsVrAimDirection(&out_y))
++    /*
++     * VR: the right hand aims its own shots; Snake keeps the facing the head gives him
++     * (camera.c) and never turns towards the nearest enemy.
++     */
++    if (snake_not_moving && MgsVrEnabled())
+     {
+-        work->control.turn.vy = out_y;
+     }
+     else
+ #endif
+@@ -7039,6 +7041,17 @@ void sna_anim_choke_drag_80059054(SnaInitWork *work, int time)
+         work->field_8E8_pTarget->a_mode = bVar2;
+     }
+ 
++#ifdef MGS_NATIVE
++    /* VR: the throw (hands let go together, or a fling) also leaves a squeeze or a drag. */
++    if (MgsVrTakeThrow())
++    {
++        GM_ClearPlayerStatusFlag(PLAYER_MOVE);
++        sna_sub_8004E41C(work, 2);
++        sna_clear_flags1_8004E308(work, SNA_FLAG1_UNK3);
++        sna_start_anim_8004E1F4(work, sna_anim_throw_800589C8);
++        return;
++    }
++#endif
+     iVar3 = work->field_904_frames_last_choke + 1;
+     work->field_904_frames_last_choke = iVar3;
+ 
+@@ -7238,6 +7251,17 @@ void sna_anim_choke_helper_8005951C(SnaInitWork *work, int time)
+ 
+ void sna_anim_choke_rechoke_helper_8005961C(SnaInitWork *work, int time)
+ {
++#ifdef MGS_NATIVE
++    /* VR: the throw (hands let go together, or a fling) also leaves a squeeze or a drag. */
++    if (MgsVrTakeThrow())
++    {
++        GM_ClearPlayerStatusFlag(PLAYER_MOVE);
++        sna_sub_8004E41C(work, 2);
++        sna_clear_flags1_8004E308(work, SNA_FLAG1_UNK3);
++        sna_start_anim_8004E1F4(work, sna_anim_throw_800589C8);
++        return;
++    }
++#endif
+     if (time == 0 || (work->field_9B0_pad_ptr->press & PAD_SQUARE) != 0)
+     {
+         work->field_8E8_pTarget->faint--;
+@@ -8069,6 +8093,42 @@ static inline void sna_init_main_logic_helper6_800596FC(SnaInitWork *work)
+     }
+ }
+ 
++#ifdef MGS_NATIVE
++/*
++ * VR: the hand aims, so guns and grenades also fire crouched, lying down and in ducts (the
++ * original only starts the shot from the standing idle and walk). The weapon function runs
++ * the shot on its own (upper body), the stance stays. The Nikita (its shot takes over the
++ * whole body) and the Stinger stay standing weapons, as the headset's hands also enforce prone.
++ */
++static void sna_vr_low_fire(SnaInitWork *work)
++{
++    GV_PAD *pad = work->field_9B0_pad_ptr;
++    TSnakeFunction anim = work->field_9B8_fn_anim;
++    int     tbl = work->field_920_tbl;
++    int     input = (tbl & 0x100) ? pad->press : pad->status;
++
++    if (!MgsVrEnabled() || !(input & PAD_SQUARE) || !(tbl & 0x40) || (tbl & 0x80))
++        return;
++    if (work->field_91C_weapon_idx == WP_Nikita || work->field_91C_weapon_idx == WP_Stinger)
++        return;
++    if (work->field_A26_stance == STAND && !GM_CheckPlayerStatusFlag(PLAYER_INTRUDE))
++        return;
++    if (GM_CheckPlayerStatusFlag(PLAYER_ATTACK | PLAYER_CB_BOX | PLAYER_DOWNED | PLAYER_DAMAGED |
++                                 PLAYER_ACT_ONLY | PLAYER_PAD_OFF | PLAYER_WEAPON_DISABLE) ||
++        (GM_GameStatus & STATE_PADRELEASE) || sna_check_flags1_8004E31C(work, SNA_FLAG1_UNK5))
++        return;
++    /* Only from a settled pose: not while lying down, getting up or holding a guard. */
++    if (anim != sna_anim_crouch_800527DC && anim != sna_anim_prone_idle_800528BC &&
++        anim != sna_anim_prone_move_800529C0 && anim != sna_anim_wall_crouch_80052CCC &&
++        anim != sna_anim_duct_move_80054424 && anim != sna_anim_duct_idle_80054488)
++        return;
++    work->field_910 = 0;
++    GM_SetPlayerStatusFlag(PLAYER_ATTACK);
++    if (tbl & 8)
++        GM_SetPlayerStatusFlag(PLAYER_WEAPON_DISABLE | PLAYER_ITEM_DISABLE);
++}
++#endif
++
+ void sna_init_main_logic_800596FC(SnaInitWork *work)
+ {
+     int             vy;
+@@ -8180,6 +8240,9 @@ void sna_init_main_logic_800596FC(SnaInitWork *work)
+     sna_init_main_logic_helper5_800596FC(work);
+     sna_act_helper2_helper3_8004ED6C(work);
+ 
++#ifdef MGS_NATIVE
++    sna_vr_low_fire(work);
++#endif
+     frame = work->field_9BC_anim_frame++;
+     work->field_9B8_fn_anim(work, frame);
+ 
+diff --git a/source/game/camera.c b/source/game/camera.c
+index 3ef18f64..269c85f5 100644
+--- a/source/game/camera.c
++++ b/source/game/camera.c
+@@ -1151,6 +1151,9 @@ static void FirstPersonApplyHandRequests(void)
+ }
+ 
+ /* VR: with a weapon drawn and the stick released, Snake faces where the right hand points. */
++/* How far (native angle units, 4096 = 360 degrees) the head turns before the body follows. */
++#define VR_BODY_SLACK 512
++
+ static void FirstPersonAimWithHand(void)
+ {
+     int yaw;
+@@ -1160,10 +1163,26 @@ static void FirstPersonAimWithHand(void)
+     if (GV_PadData[0].dir >= 0 || GV_PadData[1].dir >= 0)
+         return;
+     /* Grabbing with an empty hand: face the hand so the native choke finds the guard. */
+-    if (!MgsVrFaceDirection(&yaw) && (GM_Weapon == WP_None || !MgsVrAimDirection(&yaw)))
++    if (MgsVrFaceDirection(&yaw))
++    {
++        GM_PlayerControl->turn.vy = (short)yaw;
++        GM_PlayerControl->rot.vy = (short)yaw;
+         return;
+-    GM_PlayerControl->turn.vy = (short)yaw;
+-    GM_PlayerControl->rot.vy = (short)yaw;
++    }
++    /*
++     * Standing still, the body turns with the head, and only once the head has turned well
++     * away from it (as a real body does), then smoothly. It used to follow the right hand,
++     * so waving a gun spun Snake (and the eye on his head) around. Shots and throws take the
++     * hand's own ray (bullet.c, grenade.c), not Snake's facing.
++     */
++    if (!MgsVrHeadDirection(&yaw, NULL))
++        return;
++    {
++        int diff = ((yaw - GM_PlayerControl->turn.vy + 2048) & 4095) - 2048;
++
++        if (diff > VR_BODY_SLACK || diff < -VR_BODY_SLACK)
++            GM_PlayerControl->turn.vy = (short)yaw;
++    }
+ }
+ 
+ /*
+diff --git a/source/enemy/command.c b/source/enemy/command.c
+index 22dd32f8..19a24983 100644
+--- a/source/enemy/command.c
++++ b/source/enemy/command.c
+@@ -830,6 +830,17 @@ void s00a_command_800CFA94( CommanderWork* work )
+         if ( EnemyCommand.field_0xC8[ i ].field_04 == 2 )
+         {
+             watcher = EnemyCommand.field_0xC8[ i ].watcher;
++#ifdef MGS_NATIVE
++            /*
++             * VR: a guard held by Snake (choke hold, side turned to PLAYER_SIDE) does not
++             * count towards the alarm. A hand grab is often caught in the frame the guard
++             * notices Snake coming: his "!" would still reach the commander and wake the base.
++             */
++            if ( MgsVrEnabled() && watcher->target && watcher->target->side == PLAYER_SIDE )
++            {
++            }
++            else
++#endif
+             alert =  s00a_command_800CF688( alert, watcher->alert_level );
+             dis   =  s00a_command_800CF9A0( watcher, dis, i );
+             if ( !watcher->faseout )
+diff --git a/source/animal/zako11a/zk11acom.c b/source/animal/zako11a/zk11acom.c
+index 69e5ee53..a005ea72 100644
+--- a/source/animal/zako11a/zk11acom.c
++++ b/source/animal/zako11a/zk11acom.c
+@@ -1,4 +1,7 @@
+ #include "zako.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ #include <stdio.h>
+ #include "mts/mts.h"      // for fprintf
+@@ -465,6 +468,17 @@ static void UpdateAlert( CommanderWork *work )
+     {
+         if ( ZAKO11ACommand.watchers[ i ].field_4 == 2 )
+         {
++#ifdef MGS_NATIVE
++            /*
++             * VR: a guard held by Snake (choke hold, side turned to PLAYER_SIDE) does not
++             * count towards the alarm. A hand grab is often caught in the frame the guard
++             * notices Snake coming: his "!" would still reach the commander and wake the base.
++             */
++            if ( MgsVrEnabled() && ZAKO11ACommand.watchers[ i ].work->target && ZAKO11ACommand.watchers[ i ].work->target->side == PLAYER_SIDE )
++            {
++            }
++            else
++#endif
+             alert = Max( alert, ZAKO11ACommand.watchers[ i ].work->alert_level );
+         }
+         else if ( ZAKO11ACommand.watchers[ i ].field_4 == 1 )
+diff --git a/source/animal/zako11e/zk11ecom.c b/source/animal/zako11e/zk11ecom.c
+index fd05dc6c..3481973f 100644
+--- a/source/animal/zako11e/zk11ecom.c
++++ b/source/animal/zako11e/zk11ecom.c
+@@ -1,4 +1,7 @@
+ #include "enemy/enemy.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ #include <stdio.h>
+ #ifdef MGS_NATIVE
+@@ -559,6 +562,17 @@ void s11e_zk11ecom_800DA690( ZakoCommanderWork* work )
+         if ( ZakoCommand_800DF280.field_0x8C[ i ].field_04 == 2 )
+         {
+             watcher = ( ZakoWork * )ZakoCommand_800DF280.field_0x8C[ i ].watcher;
++#ifdef MGS_NATIVE
++            /*
++             * VR: a guard held by Snake (choke hold, side turned to PLAYER_SIDE) does not
++             * count towards the alarm. A hand grab is often caught in the frame the guard
++             * notices Snake coming: his "!" would still reach the commander and wake the base.
++             */
++            if ( MgsVrEnabled() && watcher->target && watcher->target->side == PLAYER_SIDE )
++            {
++            }
++            else
++#endif
+             alert =  s11e_zk11ecom_800DA4B8( alert, watcher->alert_level );
+         }
+         else if ( ZakoCommand_800DF280.field_0x8C[ i ].field_04 == 1 )
+diff --git a/source/animal/zako14/zako14com.c b/source/animal/zako14/zako14com.c
+index 2d2d6e9e..a5c4253b 100644
+--- a/source/animal/zako14/zako14com.c
++++ b/source/animal/zako14/zako14com.c
+@@ -1,4 +1,7 @@
+ #include "zako.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ #ifdef MGS_NATIVE
+ #include <limits.h>
+@@ -530,6 +533,17 @@ static void UpdateAlert( CommanderWork *work )
+     {
+         if ( ZAKO14Command.watchers[ i ].field_4 == 2 )
+         {
++#ifdef MGS_NATIVE
++            /*
++             * VR: a guard held by Snake (choke hold, side turned to PLAYER_SIDE) does not
++             * count towards the alarm. A hand grab is often caught in the frame the guard
++             * notices Snake coming: his "!" would still reach the commander and wake the base.
++             */
++            if ( MgsVrEnabled() && ZAKO14Command.watchers[ i ].work->target && ZAKO14Command.watchers[ i ].work->target->side == PLAYER_SIDE )
++            {
++            }
++            else
++#endif
+             alert = Max( alert, ZAKO14Command.watchers[ i ].work->alert_level );
+         }
+         else if ( ZAKO14Command.watchers[ i ].field_4 == 1 )
