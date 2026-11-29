@@ -97,6 +97,9 @@ namespace ReIntegral
                 activeRenderer.RequireAvailable(activeSettings);
                 if (activeRenderer.IsGodot)
                 {
+                    // A TAS replay hands the game the recorded menu replies: the renderer then adopts
+                    // the recorded menu action ids instead of rejecting them (native_menu_actions.gd).
+                    Environment.SetEnvironmentVariable("MGS_TAS_REPLAY", tas != null && tas.Replaying ? "1" : null);
                     godot = new GodotSession(activeRenderer.GodotExecutable, activeRenderer.GodotProject, activeRenderer.GodotAssets, dataDirectory);
                 }
                 else if (activeRenderer.IsCompanion) godot = new PresentationSession(activeRenderer, dataDirectory);

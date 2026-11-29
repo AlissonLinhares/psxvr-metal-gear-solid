@@ -69,5 +69,14 @@ func _initialize() -> void:
 	foreign[8]=0
 	check(actions.exchange(foreign).has("error"),"Foreign session accepted")
 	actions.free()
+	# A TAS replay: the game acknowledges the recorded actions; they are adopted, not an error.
+	var replayed := Actions.new()
+	replayed.supported = true
+	replayed.session_id.resize(16)
+	replayed.session_id.fill(7)
+	replayed.replay = true
+	check(not replayed.exchange(ack(5,1)).has("error"), "Replay acknowledgement rejected")
+	check(not replayed.exchange(ack(5,2)).has("error"), "Replay completion rejected")
+	replayed.free()
 	print("Title actions: %d failures" % failures)
 	quit(1 if failures else 0)

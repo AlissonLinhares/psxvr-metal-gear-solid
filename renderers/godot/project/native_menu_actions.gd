@@ -22,6 +22,8 @@ var _queued := PackedByteArray()
 var _result := 0
 var _capture := false
 var _suspended := false
+# TAS replay (launcher sets MGS_TAS_REPLAY=1): the game acknowledges the recorded menu actions.
+var replay := OS.get_environment("MGS_TAS_REPLAY") == "1"
 
 func get_snapshot() -> Dictionary:
 	return _current.duplicate(true)
@@ -68,8 +70,18 @@ func exchange(data: PackedByteArray) -> Dictionary:
 	if status > 5 or (id == 0 and status != 0) or (id != 0 and status == 0):
 		return {"error":"Invalid %s action acknowledgement" % _label}
 	var stale := _awaiting_ack and id == _stale_id and id != _sent_id
-	if id != _sent_id and not stale:
+	if id != _sent_id and not stale and not replay:
 		return {"error":"Invalid %s action acknowledgement" % _label}
+	if id != _sent_id and not stale:
+		# An action this renderer never sent: a TAS replay hands the game the recorded menu
+		# replies (src/mgs_godot_tas.c), whose ids belong to the recording session. Adopt the
+		# game's id instead of stopping; an action of ours still waiting is reported failed.
+		if _awaiting_ack and _active_id == _sent_id: _result = 3
+		_awaiting_ack = false
+		_sent_id = id
+		_stale_id = id
+		_next_id = maxi(_next_id, id)
+		stale = true
 	if not stale:
 		_awaiting_ack = false
 		if id == _active_id and status >= 2: _result = status
