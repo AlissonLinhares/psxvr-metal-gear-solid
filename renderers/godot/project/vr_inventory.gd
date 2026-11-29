@@ -22,7 +22,7 @@ extends Node3D
 ##  - Under water (Snake's head below the surface): no weapon can be held; items still work.
 ##  - Holding: grip holds (a weapon and an item, each in either hand), the trigger uses:
 ##    weapons fire (Square), items are switched on (equipped). Rations and medicine are used by
-##    bringing them to the mouth; goggles, masks, box and bandana are put on by bringing them
+##    bringing them to the mouth, cigarettes are lit there (kept on); goggles, masks, box and bandana are put on by bringing them
 ##    to the face (grip at the face takes them off). The mine detector and the rope are on just
 ##    while held (the detector beeps over mines); the stealth camouflage is switched on and off
 ##    by the trigger and stays on after letting go (the gloves turn see-through). Releasing the grip sends a
@@ -64,6 +64,9 @@ const TAP_DOWN := 0.05
 # guard's faint above 0, he wakes when let go and raises the alarm.
 const TAP_TICKS := 3
 const THROW_WINDOW := 0.35
+# Holding a guard with both hands and letting go of both together (this close in time) throws
+# him, the judo throw of the original.
+const BOTH_RELEASE := 0.35
 # Holding a guard still chokes him by itself: a Square press every AUTO_SQUEEZE_EVERY, up to
 # AUTO_SQUEEZES after the grab. With the grab press that is 9: his faint (10) reaches 0, so a
 # guard let go (or breaking free) lies knocked out instead of turning round and raising the
@@ -79,7 +82,16 @@ const GUARD_HEIGHT := 1.0
 const CONSUMABLES := [13, 14, 15]
 # Put on at the face/head and kept on after letting go.
 const WEARABLES := [2, 3, 4, 5, 6, 7, 11]
+# Put on at the mouth and kept on (smoked) after letting go: cigarettes. Grip at the face takes them back.
+const CIGS := 0
+const MOUTH_WEAR := [CIGS]
 const STEALTH := 10
+# Ketchup (d_blood.c): lying still with it on, a Circle press bursts it where the game allows
+# it (the cell), the fake-death trick. Held while prone it is switched on and squeezed by
+# itself once Snake has lain still a moment; the trigger squeezes it again.
+const KETCHUP := 9
+const KETCHUP_STILL := 0.6
+const KETCHUP_PRESS := 0.2
 const MINE_DETECTOR := 19
 const ROPE := 21
 # On while held, off when let go: mine detector, rope.
@@ -373,6 +385,22 @@ func _allowed(object_side: int, id: int) -> bool:
 
 func prone() -> bool:
 	return stance == PRONE
+
+## Ketchup held while lying down: on, then a Circle press once Snake lies still (the left stick
+## released), again on each trigger pull. Standing up re-arms the automatic squeeze.
+func _squeeze_ketchup(hand: Dictionary, controller: XRController3D, trigger_pressed: bool, now: float) -> int:
+	if _equipped(ITEM) != KETCHUP:
+		if requests.item == KEEP and shot_clock - item_asked_at > ARMOR_RETRY: _queue("equip", ITEM, KETCHUP)
+		hand["still_since"] = now
+		return 0
+	var stick: Vector2 = (controllers.left as XRController3D).get_vector2(&"primary") if controllers.has("left") else Vector2.ZERO
+	if stick.length() > 0.2 or not hand.has("still_since"): hand["still_since"] = now
+	var still := now - float(hand.get("still_since", now)) >= KETCHUP_STILL
+	if trigger_pressed or (still and not bool(hand.get("squeezed", false))):
+		hand["squeezed"] = true
+		hand["squeeze_until"] = now + KETCHUP_PRESS
+		controller.trigger_haptic_pulse(&"haptic", 0.0, 0.6, 0.15, 0.0)
+	return PadBits.CIRCLE if now < float(hand.get("squeeze_until", -1.0)) else 0
 
 ## The backpack: anywhere behind the body (back, shoulders, behind the head, low back), as a
 ## large forgiving zone; the tablet's sphere and the hip slots are carved out of it.
@@ -672,7 +700,7 @@ func _adopt_equipped() -> void:
 	elif item == STEALTH and not _in_hand(ITEM, item):
 		stealth_on = true
 	elif item >= 0 and not _kept_on(item) and not _in_hand(ITEM, item):
-		if WEARABLES.has(item):
+		if WEARABLES.has(item) or MOUTH_WEAR.has(item):
 			worn[item] = true
 		else:
 			_stow(ITEM, item)
@@ -764,7 +792,9 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 		# (Not while the other hand holds the backpack: the trigger turns its pages.)
 		elif trigger_pressed and not grip and (backpack_hand.is_empty() or backpack_hand == side): _reach_grab(side, position, now)
 	elif hand.state == "assist":
-		if (not grip and not trigger) or hands[other].state != "grab": hand.state = "empty"
+		if (not grip and not trigger) or hands[other].state != "grab":
+			if hands[other].state == "grab": hands[other]["assist_left_at"] = now
+			hand.state = "empty"
 	elif hand.state == "grab":
 		if not grip and not trigger:
 			var assisted: bool = hands[other].state == "assist" and (hands[other].grip or hands[other].trigger)
@@ -776,6 +806,7 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 				hands[other]["swing_at"] = hand.get("swing_at", -10.0)
 				hands[other]["auto_squeezes"] = hand.get("auto_squeezes", AUTO_SQUEEZES)
 				hands[other]["next_squeeze"] = hand.get("next_squeeze", 0.0)
+				hands[other]["assist_left_at"] = now
 				hand.state = "empty"
 			else:
 				return _end_grab(side, hand, now)
@@ -828,6 +859,12 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 					# On while held (the trigger does nothing): asked again if the game dropped it.
 					if _equipped(ITEM) != hand.id and requests.item == KEEP and shot_clock - item_asked_at > ARMOR_RETRY:
 						_queue("equip", ITEM, hand.id)
+				elif hand.id == KETCHUP and stance == PRONE:
+					bits |= _squeeze_ketchup(hand, controller, trigger_pressed, now)
+					hand["prone_held"] = true
+				elif hand.id == KETCHUP and bool(hand.get("prone_held", false)):
+					# Up again: the next lie-down squeezes by itself again.
+					for key in ["prone_held", "squeezed", "still_since", "squeeze_until"]: hand.erase(key)
 				elif hand.id == STEALTH:
 					if trigger_pressed:
 						stealth_on = not (stealth_on and _equipped(ITEM) == STEALTH)
@@ -837,7 +874,16 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 					_queue("equip", ITEM, -1 if _equipped(ITEM) == hand.id else hand.id)
 				# A worn item taken off can be put on again once it has left the face.
 				if WEARABLES.has(hand.id) and position.distance_to(_face()) > FACE_REACH * 1.6: hand.erase("used")
-				if CONSUMABLES.has(hand.id) and position.distance_to(_mouth()) < MOUTH_REACH and not hand.get("used", false):
+				if MOUTH_WEAR.has(hand.id) and position.distance_to(_mouth()) > MOUTH_REACH * 2.0: hand.erase("used")
+				if MOUTH_WEAR.has(hand.id) and position.distance_to(_mouth()) < MOUTH_REACH and not hand.get("used", false):
+					hand["used"] = true
+					worn.clear()
+					worn[hand.id] = true
+					_queue("equip", ITEM, hand.id)
+					controller.trigger_haptic_pulse(&"haptic", 0.0, 0.5, 0.1, 0.0)
+					hand.state = "empty"
+					_unstow(ITEM, hand.id)
+				elif CONSUMABLES.has(hand.id) and position.distance_to(_mouth()) < MOUTH_REACH and not hand.get("used", false):
 					hand["used"] = true
 					_queue("use", ITEM, hand.id)
 					controller.trigger_haptic_pulse(&"haptic", 0.0, 0.5, 0.1, 0.0)
@@ -865,6 +911,7 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 func _grab(side: String, position: Vector3, backpack_hand: String, now: float) -> void:
 	var hand: Dictionary = hands[side]
 	hand.erase("used")
+	for key in ["prone_held", "squeezed", "still_since", "squeeze_until"]: hand.erase(key)
 	# Radar tablet behind the neck (either hand).
 	if _zone(position) == "radar":
 		hand.state = "radar"
@@ -927,6 +974,7 @@ func _reach_grab(side: String, position: Vector3, now: float) -> void:
 		hand.state = "grab"
 		hand["grab_since"] = now
 		hand["gap_until"] = 0.0
+		hand.erase("assist_left_at")
 		hand["throw_at"] = -1.0
 		hand["auto_squeezes"] = 0
 		hand["next_squeeze"] = now + 0.1 + AUTO_SQUEEZE_EVERY
@@ -1176,8 +1224,10 @@ func _end_grab(side: String, hand: Dictionary, now: float) -> int:
 	hand["taps"] = 0
 	var other := "left" if side == "right" else "right"
 	if hands[other].state == "assist": hands[other].state = "empty"
-	# Let go right after swinging him: throw.
-	if now - float(hand.get("swing_at", -10.0)) < THROW_WINDOW:
+	# Let go right after swinging him, or of both hands together: throw.
+	var both := now - float(hand.get("assist_left_at", -10.0)) < BOTH_RELEASE
+	hand.erase("assist_left_at")
+	if both or now - float(hand.get("swing_at", -10.0)) < THROW_WINDOW:
 		(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.9, 0.12, 0.0)
 		return PadBits.THROW
 	return 0
@@ -1360,6 +1410,9 @@ func _place_static(now: float) -> void:
 		box.position = _hip(index)
 		box.rotation = _yaw_frame().basis.get_euler()
 		box.scale = Vector3.ONE * world_scale
+		# Lying down and in ducts the hips are in the floor or the duct walls: the slots and what
+		# they hold would float through them, so they are hidden (they still work by touch).
+		box.visible = stance != PRONE
 		var inside := false
 		for side in holding_hands:
 			if _slot_near(_hand_position(side), REACH * 1.2) == index: inside = true
@@ -1374,6 +1427,7 @@ func _place_static(now: float) -> void:
 			view.transform = _slot_pose(view, int(slot.side), int(slot.id))
 
 class PadBits:
+	const CIRCLE := 1 << 5
 	const SQUARE := 1 << 7
 	# Not a pad bit: asks the rig to send the native throw event.
 	const THROW := 1 << 20

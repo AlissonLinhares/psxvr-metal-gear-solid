@@ -44,6 +44,33 @@ func run() -> void:
 	hand.state = "grab"
 	hand.swing_at = now - 2.0
 	check(inventory._end_grab("right", hand, now) == 0, "Letting go without a swing threw")
+	# Both hands on the guard let go together: the judo throw.
+	hand.state = "grab"
+	hand.assist_left_at = now - 0.05
+	check(inventory._end_grab("right", hand, now) == (1 << 20), "Letting go of both hands together did not throw")
+	hand.state = "grab"
+	hand.assist_left_at = now - 1.0
+	check(inventory._end_grab("right", hand, now) == 0, "Letting go a second after the other hand threw")
+	# Ketchup held lying down: switched on, then one Circle press after lying still.
+	var ketchup := {"state": "object", "side": 0, "id": 9}
+	inventory.stance = inventory.PRONE
+	inventory.native_item = -1
+	inventory.requests.item = inventory.KEEP
+	inventory.item_asked_at = -10.0
+	inventory._squeeze_ketchup(ketchup, right, false, 50.0)
+	check(inventory.requests.item == 9, "Ketchup held prone was not switched on")
+	inventory.requests.item = inventory.KEEP
+	inventory.native_item = 9
+	var circles := 0
+	var circle_last := 0
+	for step in 120:
+		var circle: int = inventory._squeeze_ketchup(ketchup, right, false, 51.0 + step / 90.0) & (1 << 5)
+		if circle and not circle_last: circles += 1
+		circle_last = circle
+	check(circles == 1, "Ketchup lying still gave %d Circle presses, not 1" % circles)
+	check(inventory._squeeze_ketchup(ketchup, right, true, 60.0) & (1 << 5) != 0, "The trigger did not squeeze the ketchup again")
+	inventory.native_item = -1
+	inventory.stance = 0
 	# Holding a guard still chokes him out (9 presses: faint 10 -> 0) but never snaps his neck (10).
 	hand.state = "grab"
 	hand.grab_since = 10.0

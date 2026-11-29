@@ -85,7 +85,7 @@ void MgsVrSetPose(const MgsVrPose *next)
     shift_pending = pose.flags != 0 && (pose.shift[0] != 0.0f || pose.shift[1] != 0.0f);
     events |= pose.flags & (MGS_VR_MAG_EJECT | MGS_VR_MAG_INSERT | MGS_VR_PUNCHED);
     if (pose.flags & MGS_VR_THROW)
-        throw_frames = 10;
+        throw_frames = 20;
     for (index = 0; index < 4; ++index)
         if (pose.requests[index] != MGS_VR_KEEP)
             requests[index] = pose.requests[index];
