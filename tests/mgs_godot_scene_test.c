@@ -242,6 +242,26 @@ int main(void)
     CheckLiveTextures(&actor.group, &channel);
     CheckMixedNullFace(&actor.group);
     MgsGodotRemoveInstance(&actor.group);
+    {
+        /* The s07a mirror draws a copied definition: it uses the source asset until forgotten. */
+        struct { DG_DEF definition; DG_MDL model; } copy;
+        struct { DG_OBJS group; DG_OBJ part; } reflection;
+        memcpy(&copy, &asset, sizeof(copy));
+        memcpy(&reflection, &actor, sizeof(reflection));
+        reflection.group.def = &copy.definition;
+        reflection.part.model = &copy.model;
+        copy.model.n_faces = 1;
+        copy.model.texids = &texid;
+        packet.code = 0x3c;
+        packet.tpage = 0;
+        reflection.part.packs[0] = &packet;
+        MgsGodotRegisterModelCopy(&copy.definition, &asset.definition);
+        MgsGodotRegisterInstance(&reflection.group);
+        assert(MgsGodotModelIdentity(&reflection.group) == 1);
+        assert(MgsGodotOwnsPart(&reflection.group, 0, 0));
+        MgsGodotRemoveInstance(&reflection.group);
+        MgsGodotForgetModel(&copy.definition);
+    }
     puts("Active scene meshes survive native culling without changing gameplay flags.");
     return 0;
 }

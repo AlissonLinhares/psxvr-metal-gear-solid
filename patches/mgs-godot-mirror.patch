@@ -1,0 +1,124 @@
+diff --git a/source/takabe/mirror.c b/source/takabe/mirror.c
+--- a/source/takabe/mirror.c
++++ b/source/takabe/mirror.c
+@@ -7,6 +7,9 @@
+ #include "equip/equip.h"
+ #include "game/game.h"
+ #include "takabe/thing.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
+ 
+ typedef struct _MirrorEntry
+ {
+@@ -24,6 +27,10 @@
+     DG_OBJS objs;
+     DG_OBJ  obj;
+     MATRIX  light[2];
++#ifdef MGS_GODOT_SCENE
++    DG_OBJS *godot_source; /* the object this slot reflects as a Godot instance */
++    DG_DEF  *godot_def;
++#endif
+ } MirrorObject;
+ 
+ typedef struct _Work
+@@ -48,6 +55,39 @@
+ DG_DEF * Mirror_800E0AD8(DG_DEF *def, int arg1);
+ void     Mirror_800E0BDC(DG_OBJS *objs);
+ 
++#ifdef MGS_GODOT_SCENE
++/*
++ * The reflected copies go straight into the object queue, past DG_QueueObjs, so the Godot scene
++ * would find queued objects without an instance. Each slot keeps one instance while it reflects
++ * the same object, instead of a new one every frame.
++ */
++static void MirrorGodotTrack(MirrorObject *object, DG_OBJS *source)
++{
++    if (object->godot_source == source && object->godot_def == source->def)
++        return;
++    if (object->godot_source)
++        MgsGodotRemoveInstance(&object->objs);
++    MgsGodotRegisterInstance(&object->objs);
++    object->godot_source = source;
++    object->godot_def = source->def;
++}
++
++static void MirrorGodotRelease(Work *work, int first)
++{
++    int i;
++
++    for (i = first; i < 8; i++)
++    {
++        if (work->objects[i].godot_source)
++        {
++            MgsGodotRemoveInstance(&work->objects[i].objs);
++            work->objects[i].godot_source = NULL;
++            work->objects[i].godot_def = NULL;
++        }
++    }
++}
++#endif
++
+ void MirrorAct_800DFDDC(Work *work)
+ {
+     SVECTOR       sp10;
+@@ -232,6 +272,9 @@
+ 
+     if (work->n_entries == 0)
+     {
++#ifdef MGS_GODOT_SCENE
++        MirrorGodotRelease(work, 0);
++#endif
+         return;
+     }
+ 
+@@ -246,6 +289,9 @@
+             object->objs = *objs;
+             object->flags = objs->def->models[0].flag;
+             objs->def->models[0].flag |= 0x400;
++#ifdef MGS_GODOT_SCENE
++            MirrorGodotTrack(object, objs);
++#endif
+ 
+             obj = &object->obj;
+             *obj = objs->objs[0];
+@@ -303,6 +349,9 @@
+     }
+ 
+     chanl->objs_index += work->n_objects;
++#ifdef MGS_GODOT_SCENE
++    MirrorGodotRelease(work, work->n_objects);
++#endif
+ }
+ 
+ void MirrorDie_800E0670(Work *work)
+@@ -317,6 +366,9 @@
+     MirrorObject *object;
+     DG_MDL       *mdl;
+ 
++#ifdef MGS_GODOT_SCENE
++    MirrorGodotRelease(work, 0);
++#endif
+     entry = work->entries;
+     for (i = 0; i < work->n_entries; i++)
+     {
+@@ -434,6 +486,9 @@
+     object = (OBJECT *)(entry->control + 1); // why...
+ 
+     entry->def = Mirror_800E0AD8(object->objs->def, work->f30);
++#ifdef MGS_GODOT_SCENE
++    MgsGodotRegisterModelCopy(entry->def, object->objs->def);
++#endif
+     entry->objs = DG_MakeObjs(entry->def, object->flag, 0);
+     entry->name = name;
+ 
+@@ -461,6 +516,9 @@
+     DG_DequeueObjs(entry->objs);
+     DG_FreePreshade(entry->objs);
+     DG_FreeObjs(entry->objs);
++#ifdef MGS_GODOT_SCENE
++    MgsGodotForgetModel(entry->def);
++#endif
+     GV_Free(entry->def);
+ }
+ 

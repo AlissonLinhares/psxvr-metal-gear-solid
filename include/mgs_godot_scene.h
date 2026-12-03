@@ -14,6 +14,8 @@ enum { MGS_GODOT_LEGACY_GLOW = 0x10000 };
 enum { MGS_GODOT_EFFECT_SNOW = 0x10000 };
 enum { MGS_GODOT_ALARM_ACTIVE = 0x20000, MGS_GODOT_ALARM_GLASS = 0x40000 };
 void MgsGodotRegisterGeneratedModel(struct _DG_DEF *definition, unsigned kind);
+void MgsGodotRegisterModelCopy(struct _DG_DEF *copy, const struct _DG_DEF *source);
+void MgsGodotForgetModel(const struct _DG_DEF *definition);
 void MgsGodotRegisterInstance(struct _DG_OBJS *objects);
 void MgsGodotUseLiveTextures(struct _DG_OBJS *objects);
 uint32_t MgsGodotGetInstanceId(struct _DG_OBJS *objects);

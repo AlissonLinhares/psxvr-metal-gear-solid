@@ -47,6 +47,7 @@ typedef struct {
 } Instance;
 
 static Instance *FindInstance(const DG_OBJS *objects);
+static Model *FindModel(const DG_DEF *definition);
 
 static Model models[MODEL_LIMIT];
 static Instance instances[INSTANCE_LIMIT];
@@ -116,6 +117,25 @@ void MgsGodotRegisterModel(DG_DEF *definition, unsigned identity) {
             linked = model->extend;
         }
     }
+}
+
+/*
+ * A copy of a registered definition (the s07a mirror reflects Snake and Meryl through one) draws
+ * the source model's asset. Forget the copy before its memory is freed.
+ */
+void MgsGodotRegisterModelCopy(DG_DEF *copy, const DG_DEF *source) {
+    const Model *original = FindModel(source);
+    if (!original) SceneFailure("model copy references an unregistered model");
+    const Model saved = *original;
+    MgsGodotRegisterModel(copy, saved.identity);
+    Model *entry = FindModel(copy);
+    *entry = saved;
+    entry->definition = copy;
+}
+
+void MgsGodotForgetModel(const DG_DEF *definition) {
+    Model *model = FindModel(definition);
+    if (model) memset(model, 0, sizeof(*model));
 }
 
 void MgsGodotRegisterInstance(DG_OBJS *objects) {
