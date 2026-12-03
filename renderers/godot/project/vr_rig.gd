@@ -28,6 +28,9 @@ const SCOPED := 2048
 const LENS_RAY := 4096
 const SHUTTER := 8192
 const USE := 16384
+# Launcher "Record gameplay" is on: the native side writes the game audio of the video part
+# in flags >> 16 (vr_recorder.gd).
+const RECORD := 32768
 const VIEW_PHOTO := 64
 const VIEW_CALM := 8
 const VIEW_BOTH_RIFLES := 16
@@ -56,6 +59,7 @@ const VrVision = preload("res://vr_vision.gd")
 const VrGrips = preload("res://vr_grips.gd")
 const VrGuns = preload("res://vr_guns.gd")
 const VrWatch = preload("res://vr_watch.gd")
+const VrRecorder = preload("res://vr_recorder.gd")
 const DEAD_ZONE := 0.15
 const MAX_HEAD_OFFSET := 0.45
 # Room-scale: when the player physically steps away from Snake's eye, Snake is moved
@@ -127,6 +131,8 @@ var left_hand: VrHand
 var right_hand: VrHand
 # Tactical watch on the left wrist (vr_watch.gd): life, O2, boss bars, FPS and time.
 var watch: VrWatch
+# Launcher "Record gameplay": 5-minute videos of the left eye with the game audio.
+var recorder: VrRecorder
 var wall_hold := false
 var hand_previous := {}
 var punch_queue := 0
@@ -136,8 +142,18 @@ var punch_ready_at := {}
 # Snake's standing eye height above the floor (native units), learned while playing.
 var standing_height := 1480.0
 const SNAKE_EYE_METRES := 1.70
-var world_size := clampf(_number("MGS_VR_WORLD_SIZE", 100.0) / 100.0, 0.5, 2.5)
+# The world is always at Snake's real size (the launcher no longer has a world size option).
+const world_size := 1.0
 var scale_pending := false
+# Height is measured again every time gameplay starts (new game, load, stage change, end of a
+# scene): the first HEIGHT_SAMPLES standing samples are taken fresh and their median becomes
+# Snake's eye height before the world is scaled and the view recentred (at most HEIGHT_WAIT s:
+# starting prone or in a duct keeps the last height).
+const HEIGHT_SAMPLES := 9
+const HEIGHT_WAIT := 2.0
+var height_samples: Array = []
+var height_measured := true
+var height_wait_until := 0.0
 # Launcher "height adjustment": positive values lower the game floor (raise the player).
 var height_offset := _number("MGS_VR_HEIGHT_CM", 0.0) * 10.0
 var held_id := 0
@@ -241,6 +257,9 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 	inventory.set_radar_texture(radar_texture if radar_texture != null else flat_texture)
 	_build_screen(screen, flat_texture, 2.4)
 	origin.add_child(screen)
+	recorder = VrRecorder.new()
+	add_child(recorder)
+	recorder.setup(viewport.world_3d)
 	theater_environment.background_mode = Environment.BG_COLOR
 	theater_environment.background_color = Color(0.02, 0.02, 0.025)
 	scene_view.camera.cull_mask &= ~VR_LAYER
@@ -296,13 +315,23 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 			if floor > -32000 and stance == 0:
 				# Snake's standing eye height, measured only while he stands on a known floor.
 				var height := float(native_eye.y - floor)
-				if height > 1300.0 and height < 1900.0: standing_height = lerpf(standing_height, height, 0.2)
+				if height > 1300.0 and height < 1900.0:
+					if height_measured: standing_height = lerpf(standing_height, height, 0.2)
+					else:
+						height_samples.append(height)
+						if height_samples.size() >= HEIGHT_SAMPLES:
+							height_samples.sort()
+							standing_height = height_samples[height_samples.size() / 2]
+							height_measured = true
 			# The headset floor is Snake's floor (the world is scaled so the player's standing
 			# head matches his eye); crouching or crawling lowers it by the drop of his eye.
 			# On a known floor the stance decides the drop (robust when Snake stands up again);
 			# otherwise fall back to his eye height.
 			var ground := float(native_eye.y) - standing_height
-			if floor > -32000:
+			# A floor that disagrees with a standing Snake's eye by far (stale just after a load
+			# or a stage change) is not trusted: the eye decides then.
+			var floor_ok := floor > -32000 and not (stance == 0 and absf(float(native_eye.y - floor) - standing_height) > 400.0)
+			if floor_ok:
 				ground = float(floor) - standing_height * (0.8 if stance == 2 else 0.42 if stance == 1 else 0.0)
 			var anchor := Vector3(payload.decode_s32(32), ground + height_offset, payload.decode_s32(36))
 			_push_eye(anchor * NATIVE_TO_GODOT)
@@ -386,6 +415,7 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 	if use_pressed:
 		flags |= USE
 		use_pressed = false
+	if recorder != null and recorder.audio_part() > 0: flags |= RECORD | (recorder.audio_part() << 16)
 	var face := Vector3.ZERO
 	if inventory.face_direction != Vector3.ZERO:
 		face = _to_native(origin.global_transform.basis * inventory.face_direction)
@@ -489,7 +519,6 @@ func _apply_recenter(gameplay: bool) -> void:
 		# World scale: the game world at Solid Snake's real size. His standing eye height in
 		# game units maps to a real 1.70 m eye, whatever the player's own height, so a shorter
 		# player sees a bigger world (and a taller one a smaller world), as in real life.
-		# The launcher's world size (%) enlarges or shrinks it further.
 		var wanted := clampf((standing_height / 1000.0) / SNAKE_EYE_METRES / world_size, 0.3, 2.0)
 		if absf(wanted - origin.world_scale) > 0.001:
 			origin.world_scale = wanted
@@ -527,8 +556,14 @@ func _process(delta: float) -> void:
 	effects.update(delta)
 	inventory.photo_screen = flat_screen if photo_active and gameplay else null
 	_update_buttons(gameplay and not _flat_menu(), delta)
-	if gameplay and not previous_gameplay: needs_recenter = true
-	if needs_recenter: _apply_recenter(gameplay)
+	if gameplay and not previous_gameplay:
+		needs_recenter = true
+		height_samples.clear()
+		height_measured = false
+		height_wait_until = Time.get_ticks_usec() / 1000000.0 + HEIGHT_WAIT
+	if gameplay and not height_measured and Time.get_ticks_usec() / 1000000.0 >= height_wait_until: height_measured = true
+	# The view is recentred (and the world rescaled) once the fresh height is known.
+	if needs_recenter and (height_measured or not gameplay): _apply_recenter(gameplay)
 	previous_gameplay = gameplay
 	var basis := flip * Basis(Vector3.UP, turn_yaw)
 	var now := Time.get_ticks_usec() / 1000000.0
@@ -571,6 +606,7 @@ func _process(delta: float) -> void:
 	if screen.visible:
 		var facing_basis := Basis(Vector3.UP, screen_yaw)
 		screen.transform = Transform3D(facing_basis, center + Vector3(0, seated_height, 0) + facing_basis * Vector3(0, 0, -2.2))
+	if recorder != null: recorder.update(delta, head, interface, up)
 
 ## Target: put Snake's latest eye under the player's head. The target is absolute, so
 ## repeated requests converge instead of adding up while Snake is still moving.

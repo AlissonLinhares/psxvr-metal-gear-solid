@@ -26,7 +26,7 @@ Godot owns the OpenXR session.
 - **Height and scale.** Tracking is floor-level (OpenXR Stage). The game floor under Snake is the
   real floor, and the world is shown at Solid Snake's real size: his standing eye height in
   game units maps to a real 1.70 m eye, independent of the player's height (a shorter player
-  sees a bigger world). Launcher "World size (%)" enlarges/shrinks it. Crouching/crawling lower the view by stance. Launcher
+  sees a bigger world). Crouching/crawling lower the view by stance. Launcher
   height adjustment: positive raises the player (if the feet sink into the floor).
 - **Guns.** SOCOM and FA-MAS use the godot-nxr Glock 17 and M4A1 models (`vr_guns.gd`,
   `vr_guns_LICENSE.md`), seated on the grip pose with their own magazine well and slide.
@@ -143,3 +143,19 @@ Options (launcher VR tab, or environment): `MGS_VR_MOVE=head|controller`,
 - The native frame rate depends on Godot's main loop, which OpenXR paces to the headset
   rate. At 72–90 Hz this should keep 30/60 fps gameplay; check the debug overlay if not.
 - Snake's body is hidden; only the hands are shown.
+
+## Recording gameplay video
+
+Launcher VR tab, *Record gameplay*: the whole session is recorded, 5-minute MP4 files in
+`Videos\RE-INTEGRAL`. Nothing to press.
+
+- `vr_recorder.gd`: a camera on the left eye (position/rotation smoothed, horizon level)
+  renders 1920x1080 at 30 fps into its own SubViewport; frames are read back asynchronously
+  and piped raw to `mgs-vr-encoder.exe` (`src/mgs_vr_encoder.c`, Windows Media Foundation
+  H.264 + AAC, built next to the launcher, nothing to install). Missing frames repeat the
+  last one, so the video keeps wall-clock time.
+- Sound: while the reply carries `MGS_VR_RECORD` (32768) with the part number in flags >> 16,
+  the native side writes the samples it sends to the audio device
+  (`patches/psyz-audio-tap.patch`, `src/mgs_vr_record.c`) to `.mgs-vr-audio-<part>.part`,
+  renamed `.wav` when the part ends; that part's encoder reads it as it grows and deletes it.
+- Test: `tests/vr_recorder_test.gd` (real renderer, `MGS_VR_ENCODER` set).

@@ -202,7 +202,8 @@
         "patches/mgs-vr-mine-detector.patch",
         "patches/mgs-vr-underwater.patch",
         "patches/mgs-vr-grab-fire.patch",
-        "patches/mgs-vr-boss-cameras.patch"
+        "patches/mgs-vr-boss-cameras.patch",
+        "patches/mgs-vr-punch-damage.patch"
       ]
     },
     {
@@ -243,7 +244,8 @@
         "patches/psyz-godot-water-effect.patch",
         "patches/psyz-xa-predictor-rounding.patch",
         "patches/psyz-godot-cadence-text-cards.patch",
-        "patches/psyz-loading-audio.patch"
+        "patches/psyz-loading-audio.patch",
+        "patches/psyz-audio-tap.patch"
       ]
     },
     {

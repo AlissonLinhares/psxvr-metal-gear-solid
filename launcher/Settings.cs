@@ -45,8 +45,11 @@ namespace ReIntegral
         public string VrTurn = "smooth";
         public bool VrRoomScale = true;
         public int VrHeightCm;
+        // VrWorldSize: no longer used (always 100%); kept so older settings files still load.
         public int VrWorldSize = 100; public bool VrPhysicalLenses = true;
         public bool VrRecordTas;
+        // "Record gameplay": 5-minute MP4s of the VR session in Videos\RE-INTEGRAL (vr_recorder.gd).
+        public bool VrRecordVideo;
         public bool TasReplayOnMonitor = true;
         public bool DebugOverlay;
         public bool AllWeapons;

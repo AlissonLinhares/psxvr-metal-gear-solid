@@ -686,6 +686,7 @@ func update(active: bool, now: float, delta: float, magazine_busy: Callable) -> 
 		pending_unequip = -1
 	_enforce_limits()
 	_keep_armor_on()
+	_keep_ration_ready()
 	# Another item switched on (one at a time in the game): the camouflage is off.
 	if stealth_on and _equipped(ITEM) != STEALTH and requests.item == KEEP and shot_clock - item_asked_at > ARMOR_RETRY:
 		stealth_on = false
@@ -754,6 +755,20 @@ func _keep_armor_on() -> void:
 		return
 	if _equipped(ITEM) == -1 and requests.item == KEEP and shot_clock - item_asked_at > ARMOR_RETRY:
 		_queue("equip", ITEM, BODY_ARMOR)
+
+## A ration in a hip slot is "equipped" as in the original: the game eats it by itself when
+## Snake's life runs out (sna_init.c). It is switched on whenever no other item is on (the
+## worn armour comes first), so holding or wearing something else still wins.
+const RATION := 13
+func _keep_ration_ready() -> void:
+	if armor_worn or _slot_of(ITEM, RATION) < 0: return
+	if _equipped(ITEM) != -1 or requests.item != KEEP or shot_clock - item_asked_at <= ARMOR_RETRY: return
+	for side in hands:
+		if hands[side].state == "object" and int(hands[side].side) == ITEM: return
+	for entry in _owned():
+		if int(entry.side) == ITEM and int(entry.id) == RATION:
+			_queue("equip", ITEM, RATION)
+			return
 
 func _release_all() -> void:
 	for side in hands:

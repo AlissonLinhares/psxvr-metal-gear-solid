@@ -32,7 +32,8 @@ enum {
     MGS_VR_SCOPED = 2048u,      /* the eye is at the PSG1 scope: hand[]/aim[] are its line of sight */
     MGS_VR_LENS_RAY = 4096u,    /* photo camera at the eye: lob_from = lens, lob_step = direction * zoom */
     MGS_VR_SHUTTER = 8192u,     /* event: the photo camera's shutter was pressed */
-    MGS_VR_USE = 16384u         /* event: an empty hand pulled the trigger (elevator buttons, ...) */
+    MGS_VR_USE = 16384u,        /* event: an empty hand pulled the trigger (elevator buttons, ...) */
+    MGS_VR_RECORD = 32768u      /* gameplay recording on; flags >> 16 = video part (mgs_vr_record.h) */
 };
 
 enum {
@@ -86,6 +87,9 @@ int MgsVrAimDirection(int *yaw);
 enum { MGS_VR_REQ_WEAPON, MGS_VR_REQ_ITEM, MGS_VR_REQ_USE, MGS_VR_REQ_MAGAZINE };
 /* Equip / use / magazine requests from the VR hands (no native menu). MGS_VR_KEEP = none. */
 void MgsVrTakeRequests(int requests[4]);
+/* VR: a hand-to-hand hit on a boss (Ninja, Liquid: punch, kick, throw) does 10% more damage; the fractions
+ * carry over between hits so the bonus averages out to exactly 10%. Unchanged without VR. */
+int MgsVrPunchDamage(int damage);
 /* Throw request from a fling while choking; valid for a few frames. */
 int MgsVrTakeThrow(void);
 /* Fist position of the punch event (native world units). */

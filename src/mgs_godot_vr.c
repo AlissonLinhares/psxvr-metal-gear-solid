@@ -1,6 +1,7 @@
 #include "mgs_native.h"
 #include "mgs_godot_vr.h"
 #include "mgs_vr.h"
+#include "mgs_vr_record.h"
 #include "mgs_bonus_items.h"
 #include "transport.h"
 #include "game/game.h"
@@ -82,6 +83,7 @@ static void ReceivePose(const void *data)
         return;
     }
     pose.flags = reply.flags;
+    MgsVrRecordAudio(reply.flags & MGS_VR_RECORD ? reply.flags >> 16 : 0u);
     memcpy(pose.forward, reply.forward, sizeof(pose.forward));
     memcpy(pose.move, reply.move, sizeof(pose.move));
     memcpy(pose.stick, reply.stick, sizeof(pose.stick));

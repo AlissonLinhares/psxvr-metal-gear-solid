@@ -21,9 +21,9 @@ namespace ReIntegral
         private readonly CheckBox fastLoading = new CheckBox(), codecTurbo = new CheckBox();
         private readonly CheckBox vrMode = new CheckBox(), vrRoomScale = new CheckBox(), vrLens = new CheckBox();
         private readonly CheckBox vrRecordTas = new CheckBox(), tasOnMonitor = new CheckBox();
+        private readonly CheckBox vrRecordVideo = new CheckBox();
         private readonly ComboBox vrMovement = new ComboBox(), vrTurn = new ComboBox();
         private readonly NumericUpDown vrHeight = new NumericUpDown { Minimum = -50, Maximum = 50, Increment = 1 };
-        private readonly NumericUpDown vrWorldSize = new NumericUpDown { Minimum = 50, Maximum = 250, Increment = 5, Value = 100 };
         private readonly TextBox stage = new TextBox(), frames = new TextBox(), advanced = new TextBox();
         private readonly Button play = new Button();
         private readonly Label status = new Label();
@@ -187,11 +187,8 @@ namespace ReIntegral
             page.Controls.Add(new Label { Text = "Height adjustment (cm): raise it if your feet sink into the floor", Left = 280, Top = 92, Width = 380, Height = 24 });
             vrHeight.SetBounds(280, 119, 100, 28);
             page.Controls.Add(vrHeight);
-            page.Controls.Add(new Label { Text = "World size (%): raise it if the world looks too small", Left = 280, Top = 160, Width = 380, Height = 24 });
-            vrWorldSize.SetBounds(280, 187, 100, 28);
-            page.Controls.Add(vrWorldSize);
             LabelAt(page, "Right stick click recentres. Menus, Codec and cutscenes appear on a virtual screen.", 232);
-            LabelAt(page, "Fist punches. A wall, B drops the magazine, X crouch, Y Codec, left stick click Start.", 262);
+            LabelAt(page, "Fist punches. A wall, B drops the magazine, X crouch, Y Codec, left menu button Start.", 262);
             LabelAt(page, "Grip holds, trigger uses/fires. Backpack behind you, radar on the chest, holsters on the hips.", 292);
             CheckAt(page, vrRoomScale, "Room-scale: Snake follows you when you step physically", 318);
             CheckAt(page, vrLens, "Physical lenses: binoculars and PSG1 show the view in their own lens (no cinema screen)", 344);
@@ -207,6 +204,7 @@ namespace ReIntegral
                 Guard(delegate { OpenFolder("tas"); });
             });
             LabelAt(page, "Recordings start at boot. A replay plays itself, then gives you the controls back.", 484);
+            CheckAt(page, vrRecordVideo, "Record gameplay (video + game audio, 5-minute MP4 files in Videos/RE-INTEGRAL)", 520);
         }
 
         private void BuildAdvanced()
@@ -279,8 +277,8 @@ namespace ReIntegral
             fastLoading.Checked = value.FastLoading; codecTurbo.Checked = value.CodecTurbo;
             vrMode.Checked = value.VrMode; vrRoomScale.Checked = value.VrRoomScale; vrLens.Checked = value.VrPhysicalLenses;
             vrRecordTas.Checked = value.VrRecordTas; tasOnMonitor.Checked = value.TasReplayOnMonitor;
+            vrRecordVideo.Checked = value.VrRecordVideo;
             vrHeight.Value = Math.Max(vrHeight.Minimum, Math.Min(vrHeight.Maximum, value.VrHeightCm));
-            vrWorldSize.Value = Math.Max(vrWorldSize.Minimum, Math.Min(vrWorldSize.Maximum, value.VrWorldSize));
             vrMovement.SelectedItem = value.VrMovement == "controller" ? "controller" : "head";
             vrTurn.SelectedItem = value.VrTurn == "snap" ? "snap" : "smooth";
             overlay.Checked = value.DebugOverlay; allWeapons.Checked = value.AllWeapons; mantis.Text = value.MantisMemory;
@@ -303,7 +301,8 @@ namespace ReIntegral
                 BonusItems = bonus.Checked, Invulnerable = invulnerable.Checked, AutoCard = autoCard.Checked,
                 FastLoading = fastLoading.Checked, CodecTurbo = codecTurbo.Checked,
                 VrMode = vrMode.Checked, VrRoomScale = vrRoomScale.Checked, VrPhysicalLenses = vrLens.Checked,
-                VrRecordTas = vrRecordTas.Checked, TasReplayOnMonitor = tasOnMonitor.Checked, VrHeightCm = (int)vrHeight.Value, VrWorldSize = (int)vrWorldSize.Value, VrMovement = (string)vrMovement.SelectedItem ?? "head",
+                VrRecordTas = vrRecordTas.Checked, TasReplayOnMonitor = tasOnMonitor.Checked,
+                VrRecordVideo = vrRecordVideo.Checked, VrHeightCm = (int)vrHeight.Value, VrMovement = (string)vrMovement.SelectedItem ?? "head",
                 VrTurn = (string)vrTurn.SelectedItem ?? "smooth",
                 DebugOverlay = overlay.Checked, AllWeapons = allWeapons.Checked, MantisMemory = mantis.Text.Trim(), Stage = stage.Text.Trim(),
                 Frames = frames.Text.Trim(), Advanced = advanced.Text.Replace("\r", " ").Replace("\n", " "),

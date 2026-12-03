@@ -21,6 +21,7 @@ namespace ReIntegral
         private int captureFrame;
         private string captureFile;
         private bool captureWorld;
+        private string videoDirectory;
         public string Port { get; private set; }
 
         public void EnableDiagnosticCapture(int frame, string path, bool includeWorld)
@@ -102,7 +103,14 @@ namespace ReIntegral
             start.EnvironmentVariables["MGS_VR_ROOM_SCALE"] = settings.VrRoomScale ? "1" : "0";
             start.EnvironmentVariables["MGS_VR_LENS"] = settings.VrPhysicalLenses ? "1" : "0";
             start.EnvironmentVariables["MGS_VR_HEIGHT_CM"] = settings.VrHeightCm.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            start.EnvironmentVariables["MGS_VR_WORLD_SIZE"] = settings.VrWorldSize.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            // The world is always at Snake's real size (the old world size option is gone).
+            start.EnvironmentVariables.Remove("MGS_VR_WORLD_SIZE");
+            // Built-in gameplay video (vr_recorder.gd); the native side writes the game audio there too.
+            videoDirectory = VideoFolder();
+            start.EnvironmentVariables["MGS_VR_RECORD_DIR"] = videoDirectory;
+            start.EnvironmentVariables["MGS_VR_RECORD"] = vr && settings.VrRecordVideo ? "1" : "0";
+            // Windows Media Foundation encoder built next to the launcher (src/mgs_vr_encoder.c).
+            start.EnvironmentVariables["MGS_VR_ENCODER"] = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "mgs-vr-encoder.exe");
             start.EnvironmentVariables["MGS_GODOT_MODS"] = new JavaScriptSerializer().Serialize(GodotProject.Manifests(project, enabledMods));
             start.EnvironmentVariables.Remove("MGS_GODOT_PROFILE");
             if (captureFrame > 0)
@@ -213,8 +221,17 @@ namespace ReIntegral
             start.EnvironmentVariables["MGS_PRESENTATION_MINOR"] = "35";
             start.EnvironmentVariables["MGS_GODOT_SESSION_TOKEN"] = sessionToken;
             start.EnvironmentVariables["MGS_GODOT_SCENE_VIEW"] = sceneEnabled ? "1" : "0";
+            if (videoDirectory != null) start.EnvironmentVariables["MGS_VR_RECORD_DIR"] = videoDirectory;
             // The native freeze watchdog also dumps the renderer's threads.
             if (renderer != null) start.EnvironmentVariables["MGS_GODOT_PID"] = renderer.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>Where gameplay videos are saved (default Videos\RE-INTEGRAL).</summary>
+        public static string VideoFolder()
+        {
+            string videos = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+            if (string.IsNullOrEmpty(videos)) videos = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Videos");
+            return Path.Combine(videos, "RE-INTEGRAL");
         }
 
         public void Dispose()

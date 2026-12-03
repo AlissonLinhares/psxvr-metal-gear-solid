@@ -126,6 +126,18 @@ void MgsVrTakeRequests(int out[4])
     }
 }
 
+int MgsVrPunchDamage(int damage)
+{
+    static int tenths;
+
+    if (!enabled || damage <= 0)
+        return damage;
+    tenths += damage;
+    damage += tenths / 10;
+    tenths %= 10;
+    return damage;
+}
+
 int MgsVrTakeThrow(void)
 {
     if (throw_frames <= 0)

@@ -65,13 +65,24 @@ target_include_directories(mgs-integral-native PRIVATE include "${MGS_NATIVE_ROO
     "${CMAKE_CURRENT_BINARY_DIR}")
 target_sources(mgs-integral-native PRIVATE src/mgs_crash_win32.c src/mgs_watchdog_win32.c)
 target_link_libraries(mgs-integral-native PRIVATE mgs_game dbghelp)
+# "Record gameplay" video encoder (Windows Media Foundation), fed by vr_recorder.gd.
+# Built 64-bit (the rest is 32-bit): 1080p frames queue in its memory.
+if(WIN32)
+    set(vr_encoder "${CMAKE_BINARY_DIR}/mgs-vr-encoder.exe")
+    add_custom_command(OUTPUT "${vr_encoder}"
+        COMMAND "${CMAKE_COMMAND}" -E env --unset=LIB --unset=LIBPATH --unset=INCLUDE "${CMAKE_C_COMPILER}" --target=x86_64-pc-windows-msvc -O2 -municode
+            -D_CRT_SECURE_NO_WARNINGS -DUNICODE -D_UNICODE "${CMAKE_CURRENT_SOURCE_DIR}/src/mgs_vr_encoder.c"
+            -o "${vr_encoder}" -lmfplat -lmfreadwrite -lmfuuid -lole32
+        DEPENDS src/mgs_vr_encoder.c VERBATIM)
+    add_custom_target(mgs-vr-encoder ALL DEPENDS "${vr_encoder}")
+endif()
 if(TARGET psyz_renderer)
     get_target_property(mgs_godot_scene psyz_renderer MGS_GODOT_SCENE)
 endif()
 if(mgs_godot_scene)
     target_compile_definitions(mgs_game PRIVATE MGS_GODOT_SCENE)
     target_compile_definitions(mgs-integral-native PRIVATE MGS_GODOT_SCENE)
-    target_sources(mgs-integral-native PRIVATE src/mgs_godot_scene.c src/mgs_godot_deformation.c src/mgs_godot_effects.c src/mgs_godot_lights.c src/mgs_godot_world.c src/mgs_godot_context.c src/mgs_godot_palettes.c src/mgs_godot_coverage.c src/mgs_godot_ui.c src/mgs_godot_vr.c src/mgs_godot_tas.c)
+    target_sources(mgs-integral-native PRIVATE src/mgs_godot_scene.c src/mgs_godot_deformation.c src/mgs_godot_effects.c src/mgs_godot_lights.c src/mgs_godot_world.c src/mgs_godot_context.c src/mgs_godot_palettes.c src/mgs_godot_coverage.c src/mgs_godot_ui.c src/mgs_godot_vr.c src/mgs_vr_record.c src/mgs_godot_tas.c)
     target_sources(mgs-integral-native PRIVATE src/mgs_godot_sources.c src/mgs_sha256.c)
     target_sources(mgs-integral-native PRIVATE src/mgs_godot_actors.c src/mgs_godot_declarations.c)
     target_sources(mgs-integral-native PRIVATE src/mgs_godot_cinematic.c src/mgs_godot_display.c)

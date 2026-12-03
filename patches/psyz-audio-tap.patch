@@ -1,0 +1,45 @@
+--- a/psyz/include/psyz/audio.h
++++ b/psyz/include/psyz/audio.h
+@@ -70,6 +70,10 @@
+  * the deterministic clock is disabled, otherwise 0. */
+ int Psyz_AudioSetOutputSuppressed(int suppressed);
+ 
++/* Observes every sample block handed to the host device (interleaved stereo
++ * S16 at PSYZ_SPU_SAMPLE_RATE), from the audio or game thread. NULL stops. */
++void Psyz_AudioSetTap(void (*tap)(const short* samples, int frames));
++
+ typedef struct {
+     unsigned queued_frames;
+     unsigned empty_refills;
+--- a/psyz/src/platform/sdl3_audio.c
++++ b/psyz/src/platform/sdl3_audio.c
+@@ -25,6 +25,11 @@
+ static Uint64 last_refill_ns;
+ static SDL_AtomicInt starvation_events;
+ static SDL_AtomicInt starved_frames;
++static void (*audio_tap)(const short* samples, int frames);
++
++void Psyz_AudioSetTap(void (*tap)(const short* samples, int frames)) {
++    audio_tap = tap;
++}
+ 
+ #ifdef PSYZ_POLL_IRQ_ONLY
+ static void SDLCALL ObserveAudioDemand(void* userdata, SDL_AudioStream* stream,
+@@ -142,6 +147,8 @@
+         abort();
+     }
+     ObserveRefill(queued);
++    if (audio_tap)
++        audio_tap(buffer, frames);
+     if (!SDL_PutAudioStreamData(sdl_stream, buffer,
+                                frames * N_CHANNELS * SAMPLE_SIZE)) {
+         ERRORF("cannot queue generated audio: %s", SDL_GetError());
+@@ -234,6 +241,8 @@
+     pumping = true;
+     SDL_LockMutex(mutex);
+     Psyz_SpuPullSamplesServiced(buffer, frames, service_tasks);
++    if (audio_tap)
++        audio_tap(buffer, frames);
+     SDL_UnlockMutex(mutex);
+     if (!SDL_PutAudioStreamData(sdl_stream, buffer,
+                                frames * N_CHANNELS * SAMPLE_SIZE)) {

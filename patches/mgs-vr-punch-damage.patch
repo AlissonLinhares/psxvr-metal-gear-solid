@@ -1,0 +1,136 @@
+diff --git a/source/animal/liquid/liquid_action.c b/source/animal/liquid/liquid_action.c
+index f30bb064..1b13aac9 100644
+--- a/source/animal/liquid/liquid_action.c
++++ b/source/animal/liquid/liquid_action.c
+@@ -1,4 +1,11 @@
+ #include "liquid_native.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++/* VR: Snake's hand-to-hand hits do 10% more damage (fighting with real arms is harder). */
++#define VR_PUNCH(d) MgsVrPunchDamage(d)
++#else
++#define VR_PUNCH(d) (d)
++#endif
+ 
+ int liquid_800C7A68(LiquidWork *work, int a2)
+ {
+@@ -1791,7 +1798,7 @@ void liquid_800CB310(LiquidWork *work, int tick)
+     {
+         work->field_93C = 19;
+         GM_ConfigObjectAction(&work->body, liquid_motions[19], 0, 4);
+-        v5 = work->field_988 - work->snake_damage[0];
++        v5 = work->field_988 - VR_PUNCH(work->snake_damage[0]);
+         work->field_988 = v5;
+         if (v5 < 0)
+             work->field_988 = 0;
+@@ -1827,7 +1834,7 @@ void liquid_800CB418(LiquidWork *work, int tick)
+         {
+             work->field_93C = 20;
+             GM_ConfigObjectAction(&work->body, liquid_motions[20], 0, 4);
+-            v4 = work->field_988 - work->snake_damage[1];
++            v4 = work->field_988 - VR_PUNCH(work->snake_damage[1]);
+             work->field_988 = v4;
+             if (v4 < 0)
+                 work->field_988 = 0;
+@@ -1900,7 +1907,7 @@ void liquid_800CB640(LiquidWork *work, int tick)
+         {
+             work->field_93C = 21;
+             GM_ConfigObjectAction(&work->body, liquid_motions[21], 0, 4);
+-            v4 = work->field_988 - work->snake_damage[1];
++            v4 = work->field_988 - VR_PUNCH(work->snake_damage[1]);
+             work->field_988 = v4;
+             if (v4 < 0)
+                 work->field_988 = 0;
+@@ -2034,7 +2041,7 @@ void liquid_800CB9D0(LiquidWork *work, int tick)
+         work->field_93C = 24;
+         GM_ConfigObjectAction(&work->body, liquid_motions[24], 0, 4);
+         GM_SeSetMode(&p_control->mov, 134, 1);
+-        v5 = work->field_988 - work->snake_damage[2];
++        v5 = work->field_988 - VR_PUNCH(work->snake_damage[2]);
+         work->field_988 = v5;
+         if (v5 < 0)
+             work->field_988 = 0;
+diff --git a/source/overlays/s08b/animal/ninja/ninja.c b/source/overlays/s08b/animal/ninja/ninja.c
+index 8d5ea502..5f35a56d 100644
+--- a/source/overlays/s08b/animal/ninja/ninja.c
++++ b/source/overlays/s08b/animal/ninja/ninja.c
+@@ -1,6 +1,13 @@
+ #include "mgstype.h"
+ #ifdef MGS_NATIVE
+ #include "mgs_vr.h"
++/* VR: Snake's hand-to-hand hits do 10% more damage (fighting with real arms is harder). */
++#define VR_PUNCH(d) MgsVrPunchDamage(d)
++/* VR: the Ninja's blows take 10% less of Snake's life (dodging with the body is harder). */
++#define VR_NINJA_HIT(d) (MgsVrEnabled() ? ((int)(d) * 9 + 5) / 10 : (int)(d))
++#else
++#define VR_PUNCH(d) (d)
++#define VR_NINJA_HIT(d) (d)
+ #endif
+ #include "takabe/cinema.h"
+ #include "chara/snake/sna_init.h"
+diff --git a/source/overlays/s08b/animal/ninja/ninja_native_actions.h b/source/overlays/s08b/animal/ninja/ninja_native_actions.h
+index 81299910..e75a7d20 100644
+--- a/source/overlays/s08b/animal/ninja/ninja_native_actions.h
++++ b/source/overlays/s08b/animal/ninja/ninja_native_actions.h
+@@ -1582,7 +1582,7 @@ void s08b_bunsin2_800CC578(Work *work, int time)
+         if (time == 0)
+         {
+             v6 = work->field_1A3C;
+-            v7 = work->field_19E4 - work->damage[0];
++            v7 = work->field_19E4 - VR_PUNCH(work->damage[0]);
+             work->field_19E4 = v7;
+             fprintf(1, "Punch Damage life = %d combo %d\n", v7, v6);
+             work->field_19A4 = 18;
+@@ -1622,7 +1622,7 @@ void s08b_bunsin2_800CC71C(Work *work, int time)
+     p_control = &work->control;
+     if (time == 0)
+     {
+-        v4 = work->damage[1];
++        v4 = VR_PUNCH(work->damage[1]);
+         v5 = work->field_19E4;
+         work->field_19A4 = 19;
+         work->field_19E4 = v5 - v4;
+diff --git a/source/overlays/s08b/animal/ninja/ninja_native_setup.h b/source/overlays/s08b/animal/ninja/ninja_native_setup.h
+index 25344a91..131c82f7 100644
+--- a/source/overlays/s08b/animal/ninja/ninja_native_setup.h
++++ b/source/overlays/s08b/animal/ninja/ninja_native_setup.h
+@@ -683,7 +683,7 @@ int s08b_bunsin2_800C9588(Work *work, int a2)
+     switch (a2)
+     {
+     case 0:
+-        GM_SetPowerTarget(&work->attack_target, 0, 2, work->damage[2], 1, &to);
++        GM_SetPowerTarget(&work->attack_target, 0, 2, VR_NINJA_HIT(work->damage[2]), 1, &to);
+         v8 = (SVECTOR *)v12;
+         goto LABEL_22;
+     case 1:
+@@ -691,11 +691,11 @@ int s08b_bunsin2_800C9588(Work *work, int a2)
+         v10 = work->damage[2];
+         goto LABEL_21;
+     case 2:
+-        GM_SetPowerTarget(&work->attack_target, 0, 2, work->damage[4], 1, &to);
++        GM_SetPowerTarget(&work->attack_target, 0, 2, VR_NINJA_HIT(work->damage[4]), 1, &to);
+         v8 = (SVECTOR *)v14;
+         goto LABEL_22;
+     case 3:
+-        GM_SetPowerTarget(&work->attack_target, 0, 2, work->damage[3], 1, &to);
++        GM_SetPowerTarget(&work->attack_target, 0, 2, VR_NINJA_HIT(work->damage[3]), 1, &to);
+         v8 = (SVECTOR *)v12;
+         goto LABEL_22;
+     case 4:
+@@ -704,14 +704,14 @@ int s08b_bunsin2_800C9588(Work *work, int a2)
+         goto LABEL_21;
+     case 5:
+     case 6:
+-        GM_SetPowerTarget(&work->attack_target, 0, 2, work->damage[5], 1, &to);
++        GM_SetPowerTarget(&work->attack_target, 0, 2, VR_NINJA_HIT(work->damage[5]), 1, &to);
+         v8 = (SVECTOR *)dest;
+         goto LABEL_22;
+     default:
+         v9 = &work->attack_target;
+         v10 = 5;
+     LABEL_21:
+-        GM_SetPowerTarget(v9, 0, 2, v10, 1, &to);
++        GM_SetPowerTarget(v9, 0, 2, VR_NINJA_HIT(v10), 1, &to);
+         v8 = &v13;
+     LABEL_22:
+         DG_PutVector(v8, &to, 1);
