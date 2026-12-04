@@ -582,7 +582,10 @@ static func _slot_pose(view: Node3D, object_side: int, id: int) -> Transform3D:
 	if view.has_meta("slot_pose"): return view.get_meta("slot_pose")
 	var bounds := _bounds(view)
 	var pose := Transform3D.IDENTITY
-	if object_side == WEAPON:
+	if object_side == WEAPON and VrOrdnance.is_grenade(id):
+		# Grenades stand upright in the slot (fuze up, model +Y), like the guns hang.
+		pose = Transform3D(Basis.IDENTITY, -bounds.get_center())
+	elif object_side == WEAPON:
 		var turn := Basis(Vector3.RIGHT, deg_to_rad(-90))
 		var anchor := bounds.get_center()
 		if VrGuns.has_model(id): anchor = VrGuns.gun_in_hand(id).affine_inverse().origin

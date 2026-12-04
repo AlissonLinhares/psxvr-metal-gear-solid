@@ -51,6 +51,20 @@ func run() -> void:
 	ord._aim_lob()
 	check(ord.lob_active(), "Armed grenade has no arc")
 	check(is_equal_approx(ord.lob_step.length(), VrOrdnance.THROW_SPEED) and ord.lob_step.y > 0.0, "Arc velocity wrong: %s" % ord.lob_step)
+	# Range by aim: near throws keep the base speed, aiming higher reaches 4x the base's
+	# longest throw, never past what MgsVrLob accepts.
+	var level: Vector3 = VrOrdnance.aimed_step(Vector3(0, 0, 1))
+	check(is_equal_approx(level.length(), VrOrdnance.THROW_SPEED), "Near throw changed: %s" % level)
+	var far: Vector3 = VrOrdnance.aimed_step(Vector3(0, 1, 1).normalized())
+	check(absf(2.0 * far.z * far.y / VrOrdnance.GRAVITY - 4.0 * VrOrdnance.THROW_SPEED * VrOrdnance.THROW_SPEED / VrOrdnance.GRAVITY) < 50.0, "Longest throw is not 4x: %s" % far)
+	var previous := 0.0
+	for degrees in range(0, 80, 5):
+		var step: Vector3 = VrOrdnance.aimed_step(Vector3(0, sin(deg_to_rad(degrees)), cos(deg_to_rad(degrees))))
+		var reach := 2.0 * step.z * step.y / VrOrdnance.GRAVITY
+		check(reach >= previous - 1.0, "Range does not grow as the aim rises (%d deg)" % degrees)
+		check(maxf(absf(step.y), absf(step.z)) <= VrOrdnance.THROW_STEP_LIMIT + 0.01, "Step past the game's limit")
+		previous = reach
+	check(VrOrdnance.is_grenade(2) and VrOrdnance.is_grenade(8) and not VrOrdnance.is_grenade(6), "is_grenade wrong")
 	# The arc follows bullet/tenage.c: +step per frame, then 16 less upwards.
 	var arc := VrOrdnance.arc_points(Vector3(0, 1000, 0), Vector3(0, 100, 150), 3)
 	check(arc.size() == 4 and arc[1] == Vector3(0, 1100, 150) and arc[2] == Vector3(0, 1184, 300) and arc[3] == Vector3(0, 1252, 450), "Arc steps differ from the game: %s" % arc)

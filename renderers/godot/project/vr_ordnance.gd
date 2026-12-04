@@ -40,6 +40,15 @@ const PULSE := 0.12
 const THROW_SPEED := 210.0
 ## The arc leaves a little above the line the hand points along.
 const THROW_LIFT := 0.18
+## Range by aim: up to THROW_NEAR_ANGLE above level the arc is the base one (same speed as
+## before, so near throws are unchanged). Raising the hand from there to THROW_FAR_ANGLE
+## stretches the landing point steadily out to THROW_MAX_RANGE times the base's longest throw
+## (the speed grows to match); aiming higher still keeps the longest throw.
+const THROW_NEAR_ANGLE := 15.0
+const THROW_FAR_ANGLE := 45.0
+const THROW_MAX_RANGE := 4.0
+## MgsVrLob (src/mgs_vr.c) clamps each step component to this.
+const THROW_STEP_LIMIT := 400.0
 const GRAVITY := 16.0
 ## Square stays pressed at least this long after the pin comes out, so the game sees the
 ## throw being readied even on a very quick throw.
@@ -53,7 +62,7 @@ const ARC_FALLBACK_FRAMES := 45
 const DOT_SPACING := 0.1
 const DOT_RADIUS := 0.0075
 const DOT_FLOW := 0.3
-const MAX_DOTS := 120
+const MAX_DOTS := 400
 ## Landing ring radius in game metres (it marks a place in the world).
 const RING_RADIUS := 0.3
 const COLORS := {2: Color(1.0, 0.58, 0.22), 7: Color(1.0, 0.97, 0.7), 8: Color(0.55, 0.9, 1.0)}
@@ -108,6 +117,9 @@ var arc_material: StandardMaterial3D
 
 static func has_model(id: int) -> bool:
 	return MODELS.has(id)
+
+static func is_grenade(id: int) -> bool:
+	return MODELS.has(id) and MODELS[id].kind == GRENADE
 
 func setup(vr_layer: int, left_controller: XRController3D, right_controller: XRController3D, left_glove: Node3D = null, right_glove: Node3D = null) -> void:
 	layer = vr_layer
@@ -317,8 +329,28 @@ func _aim_lob() -> void:
 	var direction := _native(forward.normalized())
 	direction.y += THROW_LIFT
 	lob_from = _native(model.global_transform.origin) * 1000.0
-	lob_step = direction.normalized() * THROW_SPEED
+	lob_step = aimed_step(direction.normalized())
 	lob_aimed = true
+
+## Velocity (native units per game frame) for a throw aimed along `direction` (native, unit).
+## Below THROW_NEAR_ANGLE: the base speed. Above it the flat-ground range grows linearly with
+## the angle up to THROW_MAX_RANGE x the base's longest (45 degrees), the launch angle held
+## at THROW_FAR_ANGLE past that.
+static func aimed_step(direction: Vector3) -> Vector3:
+	var angle := rad_to_deg(asin(clampf(direction.y, -1.0, 1.0)))
+	if angle <= THROW_NEAR_ANGLE: return direction * THROW_SPEED
+	var flat := Vector3(direction.x, 0.0, direction.z)
+	if flat.length_squared() < 1e-8: flat = Vector3(0, 0, 1)
+	var launch := deg_to_rad(minf(angle, THROW_FAR_ANGLE))
+	var aimed := flat.normalized() * cos(launch) + Vector3.UP * sin(launch)
+	# Flat-ground range in units of the base speed's longest throw (THROW_SPEED^2 / g).
+	var t := clampf((angle - THROW_NEAR_ANGLE) / (THROW_FAR_ANGLE - THROW_NEAR_ANGLE), 0.0, 1.0)
+	var wanted := lerpf(sin(deg_to_rad(2.0 * THROW_NEAR_ANGLE)), THROW_MAX_RANGE, t)
+	var step := aimed * THROW_SPEED * sqrt(wanted / sin(2.0 * launch))
+	# Keep within what the game accepts, so the arc shown is the one it flies.
+	var biggest := maxf(absf(step.x), maxf(absf(step.y), absf(step.z)))
+	if biggest > THROW_STEP_LIMIT: step *= THROW_STEP_LIMIT / biggest
+	return step
 
 ## The spoon flies off and the grenade leaves the hand along the aimed arc.
 func _throw(now: float) -> void:
