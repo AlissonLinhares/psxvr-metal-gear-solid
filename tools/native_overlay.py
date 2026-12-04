@@ -14,11 +14,16 @@ def region_prefix(identity: str) -> str:
     symbol = f"MgsOverlay_{identity}"
     # Leave the pragmas active through EOF: C tentative definitions are emitted
     # after parsing and otherwise escape to the default BSS section with Clang.
+    # The section takes its flags from the first object Clang emits into it: an
+    # array never written (psyco.c's action table) made the s07b data read-only and
+    # outside the reset range. An external byte placed first keeps it writable.
     return (
         f'#pragma section("{section}$a", read, write)\n'
         f'#pragma section("{section}$z", read, write)\n'
+        f'#pragma section("{section}$m", read, write)\n'
         f'__declspec(allocate("{section}$a")) unsigned char {symbol}_begin = 0;\n'
         f'__declspec(allocate("{section}$z")) unsigned char {symbol}_end = 0;\n'
+        f'__declspec(allocate("{section}$m")) unsigned char {symbol}_data = 0;\n'
         f'#pragma data_seg("{section}$m")\n'
         f'#pragma bss_seg("{section}$n")\n'
     )
