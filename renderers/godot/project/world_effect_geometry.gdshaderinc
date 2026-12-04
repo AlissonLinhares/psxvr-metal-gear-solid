@@ -61,6 +61,7 @@ void vertex() {
     blend_mode = int(color_blend.y) & 7;
     surface_flags = int(color_blend.y) & ~7;
     vec4 view = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
-    view.z += point.w;
+    // Surface bias grows with distance so far decals stay above depth-buffer precision.
+    view.z += point.w * max(1.0, -view.z * 0.25);
     POSITION = PROJECTION_MATRIX * view;
 }

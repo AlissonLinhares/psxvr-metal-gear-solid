@@ -27,6 +27,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #undef fprintf
 
 enum { MODEL_LIMIT = 2048, INSTANCE_LIMIT = 512, PART_LIMIT = 256 };
@@ -254,6 +255,36 @@ static void MatrixFloats(float out[12], const MATRIX *matrix) {
     }
 }
 
+/* Local-to-view in float, from .world and the unadjusted eye. The GTE's fixed-point
+   .screen rounds differently every time the native camera moves; rebuilt through the
+   Godot camera (the float inverse of eye_inv) it made the stage, doors and props shake
+   against each other by a few units. The flat view hides that below a pixel, but in VR
+   it shows as trembling doors and as floors poking through footprints and blood. */
+static void StableScreen(float out[12], const DG_OBJ *object, const MATRIX *eye) {
+    float world[12], view[12], screen[12];
+    MatrixFloats(world, &object->world);
+    MatrixFloats(view, eye);
+    MatrixFloats(screen, &object->screen);
+    for (unsigned column = 0; column < 4; ++column)
+        screen[4 + column] *= 64.0f / 58.0f;
+    float stable[12];
+    for (unsigned row = 0; row < 3; ++row)
+        for (unsigned column = 0; column < 4; ++column) {
+            float value = column == 3 ? view[row * 4 + 3] : 0.0f;
+            for (unsigned k = 0; k < 3; ++k)
+                value += view[row * 4 + k] * world[k * 4 + column];
+            stable[row * 4 + column] = value;
+        }
+    /* Cinematics change the meaning of .world: keep .screen, the final transform, when
+       the two disagree by more than the GTE's rounding. */
+    for (unsigned i = 0; i < 12; ++i)
+        if (!(fabsf(stable[i] - screen[i]) <= ((i & 3) == 3 ? 64.0f : 16.0f / 4096.0f))) {
+            memcpy(out, screen, sizeof(screen));
+            return;
+        }
+    memcpy(out, stable, sizeof(stable));
+}
+
 static Instance *FindInstance(const DG_OBJS *objects) {
     for (unsigned i = 0; i < INSTANCE_LIMIT; ++i)
         if (instances[i].objects == objects) return &instances[i];
@@ -468,10 +499,7 @@ void MgsGodotCaptureScene(DG_CHANL *channel, int buffer_index) {
         for (unsigned part = 0; part < parts; ++part) {
             struct { float matrix[12]; uint32_t flags; } state;
             const unsigned owner = model->owner[part];
-            MatrixFloats(state.matrix, &objects->objs[owner].screen);
-            /* Cinematics change the meaning of .world; .screen is the final local-to-view transform. */
-            for (unsigned column = 0; column < 4; ++column)
-                state.matrix[4 + column] *= 64.0f / 58.0f;
+            StableScreen(state.matrix, &objects->objs[owner], &channel->eye_inv);
             const int active = owner < (unsigned)objects->n_models &&
                 !(objects->flag & DG_FLAG_INVISIBLE) &&
                 !HiddenInFirstPerson(objects) &&

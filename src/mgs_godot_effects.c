@@ -148,7 +148,8 @@ static void EffectQuad(EffectVertex out[4], const DG_CHANL *channel, const DG_PR
     const int raw = (flags & EFFECT_EMISSIVE) && (code & 1);
     const int kind = prim->type & 31;
     const int gouraud = kind == DG_PRIM_POLY_GT4 || kind == DG_PRIM_LINE_GT2;
-    const float surface_bias = (flags & (EFFECT_FOOTPRINT | EFFECT_GROUND)) ? 0.002f :
+    /* Blood pools and splats (subtractive) lie on floors and walls like footprints. */
+    const float surface_bias = (flags & (EFFECT_FOOTPRINT | EFFECT_GROUND | EFFECT_SUBTRACT)) ? 0.002f :
         texture->id == GV_StrCode("ripple") ? 0.001f : 0.0f;
     for (int corner = 0; corner < 4; ++corner) {
         const unsigned char *uv = packet + prim->voffset + corner * prim->vstep + 4;
