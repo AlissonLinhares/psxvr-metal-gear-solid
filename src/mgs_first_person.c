@@ -6,12 +6,16 @@
 static int enabled = 1;
 static const void *hidden_objects;
 static const char *hidden_first, *hidden_last;
+static const void *hidden_part_objects;
+static int hidden_part = -1;
 
 void MgsFirstPersonConfigure(int requested)
 {
     enabled = requested != 0;
     hidden_objects = NULL;
     hidden_first = hidden_last = NULL;
+    hidden_part_objects = NULL;
+    hidden_part = -1;
     puts(enabled ? "[native] First-person gameplay view enabled." : "[native] First-person gameplay view disabled.");
 }
 
@@ -50,4 +54,15 @@ int MgsFirstPersonHidesObjects(const void *objects, const void *root)
     if (objects == hidden_objects)
         return 1;
     return matrix && matrix >= hidden_first && matrix < hidden_last;
+}
+
+void MgsFirstPersonSetHiddenPart(const void *objects, int part)
+{
+    hidden_part_objects = objects;
+    hidden_part = objects ? part : -1;
+}
+
+int MgsFirstPersonHidesPart(const void *objects, int part)
+{
+    return objects && objects == hidden_part_objects && part == hidden_part;
 }

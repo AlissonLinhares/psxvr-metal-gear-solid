@@ -556,3 +556,64 @@ int MgsVrUnderwater(int time)
 {
     return enabled && time >= underwater_time && time - underwater_time <= 2;
 }
+
+static int torture_time = -1000;
+static int torture_eye[3];
+static int torture_yaw;
+static int torture_hud[4];
+
+void MgsVrSetTorture(const int eye[3], int yaw, int time)
+{
+    memcpy(torture_eye, eye, sizeof(torture_eye));
+    torture_yaw = yaw & 4095;
+    torture_time = time;
+}
+
+int MgsVrTortureView(int eye[3], int *yaw, int time)
+{
+    if (!enabled || time < torture_time || time - torture_time > 1)
+        return 0;
+    if (eye)
+        memcpy(eye, torture_eye, sizeof(torture_eye));
+    if (yaw)
+        *yaw = torture_yaw;
+    return 1;
+}
+
+static int torture_scene_time = -1000;
+
+void MgsVrNoteTortureScene(int time)
+{
+    torture_scene_time = time;
+}
+
+int MgsVrTortureScene(int time)
+{
+    return enabled && time >= torture_scene_time && time - torture_scene_time <= 2;
+}
+
+void MgsVrSetTortureHud(int life, int life_max, int time_now, int time_max)
+{
+    torture_hud[0] = life;
+    torture_hud[1] = life_max;
+    torture_hud[2] = time_now;
+    torture_hud[3] = time_max;
+}
+
+void MgsVrGetTortureHud(int hud[4])
+{
+    memcpy(hud, torture_hud, sizeof(torture_hud));
+}
+
+int MgsVrTortureRecovery(int amount)
+{
+    /* Halves carry over between punches, so the bonus averages out to exactly 1.5 times. */
+    static int halves;
+
+    if (!enabled || amount <= 0)
+        return amount;
+    halves += amount * 3;
+    amount = halves / 2;
+    halves %= 2;
+    return amount;
+}

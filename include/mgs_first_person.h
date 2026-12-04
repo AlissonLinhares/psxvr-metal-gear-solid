@@ -23,5 +23,11 @@ void MgsFirstPersonSetHiddenBody(const void *objects, unsigned bytes);
 int MgsFirstPersonHidesObjects(const void *objects, const void *root);
 /* 1 only for the player's own body (not for weapons or items attached to it). */
 int MgsFirstPersonIsBody(const void *objects);
+/*
+ * One part of another object set hidden on its own (VR torture: Snake's head, where the eye
+ * sits; the rest of his body stays visible). NULL clears it.
+ */
+void MgsFirstPersonSetHiddenPart(const void *objects, int part);
+int MgsFirstPersonHidesPart(const void *objects, int part);
 
 #endif

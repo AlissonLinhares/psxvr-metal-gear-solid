@@ -7,6 +7,13 @@
 #include <assert.h>
 #include <stddef.h>
 
+/* VR is off in these comparisons: each Circle recovers the original amount. */
+int MgsVrTortureRecovery(int amount);
+int MgsVrTortureRecovery(int amount)
+{
+    return amount;
+}
+
 #include "torture_helpers.inc"
 
 typedef struct {

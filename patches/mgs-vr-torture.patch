@@ -1,0 +1,191 @@
+diff --git a/source/chara/torture/torture.c b/source/chara/torture/torture.c
+index 400999b..d3d8b02 100644
+--- a/source/chara/torture/torture.c
++++ b/source/chara/torture/torture.c
+@@ -13,6 +13,10 @@
+ 
+ #include "takabe/fadeio.h"      // for NewFadeInOut
+ #include "takabe/cineutil.h"    // for OpenCinemaScreen, etc.
++#ifdef MGS_NATIVE
++#include "mgs_first_person.h"
++#include "mgs_vr.h"
++#endif
+ 
+ struct _Work;
+ typedef void (*TTortureFn)(struct _Work *, int);
+@@ -472,6 +476,11 @@ void s03b_torture_800C44D0(Work *work, int arg1, int arg2)
+         now = 0;
+     }
+ 
++#ifdef MGS_NATIVE
++    /* VR: the round's time on the floating panel (see VrTortureView). */
++    MgsVrSetTortureHud(work->f804 > 0 ? work->f804 : 0, GM_VitalityMax, now, max);
++#endif
++
+     max *= 5;
+     now *= 5;
+ 
+@@ -1475,7 +1484,11 @@ void s03b_torture_800C5E48(Work *work, int arg1)
+ {
+     if (work->f834->press & PAD_CIRCLE)
+     {
++#ifdef MGS_NATIVE
++        work->f804 += MgsVrTortureRecovery(work->f84A);
++#else
+         work->f804 += work->f84A;
++#endif
+     }
+ 
+     if (work->f804 > GM_VitalityMax)
+@@ -1802,6 +1815,77 @@ void Torture_800C64BC(Work *work)
+     s03b_torture_800C3FE4(work);
+ }
+ 
++#ifdef MGS_NATIVE
++/*
++ * VR: the shocks are played in Snake's eyes; everything else (Ocelot, the camera swings before
++ * and between the rounds, the look-around on the table) stays on the cinema screen. The view
++ * starts only once the current is on (f800 bit 2), when Snake is strapped on the table, and the
++ * eye is latched there, just in front of his head, and never moves: the player looks around
++ * freely but cannot walk or turn Snake. Ahead is straight out of the table: the forward axis
++ * (local +z) of his body's root part, strapped flat against it, when the eye is latched. His
++ * control rotation is reset to 0 every tick (s03b_torture_800C3FE4) and does not say where the
++ * table is; his head lolls with the shocks. The body
++ * stays visible except the head the eye sits in, so the electricity is seen running over him.
++ */
++#define VR_TORTURE_HEAD    6
++#define VR_TORTURE_UP      90
++#define VR_TORTURE_FORWARD 60
++
++static void VrTortureView(Work *work)
++{
++    static int latched, settle, eye[3], yaw;
++    int        playing, hud[4];
++    MATRIX    *head;
++    SVECTOR    forward;
++
++    if (!MgsVrEnabled())
++        return;
++    /*
++     * The torture actor is the player (TortureGetResources sets GM_PlayerControl/Body): without
++     * this note the ordinary first-person view (game/camera.c) would take every shot where the
++     * script leaves the camera alone, from his hidden body. The whole scene keeps the original
++     * cameras; only the shocks below are played in Snake's eyes.
++     */
++    if (GM_PlayerControl == &work->control)
++        MgsVrNoteTortureScene(GV_Time);
++    if (work->f7FC != 3)
++    {
++        /* Outside the rounds: the next session latches a fresh eye. */
++        latched = settle = 0;
++        MgsFirstPersonSetHiddenPart(NULL, -1);
++        return;
++    }
++    playing = work->f808 == s03b_torture_800C5420 && (work->f800 & 0x2);
++    if (!playing || work->body.objs->n_models <= VR_TORTURE_HEAD)
++    {
++        MgsFirstPersonSetHiddenPart(NULL, -1);
++        return;
++    }
++    if (!latched)
++    {
++        /* The current snaps Snake back onto the table (control.mov = f824) on its first tick:
++         * latch once his head has been drawn there. */
++        if (++settle < 2)
++            return;
++        latched = 1;
++        head = &work->body.objs->objs[VR_TORTURE_HEAD].world;
++        forward.vx = work->body.objs->objs[0].world.m[0][2];
++        forward.vy = 0;
++        forward.vz = work->body.objs->objs[0].world.m[2][2];
++        yaw = GV_VecDir2(&forward);
++        GV_DirVec2(yaw, VR_TORTURE_FORWARD, &forward);
++        eye[0] = head->t[0] + forward.vx;
++        eye[1] = head->t[1] - VR_TORTURE_UP; /* native y points down */
++        eye[2] = head->t[2] + forward.vz;
++    }
++    MgsVrSetTorture(eye, yaw, GV_Time);
++    /* Life now (the time bar was noted by s03b_torture_800C44D0 this tick). */
++    MgsVrGetTortureHud(hud);
++    MgsVrSetTortureHud(work->f804 > 0 ? work->f804 : 0, GM_VitalityMax, hud[2], hud[3]);
++    MgsFirstPersonSetHiddenPart(work->body.objs, VR_TORTURE_HEAD);
++}
++#endif
++
+ void TortureAct_800C6600(Work *work)
+ {
+     GM_SnakeCameraWork *cam;
+@@ -1831,6 +1915,9 @@ void TortureAct_800C6600(Work *work)
+     work->control.height = work->body.height;
+ 
+     Torture_800C64BC(work);
++#ifdef MGS_NATIVE
++    VrTortureView(work);
++#endif
+ 
+     f800 = work->f800;
+     if (f800 & 0x1)
+@@ -1845,6 +1932,9 @@ void TortureAct_800C6600(Work *work)
+ 
+ void TortureDie_800C6774(Work *work)
+ {
++#ifdef MGS_NATIVE
++    MgsFirstPersonSetHiddenPart(NULL, -1);
++#endif
+     GM_FreeControl(&work->control);
+     GM_FreeObject(&work->body);
+ 
+diff --git a/source/game/camera.c b/source/game/camera.c
+index 1b87d7c..5d0e38e 100644
+--- a/source/game/camera.c
++++ b/source/game/camera.c
+@@ -1366,9 +1366,48 @@ static void FirstPersonApplyView(int shake)
+     GV_OriginPadSystem(first_person_pad_yaw + 2048);
+ }
+ 
++/*
++ * VR: Ocelot's torture is played in Snake's eyes (chara/torture/torture.c notes the fixed eye
++ * each tick). The headset looks around freely from there; Snake neither walks nor turns. The
++ * native view follows the head too, so everything around the eye is drawn for the headset.
++ */
++static int FirstPersonTortureView(void)
++{
++    int     eye_ints[3], yaw, facing[2], track = FIRST_PERSON_TRACK;
++    SVECTOR eye, rot, direction;
++
++    if (!MgsVrTortureView(eye_ints, &yaw, GV_Time))
++        return 0;
++    first_person_pad_latched = 0;
++    MgsFirstPersonSetHiddenObjects(NULL);
++    GV_DirVec2(yaw, 4096, &direction);
++    facing[0] = direction.vx;
++    facing[1] = direction.vz;
++    MgsVrSetView(MGS_VR_VIEW_GAMEPLAY | MGS_VR_VIEW_TORTURE, eye_ints, facing);
++    /* No known floor: the headset takes Snake's standing eye height from the eye. */
++    MgsVrSetBody(eye_ints[0], -32768, eye_ints[2]);
++    eye.vx = FirstPersonClampShort(eye_ints[0]);
++    eye.vy = FirstPersonClampShort(eye_ints[1]);
++    eye.vz = FirstPersonClampShort(eye_ints[2]);
++    rot.vx = 0;
++    rot.vy = (short)yaw;
++    rot.vz = 0;
++    gUnkCameraStruct2_800B7868.type = 0;
++    gUnkCameraStruct2_800B7868.position = eye;
++    gUnkCameraStruct2_800B7868.rotate = rot;
++    gUnkCameraStruct2_800B7868.track = track;
++    gUnkCameraStruct2_800B7868.zoom = 320;
++    if (!FirstPersonApplyVrView(&eye, &rot, track))
++        MakeTarget(&gUnkCameraStruct2_800B7868.position, &gUnkCameraStruct2_800B7868.target, &rot, &track);
++    return 1;
++}
++
+ static void FirstPersonUpdate(int shake)
+ {
+-    if (!FirstPersonGameplayActive())
++    if (FirstPersonTortureView())
++        return;
++    /* The rest of Ocelot's torture keeps the original cameras (cinema screen), never this view. */
++    if (MgsVrTortureScene(GV_Time) || !FirstPersonGameplayActive())
+     {
+         first_person_pad_latched = 0;
+         MgsFirstPersonSetHiddenObjects(NULL);

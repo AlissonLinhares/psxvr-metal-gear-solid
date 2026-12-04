@@ -45,7 +45,9 @@ enum {
     MGS_VR_VIEW_PHOTO = 64u,    /* a photo is being taken or saved: show the flat screen */
     MGS_VR_VIEW_CALM = 8u,      /* Diazepam is working: the sniper follows the hand at half speed */
     MGS_VR_VIEW_SUPPRESSED = 128u, /* the suppressor is fitted on the SOCOM */
-    MGS_VR_VIEW_UNDERWATER = 256u  /* Snake's head is under water: no weapon can be held */
+    MGS_VR_VIEW_UNDERWATER = 256u, /* Snake's head is under water: no weapon can be held */
+    MGS_VR_VIEW_TORTURE = 512u,    /* Ocelot's torture: fixed first-person eye, floating life/time panel */
+    MGS_VR_VIEW_TORTURE_SCENE = 1024u /* anywhere in the torture scene (cinema too): no hands */
 };
 
 typedef struct {
@@ -186,5 +188,23 @@ int MgsVrGetMines(int positions[MGS_VR_MINES * 3], const int near[3], int time);
  */
 void MgsVrNoteUnderwater(int time);
 int MgsVrUnderwater(int time);
+
+/*
+ * Ocelot's torture (chara/torture/torture.c) is played in Snake's eyes in VR, except the shots
+ * of Ocelot (script cameras), which stay on the cinema screen. Each game tick (time = GV_Time)
+ * the torture notes whether the player is in Snake's eyes, the fixed eye (native units) and
+ * Snake's facing (native angle); MgsVrTortureView answers for the last ticks. The headset shows
+ * life and the round's time on a floating panel: MgsVrSetTortureHud (life, its maximum, time
+ * left, the round's length), read back by MgsVrGetTortureHud.
+ */
+void MgsVrSetTorture(const int eye[3], int yaw, int time);
+/* The torture actor notes each tick that its scene runs; MgsVrTortureScene answers for the last ticks. */
+void MgsVrNoteTortureScene(int time);
+int MgsVrTortureScene(int time);
+int MgsVrTortureView(int eye[3], int *yaw, int time);
+void MgsVrSetTortureHud(int life, int life_max, int time_now, int time_max);
+void MgsVrGetTortureHud(int hud[4]);
+/* VR: each punch (Circle) recovers 1.5 times the original amount in the torture; unchanged without VR. */
+int MgsVrTortureRecovery(int amount);
 
 #endif

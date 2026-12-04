@@ -475,6 +475,7 @@ void MgsGodotCaptureScene(DG_CHANL *channel, int buffer_index) {
             const int active = owner < (unsigned)objects->n_models &&
                 !(objects->flag & DG_FLAG_INVISIBLE) &&
                 !HiddenInFirstPerson(objects) &&
+                !MgsFirstPersonHidesPart(objects, (int)owner) &&
                 (!objects->group_id || (objects->group_id & DG_CurrentGroupID)) &&
                 MgsGodotOwnsPart(objects, part, buffer_index);
             state.flags = active ? MGS_GODOT_PART_SHADOW | MGS_GODOT_PART_VISIBLE : 0;

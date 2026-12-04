@@ -38,6 +38,10 @@ const VIEW_FAMAS := 32
 const VIEW_SUPPRESSED := 128
 # Snake's head is under water: no weapon can be held (vr_inventory.gd).
 const VIEW_UNDERWATER := 256
+# Ocelot's torture: fixed eye in Snake's head, floating life/time panel (vr_torture.gd).
+const VIEW_TORTURE := 512
+# The whole torture scene, its cinema shots included (sent by native; the gloves follow VIEW_TORTURE).
+const VIEW_TORTURE_SCENE := 1024
 const REPLY_BYTES := 128
 # Muzzle: bullets leave this far in front of the right controller.
 const MUZZLE_DISTANCE := 0.15
@@ -60,6 +64,7 @@ const VrGrips = preload("res://vr_grips.gd")
 const VrGuns = preload("res://vr_guns.gd")
 const VrWatch = preload("res://vr_watch.gd")
 const VrRecorder = preload("res://vr_recorder.gd")
+const VrTorture = preload("res://vr_torture.gd")
 const DEAD_ZONE := 0.15
 const MAX_HEAD_OFFSET := 0.45
 # Room-scale: when the player physically steps away from Snake's eye, Snake is moved
@@ -121,6 +126,8 @@ var ui_state := {}
 var previous_gameplay := false
 var follow_until := 0.0
 var follow_active := false
+var torture := VrTorture.new()
+var torture_active := false
 var body_shift := Vector3.ZERO
 var inventory_open := false
 var title_active := false
@@ -236,6 +243,8 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 	effects.name = "Effects"
 	viewport.add_child(effects)
 	effects.setup(VR_LAYER)
+	viewport.add_child(torture)
+	torture.setup(VR_LAYER, head)
 	weapon_handler.effects = effects
 	ordnance = VrOrdnance.new()
 	ordnance.name = "Ordnance"
@@ -304,6 +313,9 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		VrGuns.suppressed = (native_flags & VIEW_SUPPRESSED) != 0
 		weapon_handler.set_suppressed(VrGuns.suppressed)
 		inventory.underwater = (native_flags & VIEW_UNDERWATER) != 0
+		torture_active = (native_flags & VIEW_GAMEPLAY) != 0 and (native_flags & VIEW_TORTURE) != 0
+		if torture_active and payload.size() >= 404:
+			torture.set_values(payload.decode_s32(388), payload.decode_s32(392), payload.decode_s32(396), payload.decode_s32(400))
 		if native_flags & VIEW_GAMEPLAY and payload.size() >= 40:
 			var native_eye := Vector3(payload.decode_s32(8), payload.decode_s32(12), payload.decode_s32(16))
 			var native_facing := Vector3(payload.decode_s32(20), 0, payload.decode_s32(24))
@@ -533,6 +545,9 @@ func _apply_recenter(gameplay: bool) -> void:
 	screen_yaw = _local_yaw(-local_head.basis.z)
 	if gameplay and facing.length_squared() > 0:
 		var head_forward := -local_head.basis.z
+		# Ocelot's torture starts mid-shock, maybe with the head looking straight down (or up): the
+		# top of the head then tells where the face is turned (no effect when looking level).
+		if torture_active: head_forward -= local_head.basis.y * head_forward.y
 		var local_facing := flip.inverse() * facing
 		turn_yaw = _local_yaw(local_facing) - _local_yaw(head_forward)
 	needs_recenter = false
@@ -541,7 +556,8 @@ func _process(delta: float) -> void:
 	if interface == null: return
 	var gameplay := (native_flags & VIEW_GAMEPLAY) != 0 and have_eye
 	_update_up()
-	_update_turn(delta)
+	# The torture's eye is fixed: Snake is strapped in and cannot be turned.
+	if not torture_active: _update_turn(delta)
 	# Hands, guns and magazines keep their real size under the XROrigin world scale.
 	var scale_now := origin.world_scale
 	left_hand.set_world_scale(scale_now)
@@ -560,7 +576,9 @@ func _process(delta: float) -> void:
 		needs_recenter = true
 		height_samples.clear()
 		height_measured = false
-		height_wait_until = Time.get_ticks_usec() / 1000000.0 + HEIGHT_WAIT
+		# Ocelot's torture switches to the eye in Snake's head mid-shock: recentre at once (the
+		# height from earlier gameplay stands), or the view sits turned away for HEIGHT_WAIT.
+		height_wait_until = Time.get_ticks_usec() / 1000000.0 + (0.0 if torture_active else HEIGHT_WAIT)
 	if gameplay and not height_measured and Time.get_ticks_usec() / 1000000.0 >= height_wait_until: height_measured = true
 	# The view is recentred (and the world rescaled) once the fresh height is known.
 	if needs_recenter and (height_measured or not gameplay): _apply_recenter(gameplay)
@@ -591,12 +609,16 @@ func _process(delta: float) -> void:
 		center = head.transform.origin - Vector3(horizontal.x, offset.y, horizontal.y)
 	_update_follow(gameplay, basis, anchor, Vector3(horizontal.x, 0, horizontal.y))
 	origin.global_transform = Transform3D(basis, anchor - basis * center)
+	# Ocelot's torture: the view keeps inside Snake's field of view (soft limit, vr_torture.gd).
+	if gameplay and torture_active:
+		origin.global_transform = torture.limit_view(head.global_transform, up) * origin.global_transform
 	# Codec, title, options and saves open on the cinema screen with the world hidden.
 	var theater := not gameplay or (_flat_menu() and not _photo_on_camera())
 	head.environment = theater_environment if theater else null
 	var world_mask: int = scene_view.camera.cull_mask
 	vision.update(not theater, vision_mode, inventory.native_item, vision_tick, origin.world_scale)
 	head.cull_mask = VR_LAYER if theater else (world_mask | VR_LAYER | vision.extra_layers())
+	torture.update(gameplay and torture_active and not theater, head.global_transform, facing, up, origin.world_scale)
 	var show_screen := theater
 	if show_screen and not screen.visible:
 		# Bring the virtual screen in front of wherever the player is looking now.
@@ -679,7 +701,11 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 	left_hand.begin_frame()
 	right_hand.begin_frame()
 	if _pressed(left, &"ax_button"): bits |= PAD_CROSS
-	if _pressed(left, &"by_button"): bits |= PAD_SELECT
+	# Y is Select (Codec). In Ocelot's torture Select gives up: there it takes both stick clicks
+	# (L3 + R3), as the torture panel says, so a stray Y never ends the game.
+	if torture_active:
+		if _pressed(left, &"primary_click") and _pressed(right, &"primary_click"): bits |= PAD_SELECT
+	elif _pressed(left, &"by_button"): bits |= PAD_SELECT
 	# Start (pause) is the left controller's menu button (user's choice, 2026-11-28). The
 	# left stick click is no longer Start: a click while walking paused the game.
 	if _pressed(left, &"menu_button"): bits |= PAD_START
@@ -714,7 +740,7 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 		# The trigger of an empty hand is the "use" button: an elevator call button answers it.
 		var use_key: String = str(pair[1]) + "_use"
 		var trigger_down := (pair[0] as XRController3D).get_float(&"trigger") > 0.6
-		if trigger_down and not ui_state.get(use_key, false) and gameplay and inventory.hand_empty(pair[1]) and not inventory.grabbing():
+		if trigger_down and not ui_state.get(use_key, false) and gameplay and not torture_active and inventory.hand_empty(pair[1]) and not inventory.grabbing():
 			use_pressed = true
 		ui_state[use_key] = trigger_down
 	if now >= punch_press_until and punch_queue > 0 and now >= punch_next_at:
@@ -723,12 +749,17 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 		punch_next_at = punch_press_until + PUNCH_GAP
 	if now < punch_press_until: bits |= PAD_CIRCLE
 	_set_weapon_hand()
-	weapon_handler.update(gameplay and inventory.holding_weapon(), now, delta, b and gameplay)
+	# Ocelot's torture, first-person part: Snake's hands are strapped down. The gloves are hidden
+	# and the hands hold, grab and use nothing (radar, backpack, holsters, guns); fist punches still
+	# resist (Circle). The torture's cinema shots keep the gloves.
+	var hands := gameplay and not torture_active
+	_show_hands(not torture_active)
+	weapon_handler.update(hands and inventory.holding_weapon(), now, delta, b and hands)
 	# The gun (magazines, slide, support grip) and ordnance (grenade pin, C4 remote) can claim the left hand.
 	var claims := func(side: String) -> bool: return weapon_handler.claims(side) or ordnance.claims(side)
-	var hand_bits := inventory.update(gameplay, now, delta, claims)
+	var hand_bits := inventory.update(hands, now, delta, claims)
 	_set_weapon_hand()
-	ordnance.update(gameplay and inventory.holding_weapon(), weapon_handler.weapon, inventory.hand_empty(ordnance.off_side()), now, delta, gameplay)
+	ordnance.update(hands and inventory.holding_weapon(), weapon_handler.weapon, inventory.hand_empty(ordnance.off_side()), now, delta, hands)
 	hand_bits = ordnance.filter(hand_bits, now)
 	# A thrown grenade leaves the hand empty: the next one must be taken again.
 	if ordnance.take_thrown(): inventory.empty_weapon_hand()
@@ -744,6 +775,13 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 	ui_state["recenter"] = recenter_button
 	pad_bits = bits
 	_emit_ui_actions(bits)
+
+## Gloves on or off. Everything the controllers carry goes with them (gloves, a glove snapped
+## onto a held object, held items), and the watch on the left glove.
+func _show_hands(on: bool) -> void:
+	for node in [left, right, left_hand, right_hand]:
+		if (node as Node3D).visible != on: (node as Node3D).visible = on
+	if watch != null and (watch as Node3D).visible != on: (watch as Node3D).visible = on
 
 ## Godot-owned menus (title, options, save, Codec, inventory actions) read Godot input actions.
 func _emit_ui_actions(bits: int) -> void:
