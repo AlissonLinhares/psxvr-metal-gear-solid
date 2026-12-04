@@ -54,6 +54,10 @@ const PUNCH_SPEED_LOW := 1.6
 const PUNCH_PULSE := 0.07
 const PUNCH_GAP := 0.05
 const PUNCH_COOLDOWN := 0.14
+# A punch turns Snake towards the fist first (about two native frames), and keeps him facing it
+# for the rest of the combo.
+const PUNCH_TURN_LEAD := 0.07
+const PUNCH_FACE_TIME := 0.5
 const VrHand = preload("res://vr_hand.gd")
 const VrWeapon = preload("res://vr_firearm.gd")
 const VrEffects = preload("res://vr_effects.gd")
@@ -166,6 +170,10 @@ var punch_queue := 0
 var punch_press_until := 0.0
 var punch_next_at := 0.0
 var punch_ready_at := {}
+# The body keeps the stick's facing; for a punch he turns at once towards the fist (origin-local,
+# horizontal, from the head) before Circle is pressed, so the native blow lands where the fist went.
+var punch_face := Vector3.ZERO
+var punch_face_until := 0.0
 # Snake's standing eye height above the floor (native units), learned while playing.
 var standing_height := 1480.0
 const SNAKE_EYE_METRES := 1.70
@@ -457,8 +465,11 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		use_pressed = false
 	if recorder != null and recorder.audio_part() > 0: flags |= RECORD | (recorder.audio_part() << 16)
 	var face := Vector3.ZERO
-	if inventory.face_direction != Vector3.ZERO:
-		face = _to_native(origin.global_transform.basis * inventory.face_direction)
+	var face_local: Vector3 = inventory.face_direction
+	if face_local == Vector3.ZERO and Time.get_ticks_usec() / 1000000.0 < punch_face_until:
+		face_local = punch_face
+	if face_local != Vector3.ZERO:
+		face = _to_native(origin.global_transform.basis * face_local)
 		face.y = 0
 		if face.length_squared() > 1e-6:
 			face = face.normalized()
@@ -802,9 +813,16 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 		# Circle press: Ocelot's torture and other scripted button mashing.
 		var cinema_punch := not gameplay and not _flat_menu() and not title_active and (native_flags & VIEW_CUTSCENE) == 0
 		if _detect_punch(pair[0], pair[1], delta, now) and (cinema_punch or (gameplay and inventory.hand_empty(pair[1]) and not inventory.grabbing())):
+			if punch_queue == 0 and now >= punch_press_until:
+				# Turn first: the first Circle of a combo waits for the facing to reach the game.
+				punch_next_at = maxf(punch_next_at, now + PUNCH_TURN_LEAD)
 			punch_queue = mini(punch_queue + 1, 3)
 			punched = true
 			punch_position = (pair[0] as XRController3D).global_transform.origin
+			if gameplay and not torture_active:
+				punch_face = (pair[0] as XRController3D).transform.origin - head.transform.origin
+				punch_face.y = 0
+				punch_face_until = now + PUNCH_FACE_TIME
 		# The trigger of an empty hand is the "use" button: an elevator call button answers it.
 		var use_key: String = str(pair[1]) + "_use"
 		var trigger_down := (pair[0] as XRController3D).get_float(&"trigger") > 0.6

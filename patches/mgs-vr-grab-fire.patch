@@ -111,42 +111,31 @@ diff --git a/source/game/camera.c b/source/game/camera.c
 index 3ef18f64..269c85f5 100644
 --- a/source/game/camera.c
 +++ b/source/game/camera.c
-@@ -1151,6 +1151,9 @@ static void FirstPersonApplyHandRequests(void)
+@@ -1150,20 +1150,20 @@ static void FirstPersonApplyHandRequests(void)
+         MgsVrSetLauncherLoaded(requests[MGS_VR_REQ_MAGAZINE] > 0);
  }
  
- /* VR: with a weapon drawn and the stick released, Snake faces where the right hand points. */
-+/* How far (native angle units, 4096 = 360 degrees) the head turns before the body follows. */
-+#define VR_BODY_SLACK 512
-+
+-/* VR: with a weapon drawn and the stick released, Snake faces where the right hand points. */
++/* VR: grabbing or punching with an empty hand, Snake turns at once towards the hand, even with
++ * the stick held (the native choke and blow work in front of him). Otherwise the body keeps the
++ * facing the stick gave him: the headset never turns him (shots and throws take the hand's own ray). */
  static void FirstPersonAimWithHand(void)
  {
      int yaw;
-@@ -1160,10 +1163,26 @@ static void FirstPersonAimWithHand(void)
-     if (GV_PadData[0].dir >= 0 || GV_PadData[1].dir >= 0)
+ 
+     if (!MgsVrEnabled() || !GM_PlayerControl || MgsVrWallHeld())
          return;
-     /* Grabbing with an empty hand: face the hand so the native choke finds the guard. */
+-    if (GV_PadData[0].dir >= 0 || GV_PadData[1].dir >= 0)
+-        return;
+-    /* Grabbing with an empty hand: face the hand so the native choke finds the guard. */
 -    if (!MgsVrFaceDirection(&yaw) && (GM_Weapon == WP_None || !MgsVrAimDirection(&yaw)))
+-        return;
+-    GM_PlayerControl->turn.vy = (short)yaw;
+-    GM_PlayerControl->rot.vy = (short)yaw;
 +    if (MgsVrFaceDirection(&yaw))
 +    {
 +        GM_PlayerControl->turn.vy = (short)yaw;
 +        GM_PlayerControl->rot.vy = (short)yaw;
-         return;
--    GM_PlayerControl->turn.vy = (short)yaw;
--    GM_PlayerControl->rot.vy = (short)yaw;
-+    }
-+    /*
-+     * Standing still, the body turns with the head, and only once the head has turned well
-+     * away from it (as a real body does), then smoothly. It used to follow the right hand,
-+     * so waving a gun spun Snake (and the eye on his head) around. Shots and throws take the
-+     * hand's own ray (bullet.c, grenade.c), not Snake's facing.
-+     */
-+    if (!MgsVrHeadDirection(&yaw, NULL))
-+        return;
-+    {
-+        int diff = ((yaw - GM_PlayerControl->turn.vy + 2048) & 4095) - 2048;
-+
-+        if (diff > VR_BODY_SLACK || diff < -VR_BODY_SLACK)
-+            GM_PlayerControl->turn.vy = (short)yaw;
 +    }
  }
  
