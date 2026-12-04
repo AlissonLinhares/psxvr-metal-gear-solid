@@ -97,10 +97,30 @@ func run() -> void:
 	head.transform = Transform3D(Basis.IDENTITY, gun.gun.transform * ((gun.settings.scope_eye as Vector3) + Vector3(0, 0, 0.06)))
 	gun._update_scope(0.016)
 	check(gun.scoped and gun.lens.active, "Scope not on with the eye behind it")
-	check(absf(gun.lens.camera.fov - VrLens.fov_of(3000.0)) < 0.01, "Scope is not at maximum zoom")
+	check(absf(gun.lens.camera.fov - VrLens.fov_of(3600.0)) < 0.01, "Scope is not at 3600 zoom")
 	var line: Transform3D = gun.sight_line()
 	check(line.origin.distance_to(gun.lens.camera.global_transform.origin) < 0.03, "Shot does not leave along the scope")
 	var start := Transform3D(Basis.IDENTITY, Vector3(0.2, 1.4, -0.3))
+	# Steadiness at the scope: half the tremor without Diazepam, none with it, swings followed.
+	for frame in 30: gun._steady_frame(start, 0.011)
+	var shake := 0.0
+	for frame in 60:
+		var jitter := 0.004 if frame % 2 == 0 else -0.004
+		shake = maxf(shake, absf(gun._steady_frame(Transform3D(Basis(Vector3.UP, jitter), start.origin), 0.011).basis.get_euler().y))
+	check(shake > 0.0016 and shake < 0.0024, "Scope tremor is not halved: %f" % shake)
+	gun.calm = true
+	for frame in 30: gun._steady_frame(start, 0.011)
+	shake = 0.0
+	for frame in 60:
+		var jitter := 0.004 if frame % 2 == 0 else -0.004
+		shake = maxf(shake, absf(gun._steady_frame(Transform3D(Basis(Vector3.UP, jitter), start.origin), 0.011).basis.get_euler().y))
+	check(shake < 0.0004, "Diazepam leaves scope tremor: %f" % shake)
+	var swing := Transform3D(Basis(Vector3.UP, 0.5), start.origin)
+	var swung := start
+	for frame in 30: swung = gun._steady_frame(swing, 0.011)
+	check(absf(swung.basis.get_euler().y - 0.5) < 0.01 and swung.origin.is_equal_approx(start.origin), "Steadied scope lags a swing: %f" % swung.basis.get_euler().y)
+	gun.calm = false
+	for frame in 30: gun._steady_frame(start, 0.011)
 	gun.calm = true
 	for frame in 40: gun._calm_frame(start, 0.016)
 	var turned := Transform3D(Basis(Vector3.UP, 0.1), start.origin + Vector3(0.02, 0, 0))

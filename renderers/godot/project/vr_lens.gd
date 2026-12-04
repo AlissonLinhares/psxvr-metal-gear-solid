@@ -17,7 +17,8 @@ const STEADY_TIME := 0.06
 ## Optics in the item's frame (metres, barrel along -Z): eyepiece centres and radius, the point
 ## the camera looks from.
 const OPTICS := {
-	"psg1": {"eyes": [Vector3(0.0, 0.0, -0.0062)], "radius": 0.0155, "objective": Vector3(0.0, 0.0, -0.392), "zoom": 3000.0, "reticle": true},
+	# PSG1: 20% past the game's maximum (3000), asked for in the headset.
+	"psg1": {"eyes": [Vector3(0.0, 0.0, -0.0062)], "radius": 0.0155, "objective": Vector3(0.0, 0.0, -0.392), "zoom": 3600.0, "reticle": true},
 	# Photo camera: a display on its back shows the photo's own frame (288 x 176 pixels of the
 	# native 320 x 224 picture); continuous zoom with the right stick. "frames" = housing boxes.
 	12: {"eyes": [Vector3(0.0, 0.0305, 0.0219)], "size": Vector2(0.0712, 0.0435), "frames": [[Vector3(0.0, 0.0305, 0.0206), Vector3(0.0770, 0.0492, 0.0022)]], "objective": Vector3(0.0, 0.032, -0.056), "half_width": 144.0, "resolution": Vector2i(864, 528), "free_zoom": true},
@@ -115,7 +116,7 @@ func show_lens(id: Variant, item: Transform3D, world_camera: Camera3D, delta: fl
 		visible = true
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if link == 1 else SubViewport.UPDATE_DISABLED
 	global_transform = item
-	# A gun is never smoothed: the picture must match the shot.
+	# A gun is never smoothed here: the picture must match the shot (vr_firearm.gd steadies the gun itself).
 	if OPTICS[id].has("zoom"):
 		aim = rigid
 	else:

@@ -71,6 +71,19 @@ const CALM_RATE := 0.5
 const CALM_ANGLE := 0.2
 const CALM_DISTANCE := 0.03
 const CALM_EASE := 0.25
+## Scope steadiness: the hand's tremor (tracking noise and the small shake of a held controller,
+## magnified by the scope) is the part of its rotation a slow filter does not follow. At the eye
+## that part is cut by STEADY_REDUCTION, by STEADY_CALM_REDUCTION on Diazepam; the slow drift of
+## the aim stays, a natural sway. The filter follows at STEADY_SLOW_RATE (1/s) and catches up at
+## STEADY_FAST_RATE once it trails by STEADY_GAP (rad), so a deliberate swing never lags.
+## The gun itself turns, so the shot still leaves where the scope looks.
+const STEADY_REDUCTION := 0.5
+const STEADY_CALM_REDUCTION := 1.0
+const STEADY_SLOW_RATE := 2.5
+const STEADY_FAST_RATE := 30.0
+const STEADY_GAP := 0.035
+var steady_rotation: Variant = null
+var steady_weight := 0.0
 ## Two-handed aim filter: slow hand motion (tracking noise, the hands steadying each other)
 ## is smoothed at TWO_HAND_SLOW_RATE (1/s); swinging the gun quickly follows at TWO_HAND_FAST_RATE,
 ## reached at TWO_HAND_FAST_SPEED (rad/s), so turning never lags.
@@ -282,6 +295,31 @@ func _calm_frame(frame: Transform3D, delta: float) -> Transform3D:
 	var rigid := space * Transform3D(Basis(from.slerp(to, rate)), anchor.origin.lerp(raw.origin, rate))
 	return Transform3D(rigid.basis.orthonormalized(), rigid.origin)
 
+## Scope steadiness: the frame with STEADY_REDUCTION (Diazepam: STEADY_CALM_REDUCTION) of the
+## hand's tremor removed while the eye is at the scope. Rotation only, in the tracking space, so
+## walking and stick turning are never filtered. The filter runs whenever the PSG1 is held, so
+## the scope comes on without a jump.
+func _steady_frame(frame: Transform3D, delta: float) -> Transform3D:
+	if lens == null or weapon != SNIPER:
+		steady_rotation = null
+		steady_weight = 0.0
+		return frame
+	var wanted := (STEADY_CALM_REDUCTION if calm else STEADY_REDUCTION) if scoped else 0.0
+	steady_weight = move_toward(steady_weight, wanted, delta / CALM_EASE)
+	var space := (get_parent() as Node3D).global_transform
+	var raw := space.affine_inverse() * frame
+	var hand := raw.basis.orthonormalized().get_rotation_quaternion()
+	if steady_rotation == null or delta <= 0.0:
+		steady_rotation = hand
+	else:
+		var from: Quaternion = steady_rotation
+		if from.dot(hand) < 0.0: hand = -hand
+		var rate := lerpf(STEADY_SLOW_RATE, STEADY_FAST_RATE, clampf(from.angle_to(hand) / STEADY_GAP, 0.0, 1.0))
+		steady_rotation = from.slerp(hand, 1.0 - exp(-rate * delta)).normalized()
+	if steady_weight <= 0.0: return frame
+	var rigid := space * Transform3D(Basis(hand.slerp(steady_rotation, steady_weight)), raw.origin)
+	return Transform3D(rigid.basis.orthonormalized(), rigid.origin)
+
 ## Eye at the scope: on close behind the eyepiece and looking along the barrel.
 func _update_scope(delta: float) -> void:
 	if lens == null: return
@@ -336,6 +374,8 @@ func _end_scope() -> void:
 	scoped = false
 	calm_anchor = null
 	calm_weight = 0.0
+	steady_rotation = null
+	steady_weight = 0.0
 	if lens != null: lens.hide_lens()
 
 func muzzle() -> Transform3D:
@@ -631,6 +671,7 @@ func _place_gun(delta: float) -> void:
 			frame = Transform3D(_two_hand_basis(frame.basis.orthonormalized(), (target - grip).normalized(), delta), frame.origin)
 			two_hands = true
 	if not two_hands: two_hand_rotation = null
+	frame = _steady_frame(frame, delta)
 	frame = _calm_frame(frame, delta)
 	recoil = move_toward(recoil, 0.0, delta * 6.0)
 	var kick := Transform3D(Basis(Vector3.RIGHT, recoil * deg_to_rad(float(settings.get("recoil_rise", 3.5)))), Vector3(0, 0, recoil * float(settings.get("recoil_kick", 0.0125))))
