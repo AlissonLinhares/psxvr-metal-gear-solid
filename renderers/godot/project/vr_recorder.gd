@@ -4,10 +4,10 @@ extends Node
 ## default Videos\RE-INTEGRAL). Nothing to press: it starts with the game and stops when the
 ## game closes.
 ##
-## A camera on the left eye renders what the headset shows (world, hands, guns, the cinema
-## screen in menus and cutscenes) into its own 1920x1080 SubViewport, only at the video
-## rate (30 fps). Its position and rotation are smoothed and the horizon is kept level, so
-## head shakes do not reach the video. Frames are read back from the GPU asynchronously and
+## A camera on the left eye renders exactly what that eye sees (world, hands, guns, the
+## cinema screen in menus and cutscenes): the eye's own pose and its own (asymmetric, nearly
+## square) field of view, into a SubViewport of the eye's aspect (1440 pixels high), only at
+## the video rate (30 fps). Frames are read back from the GPU asynchronously and
 ## piped as raw RGBA to mgs-vr-encoder.exe (src/mgs_vr_encoder.c, Windows Media Foundation:
 ## H.264 + AAC, nothing to install); missing frames repeat the last one, so the video keeps
 ## wall-clock time.
@@ -18,12 +18,12 @@ extends Node
 ## MGS_VR_ENCODER: mgs-vr-encoder.exe (set by the launcher).
 
 const PART_SECONDS := 300.0
-const SIZE := Vector2i(1920, 1080)
+const HEIGHT := 1440
 const FPS := 30
-# Horizontal field of view of the video (the eye's own view is wider and nearly square).
-const FOV := 90.0
-const SMOOTH_ROTATION := 0.12
-const SMOOTH_POSITION := 0.05
+# Without a headset (tests): a plain 90 degree view.
+const FALLBACK_FOV := 90.0
+const NEAR := 0.02
+const FAR := 250.0
 const AUDIO_PREFIX := ".mgs-vr-audio-"
 # Raw frames waiting for the encoder; beyond this new frames are dropped (repeated later).
 const MAX_QUEUE := 6
@@ -39,8 +39,8 @@ var finishing: Array[Part] = []
 var pending_index := -1
 var pending_part: Part
 var failed := false
-var have_pose := false
-var smoothed := Transform3D.IDENTITY
+var size := Vector2i(HEIGHT, HEIGHT)
+var lens_ready := false
 
 ## One 5-minute video part: its encoder process, writer thread and frame queue.
 class Part extends RefCounted:
@@ -104,21 +104,21 @@ func setup(world: World3D) -> void:
 	if directory.is_empty(): directory = OS.get_system_dir(OS.SYSTEM_DIR_MOVIES).path_join("RE-INTEGRAL")
 	DirAccess.make_dir_recursive_absolute(directory)
 	viewport.name = "RecorderViewport"
-	viewport.size = SIZE
+	viewport.size = size
 	viewport.world_3d = world
 	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(viewport)
-	camera.near = 0.02
-	camera.far = 250.0
-	camera.keep_aspect = Camera3D.KEEP_WIDTH
-	camera.fov = FOV
+	camera.near = NEAR
+	camera.far = FAR
+	camera.keep_aspect = Camera3D.KEEP_HEIGHT
+	camera.fov = FALLBACK_FOV
 	camera.current = true
 	viewport.add_child(camera)
 	if encoder.is_empty() or not FileAccess.file_exists(encoder):
 		failed = true
 		push_error("MGS_VR recorder: mgs-vr-encoder.exe was not found (%s): gameplay is not recorded" % encoder)
 		return
-	print("MGS_VR recording gameplay (%dx%d %d fps, 5-minute files) -> %s" % [SIZE.x, SIZE.y, FPS, directory])
+	print("MGS_VR recording gameplay (left eye, %d fps, 5-minute files) -> %s" % [FPS, directory])
 
 ## The native audio part to write: 0 when not recording (vr_rig.gd puts it in the reply).
 func audio_part() -> int:
@@ -126,14 +126,15 @@ func audio_part() -> int:
 
 ## Every headset frame from vr_rig.gd: head is the XR camera (its cull mask and environment
 ## are the eye's); up is the world's up axis.
-func update(delta: float, head: Camera3D, interface: XRInterface, up: Vector3) -> void:
+func update(_delta: float, head: Camera3D, interface: XRInterface, _up: Vector3) -> void:
 	if not enabled or failed: return
 	_poll_finishing()
 	var now := Time.get_ticks_usec() / 1000000.0
+	if not lens_ready: _fit_lens(interface)
 	if part == null or now - part.started_at >= PART_SECONDS:
 		_start_part()
 		if part == null: return
-	_place_camera(delta, _left_eye(head, interface), up)
+	camera.global_transform = _left_eye(head, interface)
 	camera.cull_mask = head.cull_mask
 	camera.environment = head.environment
 	camera.compositor = head.compositor
@@ -148,23 +149,36 @@ func update(delta: float, head: Camera3D, interface: XRInterface, up: Vector3) -
 		pending_part = part
 		viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
+## The left eye in the world: the headset camera node (exactly where the rig puts the view,
+## flip and world scale included) plus the eye's small offset inside the head. The eye pose
+## must not be rebuilt from XRServer.world_origin: that put the video well above the eye.
 static func _left_eye(head: Camera3D, interface: XRInterface) -> Transform3D:
+	var view := head.global_transform.orthonormalized()
 	if interface != null and interface.is_initialized() and interface.get_view_count() >= 1:
-		var eye := interface.get_transform_for_view(0, XRServer.world_origin)
-		if eye.origin.is_finite(): return eye.orthonormalized()
-	return head.global_transform.orthonormalized()
+		var eye := interface.get_transform_for_view(0, Transform3D.IDENTITY)
+		var hmd := XRServer.get_hmd_transform()
+		var in_head := hmd.affine_inverse() * eye
+		if in_head.origin.is_finite() and in_head.origin.length() < 0.1:
+			return view * in_head.orthonormalized()
+	return view
 
-func _place_camera(delta: float, target: Transform3D, up: Vector3) -> void:
-	var forward := -target.basis.z
-	# Level horizon: keep the view's yaw and pitch, drop the roll.
-	if absf(forward.normalized().dot(up)) < 0.98: target.basis = Basis.looking_at(forward, up)
-	if not have_pose or smoothed.origin.distance_to(target.origin) > 1.0:
-		smoothed = target
-		have_pose = true
-	else:
-		var turn := smoothed.basis.get_rotation_quaternion().slerp(target.basis.get_rotation_quaternion(), 1.0 - exp(-delta / SMOOTH_ROTATION))
-		smoothed = Transform3D(Basis(turn), smoothed.origin.lerp(target.origin, 1.0 - exp(-delta / SMOOTH_POSITION)))
-	camera.global_transform = smoothed
+## The left eye's own frustum (OpenXR field of view, asymmetric), and a video of its aspect.
+## Decided once, before the first video part (the encoder needs a fixed size).
+func _fit_lens(interface: XRInterface) -> void:
+	lens_ready = true
+	if interface == null or not interface.is_initialized() or interface.get_view_count() < 1: return
+	var projection := interface.get_projection_for_view(0, 1.0, NEAR, FAR)
+	if is_zero_approx(projection.x.x) or is_zero_approx(projection.y.y): return
+	# Perspective matrix: x.x = 2n / (r - l), z.x = (r + l) / (r - l); the same for y.
+	var width := 2.0 * NEAR / projection.x.x
+	var height := 2.0 * NEAR / projection.y.y
+	var offset := Vector2(projection.z.x * NEAR / projection.x.x, projection.z.y * NEAR / projection.y.y)
+	size = Vector2i(int(round(HEIGHT * width / height / 2.0)) * 2, HEIGHT)
+	viewport.size = size
+	camera.set_frustum(height, offset, NEAR, FAR)
+	print("MGS_VR recording the left eye: %dx%d, field of view %.0f x %.0f degrees" % [size.x, size.y,
+		rad_to_deg(atan((offset.x + width / 2.0) / NEAR) - atan((offset.x - width / 2.0) / NEAR)),
+		rad_to_deg(atan((offset.y + height / 2.0) / NEAR) - atan((offset.y - height / 2.0) / NEAR))])
 
 func _start_part() -> void:
 	var previous := part
@@ -177,7 +191,7 @@ func _start_part() -> void:
 	var audio := directory.path_join("%s%d.part" % [AUDIO_PREFIX, next.number])
 	DirAccess.remove_absolute(audio)
 	DirAccess.remove_absolute(audio.get_basename() + ".wav")
-	var arguments := PackedStringArray([str(SIZE.x), str(SIZE.y), str(FPS), audio, next.video])
+	var arguments := PackedStringArray([str(size.x), str(size.y), str(FPS), audio, next.video])
 	var process := OS.execute_with_pipe(encoder, arguments, true)
 	if previous != null:
 		previous.stop()
@@ -210,7 +224,7 @@ func _request_frame(target: Part, index: int) -> void:
 	var texture := RenderingServer.texture_get_rd_texture(viewport.get_texture().get_rid())
 	if not texture.is_valid(): return
 	rd.texture_get_data_async(texture, 0, func(data: PackedByteArray) -> void:
-		if data.size() == SIZE.x * SIZE.y * 4: target.push(index, data))
+		if data.size() == size.x * size.y * 4: target.push(index, data))
 
 ## Stops the current part; waits up to wait_seconds for its frames to reach the encoder.
 func finish(wait_seconds: float = 0.0) -> void:

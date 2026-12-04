@@ -1,7 +1,7 @@
 extends SceneTree
 ## "Record gameplay" (vr_recorder.gd): records a shaking head for a few seconds with a
-## stand-in for the native audio part and checks that an MP4 appears and the camera keeps
-## the horizon level. Needs a real renderer (not --headless) and MGS_VR_ENCODER
+## stand-in for the native audio part and checks that an MP4 appears and the camera sits
+## exactly on the eye. Needs a real renderer (not --headless) and MGS_VR_ENCODER
 ## (build/windows-x86-godot/mgs-vr-encoder.exe). Output: MGS_VR_RECORD_DIR or user://recorder_test.
 
 const Recorder = preload("res://vr_recorder.gd")
@@ -61,9 +61,8 @@ func run() -> void:
 			audio.store_buffer(_tone(now - previous))
 			audio.flush()
 		previous = now
-		if t > 0.5:
-			var roll: float = recorder.camera.global_transform.basis.get_euler().z
-			check(absf(roll) < 0.001, "The recorder camera rolls with the head: %.4f" % roll)
+		# No headset here: the recorder follows the head camera exactly.
+		check(recorder.camera.global_transform.is_equal_approx(head.global_transform.orthonormalized()), "The recorder camera is not on the eye")
 	recorder.finish(5.0)
 	audio.close()
 	DirAccess.rename_absolute(folder.path_join(".mgs-vr-audio-1.part"), folder.path_join(".mgs-vr-audio-1.wav"))
