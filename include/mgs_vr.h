@@ -133,8 +133,8 @@ int MgsVrWallHeld(void);
 void MgsVrSetPadSlot(int slot);
 int MgsVrPadSlot(void);
 /*
- * Room-scale: the displacement still needed to bring Snake under the player's
- * head, clamped per frame. Consumed once per pose; collision applies normally.
+ * Room-scale: the displacement that brings Snake under the player's head, in one
+ * jump (clamped to 1.2 m). Consumed once per pose; collision applies normally.
  */
 int MgsVrTakeBodyShift(int *dx, int *dz);
 /* Analog stick bytes (PlayStation convention, 128 = centre, 0 = up/left). */

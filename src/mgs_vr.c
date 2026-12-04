@@ -177,8 +177,12 @@ unsigned MgsVrTakeEvents(void)
     return taken;
 }
 
-/* At most about 13 cm per frame: a quick slide that the collision code can follow. */
-#define VR_SHIFT_STEP 130.0f
+/*
+ * Room-scale jumps: the whole way under the player's head in one frame (the renderer asks
+ * once and waits for him to land). Collision still decides: a step this long is checked as a
+ * segment against the walls (game/control.c CheckCollide), so he cannot pass through one.
+ */
+#define VR_SHIFT_STEP 1200.0f
 
 int MgsVrTakeBodyShift(int *dx, int *dz)
 {

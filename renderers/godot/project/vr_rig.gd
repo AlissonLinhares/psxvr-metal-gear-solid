@@ -66,12 +66,22 @@ const VrWatch = preload("res://vr_watch.gd")
 const VrRecorder = preload("res://vr_recorder.gd")
 const VrTorture = preload("res://vr_torture.gd")
 const DEAD_ZONE := 0.15
+# Cinema screen only: how far the head may lean from its centre before the centre follows.
 const MAX_HEAD_OFFSET := 0.45
-# Room-scale: when the player physically steps away from Snake's eye, Snake is moved
-# (not walked) under their head; native collision decides how far he can go.
-# Below FOLLOW_START the player just leans.
+# Room-scale: when the player physically steps away from Snake's eye and stops, Snake jumps
+# (one native step, no walk, no slide) under their head; native collision decides how far
+# he can go. Below FOLLOW_START the player just leans. While still walking he jumps
+# whenever the head is FOLLOW_MOVING away. The jump itself never moves the view; every
+# other move of Snake (stick, shoves, knockbacks, the game's own moves) carries it as before.
+# The view is never pulled towards Snake for being far from the head.
 const FOLLOW_START := 0.15
-const FOLLOW_STOP := 0.03
+const FOLLOW_MOVING := 0.32
+# The head counts as stopped once it stays within FOLLOW_STILL_RADIUS for FOLLOW_STILL_TIME.
+const FOLLOW_STILL_RADIUS := 0.03
+const FOLLOW_STILL_TIME := 0.15
+# A jump is asked for once and given this long to show up in Snake's position (replies reach
+# the game a frame or two late); asking again before that made him overshoot back and forth.
+const FOLLOW_LAND_TIMEOUT := 0.4
 # Native world (x, y, z) / 1000 maps to Godot renderer space (x, -y, -z).
 const NATIVE_TO_GODOT := Vector3(0.001, -0.001, -0.001)
 
@@ -124,11 +134,21 @@ var flat_screen: Texture2D
 var pad_bits := 0
 var ui_state := {}
 var previous_gameplay := false
-var follow_until := 0.0
-var follow_active := false
 var torture := VrTorture.new()
 var torture_active := false
 var body_shift := Vector3.ZERO
+# Room-scale jump in flight: Snake's eye when it was asked for, and until when to wait for it.
+var jump_eye := Vector3.ZERO
+var jump_wait_until := 0.0
+var jump_landed := false
+# The jump has gone out in a reply: only from then on can a move of Snake be its landing.
+var jump_sent := false
+# A jump that walls stopped: not asked again until the head moves on from this point.
+var jump_blocked := false
+var jump_blocked_at := Vector3.ZERO
+# Stopped head: where it has stayed (within FOLLOW_STILL_RADIUS) since when.
+var still_point := Vector3.ZERO
+var still_since := 0.0
 var inventory_open := false
 var title_active := false
 var last_anchor := Vector3.ZERO
@@ -401,8 +421,16 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 	var stick := _left_stick()
 	var native_shift := Vector3.ZERO
 	if stick == Vector2.ZERO and native_flags & VIEW_GAMEPLAY and body_shift != Vector3.ZERO:
+		# One-shot: the jump is sent once; _update_follow waits for Snake to land.
 		native_shift = _to_native(body_shift) * 1000.0
-		follow_until = Time.get_ticks_usec() / 1000000.0 + 0.25
+		var sent := Time.get_ticks_usec() / 1000000.0
+		jump_wait_until = sent + FOLLOW_LAND_TIMEOUT
+		jump_sent = true
+		print("MGS_VR jump sent shift=%s eye=%s" % [body_shift, eye_current])
+	elif body_shift != Vector3.ZERO:
+		# Not sent (the stick took over): nothing to wait for.
+		jump_wait_until = 0.0
+	body_shift = Vector3.ZERO
 	if throw_pending:
 		flags |= THROW
 		throw_pending = false
@@ -494,6 +522,22 @@ static func _to_native(direction: Vector3) -> Vector3:
 
 func _push_eye(eye: Vector3) -> void:
 	var now := Time.get_ticks_usec() / 1000000.0
+	# The first native frame that moves Snake after a room-scale jump was asked for is the
+	# jump landing: the tracking centre takes the whole step at once (no smoothing), so the
+	# player's head stays exactly where it is. Any other move carries the view with Snake.
+	if have_eye and jump_sent and jump_wait_until > 0.0 and not jump_landed:
+		var step := eye - eye_current
+		step -= up * step.dot(up)
+		if step.length() >= 0.005:
+			jump_landed = true
+			print("MGS_VR jump landed step=%s (%.3f m) centre=%s" % [step, step.length(), center])
+			var local_step := (flip * Basis(Vector3.UP, turn_yaw)).inverse() * step
+			center += Vector3(local_step.x, 0, local_step.z)
+			eye_previous = eye
+			eye_current = eye
+			eye_time = now
+			last_anchor += step
+			return
 	if not have_eye or eye.distance_to(eye_current) > 1.5:
 		eye_previous = eye
 	else:
@@ -588,14 +632,7 @@ func _process(delta: float) -> void:
 	var anchor: Vector3
 	if gameplay:
 		anchor = _smoothed_eye(now)
-		# While Snake is moved under the player, his movement must not move the view as well:
-		# shift the tracking centre with him instead, so the player's head stays put.
-		if have_anchor and now < follow_until:
-			var moved := anchor - last_anchor
-			moved -= up * moved.dot(up)
-			if moved.length() < 0.5:
-				var local_moved := basis.inverse() * moved
-				center += Vector3(local_moved.x, 0, local_moved.z)
+		# The view rides on Snake; a room-scale jump is taken out of it in _push_eye.
 		last_anchor = anchor
 		have_anchor = true
 	else:
@@ -604,7 +641,8 @@ func _process(delta: float) -> void:
 		have_anchor = false
 	var offset := head.transform.origin - center
 	var horizontal := Vector2(offset.x, offset.z)
-	if horizontal.length() > MAX_HEAD_OFFSET:
+	# Cinema screen only: in gameplay the head is never pulled back towards Snake.
+	if not gameplay and horizontal.length() > MAX_HEAD_OFFSET:
 		horizontal = horizontal.normalized() * MAX_HEAD_OFFSET
 		center = head.transform.origin - Vector3(horizontal.x, offset.y, horizontal.y)
 	_update_follow(gameplay, basis, anchor, Vector3(horizontal.x, 0, horizontal.y))
@@ -630,21 +668,51 @@ func _process(delta: float) -> void:
 		screen.transform = Transform3D(facing_basis, center + Vector3(0, seated_height, 0) + facing_basis * Vector3(0, 0, -2.2))
 	if recorder != null: recorder.update(delta, head, interface, up)
 
-## Target: put Snake's latest eye under the player's head. The target is absolute, so
-## repeated requests converge instead of adding up while Snake is still moving.
+## Target: put Snake's latest eye under the player's head, in one jump once the player
+## stops (or has walked well away). One jump at a time: the next is measured only after Snake
+## has landed, so late replies never add up into an overshoot that swings him around.
 func _update_follow(gameplay: bool, basis: Basis, anchor: Vector3, local_offset: Vector3) -> void:
-	body_shift = Vector3.ZERO
 	# Holding a guard: don't pull Snake back under the head, or the guard (held at most 800
 	# from Snake) breaks free and raises the alarm. Snake catches up after letting go.
-	if not gameplay or not room_scale or _flat_menu() or inventory.grabbing():
-		follow_active = false
+	# The stick walks him itself: no jump then.
+	if not gameplay or not room_scale or _flat_menu() or inventory.grabbing() or torture_active or _left_stick() != Vector2.ZERO:
+		body_shift = Vector3.ZERO
+		jump_wait_until = 0.0
+		jump_blocked = false
 		return
+	var now := Time.get_ticks_usec() / 1000000.0
 	var target := anchor + basis * local_offset
+	var drift := target - still_point
+	drift -= up * drift.dot(up)
+	if drift.length() > FOLLOW_STILL_RADIUS:
+		still_point = target
+		still_since = now
+	if body_shift != Vector3.ZERO: return
+	if jump_wait_until > 0.0:
+		var landed := eye_current - jump_eye
+		landed -= up * landed.dot(up)
+		if landed.length() < 0.005 and now < jump_wait_until: return
+		# Landed, or nothing moved in time: a wall is in the way of this spot.
+		if landed.length() < 0.005:
+			print("MGS_VR jump blocked at %s" % target)
+			jump_blocked = true
+			jump_blocked_at = target
+		jump_wait_until = 0.0
 	var shift := target - eye_current
 	shift -= up * shift.dot(up)
 	var distance := shift.length()
-	follow_active = distance > (FOLLOW_STOP if follow_active else FOLLOW_START)
-	if follow_active: body_shift = shift
+	if jump_blocked:
+		var moved_on := target - jump_blocked_at
+		moved_on -= up * moved_on.dot(up)
+		if moved_on.length() < FOLLOW_START: return
+		jump_blocked = false
+	var still := now - still_since >= FOLLOW_STILL_TIME
+	if (still and distance > FOLLOW_START) or distance > FOLLOW_MOVING:
+		body_shift = shift
+		jump_eye = eye_current
+		jump_landed = false
+		jump_sent = false
+		jump_wait_until = now + FOLLOW_LAND_TIMEOUT
 
 ## The game's model of the weapon/item Snake holds is hidden during gameplay: the hands show
 ## our VR models instead. Outside gameplay it gets its own transform back.
