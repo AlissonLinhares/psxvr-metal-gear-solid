@@ -206,7 +206,8 @@
         "patches/mgs-vr-punch-damage.patch",
         "patches/mgs-vr-torture.patch",
         "patches/mgs-vr-rasen-stairs.patch",
-        "patches/mgs-vr-handkerchief.patch"
+        "patches/mgs-vr-handkerchief.patch",
+        "patches/mgs-vr-nikita-aim.patch"
       ]
     },
     {

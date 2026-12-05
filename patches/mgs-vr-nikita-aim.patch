@@ -1,0 +1,36 @@
+diff --git a/source/weapon/rcm.c b/source/weapon/rcm.c
+--- a/source/weapon/rcm.c
++++ b/source/weapon/rcm.c
+@@ -4,6 +4,7 @@
+ #endif
+ #ifdef MGS_NATIVE
+ #include "mgs_vr.h"
++#include <math.h>
+ #endif
+ 
+ #include <sys/types.h>
+@@ -192,6 +193,24 @@ static void Act(Work *work)
+             mt1.t[1] = mt2.t[1];
+             mt1.t[2] = mt2.t[2];
+ 
++#ifdef MGS_NATIVE
++            /* VR: the missile leaves the launcher's muzzle along the tube, not along
++             * Snake's facing (the body keeps the stick's facing in VR). */
++            {
++                float aim[3];
++                int   from[3], axis;
++
++                if (MgsVrAimRay(aim, from))
++                {
++                    vec1.vx = (short)(atan2f(-aim[1], sqrtf(aim[0] * aim[0] + aim[2] * aim[2])) * 651.8986f) - 1024;
++                    vec1.vy = (short)((int)(atan2f(aim[0], aim[2]) * 651.8986f) & 4095);
++                    vec1.vz = 0;
++                    RotMatrixYXZ(&vec1, &mt1);
++                    for (axis = 0; axis < 3; axis++)
++                        mt1.t[axis] = from[axis];
++                }
++            }
++#endif
+             if (NewRMissile(&mt1, work->side))
+             {
+                 GM_Weapons[WP_Nikita] = --ammo_count;
