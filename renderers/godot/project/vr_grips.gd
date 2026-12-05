@@ -17,6 +17,10 @@ const CHECK_EVERY := 1.0
 const BLEND_STEPS := 20
 
 static var _grips: Dictionary = {}
+static var _zones: Dictionary = {}
+## vr_grips.json "hand_collider" (grip editor): the hand's touch ball, {p (right hand, controller
+## frame, metres; the left hand is its mirror), r}.
+static var _hand_collider: Dictionary = {}
 static var _modified := -1
 static var _checked_at := -1000.0
 ## Bumped on every (re)load; holders compare it to refresh cached poses.
@@ -36,6 +40,8 @@ static func refresh(now: float = -1.0) -> void:
 	var parsed = JSON.parse_string(text) if not text.is_empty() else null
 	if parsed is Dictionary and parsed.get("grips") is Dictionary:
 		_grips = parsed.grips
+		_zones = parsed.get("zones", {}) if parsed.get("zones") is Dictionary else {}
+		_hand_collider = parsed.get("hand_collider", {}) if parsed.get("hand_collider") is Dictionary else {}
 		version += 1
 	elif version == 0:
 		push_warning("VR grips: cannot read %s; using built-in hand placement" % path)
@@ -56,10 +62,112 @@ static func has_pose(key: String, name: String) -> bool:
 static func hand(entry: Dictionary) -> Transform3D:
 	return _transform(entry)
 
-## The controller aim pose in the gun frame, or null without one.
-static func aim(key: String) -> Variant:
+## The controller aim pose in the gun frame, or null without one. `side` "left": the gun's own
+## left-hand grip ("aim_left", made in the editor), else null (the caller mirrors the right one).
+static func aim(key: String, side: String = "right") -> Variant:
 	var entry: Dictionary = grip(key)
-	return _transform(entry.aim) if entry.get("aim") is Dictionary else null
+	var name := "aim_left" if side == "left" else "aim"
+	return _transform(entry[name]) if entry.get(name) is Dictionary else null
+
+## A pose for the glove of `side`: the object's own pose for that hand when the editor has one
+## ("<name>_<side>", or for ordnance the hand's own name, e.g. "left" for "right"), else `name`
+## mirrored (for_side). Lets the main hand hold a gun differently when it is the left one (the
+## watch, the wrist) instead of a plain mirror of the right hand.
+static func pose_for(key: String, name: String, side: String, axis: int = Vector3.AXIS_X, plane: float = 0.0) -> Dictionary:
+	var base := pose(key, name)
+	if base.is_empty() or String(base.get("hand", side)) == side: return base
+	var own := pose(key, side if name in ["left", "right"] else name + "_" + side)
+	if not own.is_empty(): return own
+	return for_side(base, side, axis, plane)
+
+## ---------------------------------------------------------------- colliders
+## Editable grab regions (grip editor, "Colisores"). An object's colliders sit in its frame
+## (entry "colliders": name -> list of shapes); body zones in vr_grips.json "zones". A shape is
+## {"shape": "sphere", "p", "r"} or {"shape": "box", "p", "q", "half"} (metres). Without an
+## entry the game keeps its built-in reach.
+
+## Whether the object has editor regions at all ("colliders"); then a missing name means the
+## object has no such region.
+static func has_colliders(key: String) -> bool:
+	return grip(key).get("colliders") is Dictionary
+
+static func colliders(key: String, name: String) -> Array:
+	var all = grip(key).get("colliders", {})
+	var shapes = all.get(name) if all is Dictionary else null
+	return shapes if shapes is Array else []
+
+## The hand is not a point: a region is touched when the palm comes within this much of it
+## (the grip editor draws it as the ball around the palm).
+const HAND_REACH := 0.04
+
+## Radius of the hand's touch ball (real metres).
+static func hand_reach() -> float:
+	if _modified < 0: refresh()
+	var value = _hand_collider.get("r")
+	return clampf(float(value), 0.005, 0.2) if value is float or value is int else HAND_REACH
+
+## Centre of the hand's touch ball in the controller frame (real metres): the editor's point,
+## mirrored for the left hand, else `palm` (the glove's palm).
+static func hand_touch(side: String, palm: Vector3) -> Vector3:
+	if _modified < 0: refresh()
+	if not (_hand_collider.get("p") is Array): return palm
+	var point := _vector(_hand_collider.get("p"))
+	if side == "left": point.x = -point.x
+	return point
+
+## How deep `point` (object frame) sits in the shapes: < 1 inside (0 at a centre), INF without
+## shapes. Spheres: distance / radius; boxes: the largest axis ratio.
+## With `reach` (HAND_REACH) it is a ball of that radius around the point instead (exact
+## sphere-vs-shape test): its distance to the nearest shape / reach, so < 1 touches, 0 inside.
+static func depth(shapes: Array, point: Vector3, reach: float = 0.0) -> float:
+	var best := INF
+	for shape in shapes:
+		if not (shape is Dictionary): continue
+		var centre := _vector(shape.get("p"))
+		if String(shape.get("shape", "sphere")) == "box":
+			var local := Basis(_quaternion(shape.get("q"))).inverse() * (point - centre)
+			var half := _vector(shape.get("half"), Vector3.ONE * 0.05)
+			if reach > 0.0:
+				# Nearest point of the box to the ball's centre.
+				best = minf(best, local.distance_to(local.clamp(-half, half)) / reach)
+				continue
+			var ratio := 0.0
+			for axis in 3: ratio = maxf(ratio, absf(local[axis]) / maxf(half[axis], 1e-4))
+			best = minf(best, ratio)
+		else:
+			var radius := float(shape.get("r", 0.1))
+			if reach > 0.0: best = minf(best, maxf(point.distance_to(centre) - radius, 0.0) / reach)
+			else: best = minf(best, point.distance_to(centre) / maxf(radius, 1e-4))
+	return best
+
+## Distance from `point` to the nearest shape centre: among regions the hand touches, the one
+## whose centre is nearest wins.
+static func centre_distance(shapes: Array, point: Vector3) -> float:
+	var best := INF
+	for shape in shapes:
+		if shape is Dictionary: best = minf(best, point.distance_to(_vector(shape.get("p"))))
+	return best
+
+## A body zone ({} when the file has none): see vr_inventory.gd for each zone's frame.
+static func zone(name: String) -> Dictionary:
+	if _modified < 0: refresh()
+	var value = _zones.get(name)
+	return value if value is Dictionary else {}
+
+static func zone_vector(name: String, field: String, fallback: Vector3) -> Vector3:
+	return _vector(zone(name).get(field), fallback)
+
+static func zone_float(name: String, field: String, fallback: float) -> float:
+	var value = zone(name).get(field)
+	return float(value) if value is float or value is int else fallback
+
+static func _vector(value, fallback: Vector3 = Vector3.ZERO) -> Vector3:
+	if value is Array and value.size() == 3: return Vector3(float(value[0]), float(value[1]), float(value[2]))
+	return fallback
+
+static func _quaternion(value) -> Quaternion:
+	if value is Array and value.size() == 4: return Quaternion(float(value[0]), float(value[1]), float(value[2]), float(value[3])).normalized()
+	return Quaternion.IDENTITY
 
 ## Finger rotations for the glove of `side` ("right" / "left"): bone name -> Quaternion.
 static func fingers(entry: Dictionary, side: String) -> Dictionary:

@@ -73,10 +73,12 @@
 	<h2 id="title">—</h2>
 	<div id="poses"></div>
 	<div class="row" id="scale-row"><label>Escala da arma (%)</label><input type="number" step="1" min="25" max="300" id="scale" title="A arma cresce em volta da origem; as mãos acompanham"><button class="tool" id="scale-reset">100%</button></div>
+	<div id="hand-panel">
 	<h2>Mão</h2>
 	<div class="row">
 		<button class="tool on" id="mode-translate" title="G">Mover</button>
 		<button class="tool" id="mode-rotate" title="R">Girar</button>
+		<button class="tool" id="mode-scale" title="T: tamanho do colisor selecionado">Tamanho</button>
 		<button class="tool" id="space" title="X">Eixos: local</button>
 	</div>
 	<div class="row"><label>Posição (cm)</label><input type="number" step="0.1" id="px"><input type="number" step="0.1" id="py"><input type="number" step="0.1" id="pz"></div>
@@ -102,11 +104,24 @@
 		<label><input type="checkbox" id="show-other" checked> outra mão</label>
 		<label title="Linha azul: para onde o controle aponta"><input type="checkbox" id="show-ghost" checked> controle</label>
 		<label><input type="checkbox" id="xray"> raio-x</label>
+		<label title="Relógio do jogo no pulso esquerdo"><input type="checkbox" id="show-watch" checked> relógio</label>
 		<button class="tool" id="quad" title="Mostra a peça pelos quatro lados">4 lados</button>
 	</div>
 	<h2>Dedos</h2>
 	<div class="legend"><span></span><span>dobra</span><span>abre</span><span>torce</span></div>
 	<div id="fingers"></div>
+	</div>
+	<div id="collider-section">
+	<h2>Colisores (regiões de pegar)</h2>
+	<div class="row">
+		<label><input type="checkbox" id="show-colliders" checked> mostrar</label>
+		<button class="tool" id="collider-defaults" title="Troca os colisores desta peça pelo alcance que o jogo usa sem edição">Restaurar padrão</button>
+	</div>
+	<div id="collider-list"></div>
+	<div id="shape-edit"></div>
+	<p class="hint" id="palm-status"></p>
+	<p class="hint">O jogo testa a palma da mão contra estas formas, uma por região. Região apagada: a peça deixa de ter essa região. Clique numa forma (na vista ou no botão) e arraste: <kbd>G</kbd> mover, <kbd>R</kbd> girar (caixa), <kbd>T</kbd> tamanho, <kbd>Del</kbd> apagar, <kbd>Esc</kbd> volta para a mão.</p>
+	</div>
 	<h2>Colisão</h2>
 	<div class="row"><button class="tool" id="check">Verificar esta pose</button><button class="tool" id="check-all">Verificar todas</button></div>
 	<div id="check-result" class="hint"></div>

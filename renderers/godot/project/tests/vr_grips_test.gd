@@ -22,6 +22,9 @@ func _initialize() -> void:
 
 func run() -> void:
 	VrGrips.refresh()
+	# The built-in zones and the glove's palm: the player's own (grip editor) tuning is not tested here.
+	VrGrips._zones = {}
+	VrGrips._hand_collider = {}
 	var hand := VrHand.new()
 	check(hand.load_hand("right", 1).is_empty(), "Right glove did not load")
 	root.add_child(hand)
@@ -97,6 +100,35 @@ func run() -> void:
 			key + " left grip is not the left hand's rest on the controller")
 		check(VrGrips.fingers(main, "left").has("Index_Proximal_L"), key + " left grip has no left fingers")
 	check(is_same(VrGrips.for_side(primary, "right"), primary) and is_same(VrGrips.for_side(primary, "left"), VrGrips.for_side(primary, "left")), "Mirrored poses are not cached")
+	# Swapped hand: a gun's own left grip (editor "primary_left" + "aim_left") wins over the mirror.
+	var famas: Dictionary = VrGrips.grip("weapon/famas")
+	var mirrored_left := VrGrips.pose_for("weapon/famas", "primary", "left")
+	check(not mirrored_left.is_empty() and String(mirrored_left.hand) == "left", "No mirrored left grip")
+	var own_left := {"hand": "left", "p": [0.01, 0.02, 0.03], "q": [0, 0, 0, 1], "fingers": {}}
+	var saved_poses: Dictionary = famas.poses.duplicate()
+	famas.poses["primary_left"] = own_left
+	famas["aim_left"] = {"p": [0.1, 0.0, 0.0], "q": [0, 0, 0, 1]}
+	check(is_same(VrGrips.pose_for("weapon/famas", "primary", "left"), own_left), "The gun's own left grip was not used")
+	check(VrGrips.pose_for("weapon/famas", "secondary", "left") == famas.poses.secondary, "The left support changed")
+	check(VrGuns.gun_in_hand(VrGuns.FAMAS, "left").origin.is_equal_approx(Vector3(-0.1, 0, 0)), "The gun's own left aim was not used")
+	famas.poses = saved_poses
+	famas.erase("aim_left")
+	# Grab regions: inside < 1, sphere by radius, box by its half sizes (turned).
+	var shapes := [{"shape": "sphere", "p": [0, 0, 0], "r": 0.1}, {"shape": "box", "p": [1, 0, 0], "q": [0, 0.7071068, 0, 0.7071068], "half": [0.2, 0.05, 0.05]}]
+	check(is_equal_approx(VrGrips.depth(shapes, Vector3(0.05, 0, 0)), 0.5), "Sphere depth wrong")
+	check(VrGrips.depth(shapes, Vector3(1, 0, 0.15)) < 1.0, "A point along the turned box's long side is outside")
+	check(VrGrips.depth(shapes, Vector3(1.15, 0, 0)) > 1.0, "A point across the turned box's short side is inside")
+	check(VrGrips.depth([], Vector3.ZERO) == INF, "No shapes is not outside")
+	# The hand reaches HAND_REACH past a region: a palm just outside still touches it.
+	check(VrGrips.depth(shapes, Vector3(0.13, 0, 0)) > 1.0 and VrGrips.depth(shapes, Vector3(0.13, 0, 0), VrGrips.HAND_REACH) < 1.0, "The hand's reach does not grow a sphere")
+	check(VrGrips.depth(shapes, Vector3(1, 0.08, 0), VrGrips.HAND_REACH) < 1.0, "The hand's reach does not grow a box")
+	check(VrGrips.depth(shapes, Vector3(1.08, 0.08, 0), VrGrips.HAND_REACH) > 1.0, "The hand's ball reaches past a box corner (not an exact sphere test)")
+	check(is_equal_approx(VrGrips.centre_distance(shapes, Vector3(1, 0.5, 0)), 0.5), "Nearest shape centre wrong")
+	# The hand's touch ball: the glove's palm by default; the editor's point mirrored for the left.
+	check(VrGrips.hand_touch("right", Vector3(1, 2, 3)) == Vector3(1, 2, 3) and is_equal_approx(VrGrips.hand_reach(), VrGrips.HAND_REACH), "Default hand ball is not the palm")
+	VrGrips._hand_collider = {"p": [-0.05, -0.1, 0.1], "r": 0.06}
+	check(VrGrips.hand_touch("left", Vector3.ZERO).is_equal_approx(Vector3(0.05, -0.1, 0.1)) and is_equal_approx(VrGrips.hand_reach(), 0.06), "Edited hand ball not used / not mirrored")
+	VrGrips._hand_collider = {}
 	# Holding: a glove posed this frame stays posed, one left alone returns to the curl.
 	hand.begin_frame()
 	hand.hold_fingers(Transform3D.IDENTITY, VrGrips.fingers(primary, "right"))

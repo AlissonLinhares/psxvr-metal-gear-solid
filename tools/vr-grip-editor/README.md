@@ -31,6 +31,35 @@ so the browser needs internet). The server only listens on 127.0.0.1.
   for one pose or all of them; red dots show where the glove goes through.
 - `4 lados` shows right, left, front and top views.
 
+## Swapped hand (left hand as the main one)
+
+When a gun or charge changes hands in the game, the left hand holds it with the right hand's
+poses mirrored. `+ poses da mão trocada` creates the object's own poses for that case,
+starting from that mirror: `primary_left` / `trigger_left` (+ `aim_left`, the left controller's
+aim pose), `secondary_right`, `slide_right`, `magazine_right`; ordnance `left`, `pin_right`,
+`remote_right`. Edit them like any pose (e.g. to keep the watch out of the gun or straighten the
+trigger hand); `Copiar espelho da outra mão` resets one to the mirror, `Apagar esta pose` makes
+the game mirror again. The game's wrist watch is drawn on the left glove (`relógio`) and the
+clipping check reports watch points inside the object.
+
+## Colliders (grab regions)
+
+`Colisores` shows the regions the game tests the palm against, one shape per region: on guns
+the grip (the other hand holds it and takes the gun when the gun hand lets go), the support
+(two-handed aim; one-handed guns like the SOCOM have none), the slide / charging handle and the
+magazine well; on grenades the pin ring; on items the region where the other hand takes it. An
+object without any regions keeps the game's built-in reach; the editor opens each one with
+default shapes (saved with the next `Salvar`), and `Restaurar padrão` puts them back. Once an
+object has regions, a deleted one (`Del`) means it has no such region. Click a shape in the view
+or its button, then move (`G`), turn (`R`, boxes) or size it (`T`), or type the numbers. The
+white dot is the palm of the selected pose and the panel says which regions it is in. Stored
+per object as `colliders` (name -> `[{shape: sphere, p, r}]` or `[{shape: box, p, q, half}]`).
+
+`Corpo -> Zonas do corpo` edits the body zones on a 1.70 m figure (eyes at the origin):
+radar tablet, backpack, face (take a worn item off), mouth, face use (put on / to the eye),
+chest (vest) and the hips (height as a share of the eye height). Stored in `zones`; missing
+zones use vr_inventory.gd's defaults.
+
 ## Frames (same as the game)
 
 - The object sits at the origin in its own frame (metres, Godot axes).
