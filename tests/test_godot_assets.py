@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from godot_assets.formats import Part, inflate, kmd, pcx
 from godot_assets.gltf import convert_model, face_vertices, point, resolve_vertex
-from prepare_godot_assets import stable_id
+from prepare_godot_assets import packed_models, stable_id
 from tests.godot_geometry_fixture import floor_part
 
 
@@ -92,6 +92,27 @@ class AssetConversion(unittest.TestCase):
         )
         self.assertEqual(resolve_vertex([parent, child], 1, 0), (0, (100, 200, 300)))
         self.assertEqual(point((100, 200, 300)), (0.1, -0.2, -0.3))
+
+    def test_packed_zmd_models_rebase_onto_shared_region(self):
+        def part(vertex_offset, index_offset):
+            fields = [0] * 22
+            fields[1], fields[11], fields[12] = 1, -1, -1
+            fields[13], fields[14], fields[15] = 1, vertex_offset, index_offset
+            return struct.pack("<22i", *fields)
+
+        region = struct.pack("<4h", 1, 2, 3, 0) + struct.pack("<4h", 4, 5, 6, 0) + bytes(4) + bytes(4)
+        packs = b""
+        for model, vertices in ((0x133A, 0), (0x679A, 8)):
+            packs += struct.pack("<I2i6i", model, 1, 1, *[0] * 6) + part(vertices, 16 + (vertices // 2))
+        archive = struct.pack("<4I", 0x61444D4B, 2, len(packs), len(region)) + packs + region
+        models = packed_models(archive)
+        self.assertEqual([(name, offset) for name, offset, _ in models], [("133a.k", 20), ("679a.k", 144)])
+        for (_, _, image), expected in zip(models, ((1, 2, 3, 0), (4, 5, 6, 0))):
+            count, parts = kmd(image)
+            self.assertEqual(count, 1)
+            self.assertEqual(parts[0].vertices, [expected])
+        with self.assertRaises(ValueError):
+            packed_models(archive[:-1])
 
     def test_stage_namespace_disambiguates_legacy_hash(self):
         self.assertNotEqual(stable_id("s00a", "1234.k"), stable_id("s01a", "1234.k"))

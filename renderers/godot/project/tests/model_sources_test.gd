@@ -38,6 +38,12 @@ func _initialize() -> void:
 	data.encode_u32(4, 25 * 65536 + 8)
 	check(sources.apply(data).is_empty(), "Archive declaration rejected")
 	check("archive/subresource" in sources.validate(ID, {"sha256": "ab".repeat(32)}), "Archive was silently treated as standalone KMD")
+	check(sources.validate(ID, {"sha256": "ab".repeat(32), "archive": "0008.z", "archiveOffset": 1}).is_empty(), "Prepared packed model rejected")
+	check("archive/subresource" in sources.validate(ID, {"sha256": "ab".repeat(32), "archive": "0009.z", "archiveOffset": 1}), "Packed model from another archive accepted")
+	check("archive/subresource" in sources.validate(ID, {"sha256": "ab".repeat(32), "archive": "0008.z", "archiveOffset": 20}), "Packed model at another offset accepted")
+	check("differs" in sources.validate(ID, {"sha256": "cd".repeat(32), "archive": "0008.z", "archiveOffset": 1}), "Different archive content accepted")
+	data = packet()
+	check(sources.apply(data).is_empty() and "differs" in sources.validate(ID, {"sha256": "ab".repeat(32), "archive": "0008.z", "archiveOffset": 0}), "Standalone source matched a packed entry")
 	data = packet()
 	data[16] = 47
 	check(not sources.apply(data).is_empty(), "Invalid stage accepted")

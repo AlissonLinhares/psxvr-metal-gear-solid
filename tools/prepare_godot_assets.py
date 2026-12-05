@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import struct
 from pathlib import Path
 
 from godot_assets.actor_declarations import actor_declarations
@@ -37,13 +38,54 @@ def stage_payloads(stage_dir, stage):
     resources = {}
     with stage_dir.open("rb") as handle:
         for item in list_assets(stage_dir, stage):
-            if item.identity[-1] not in "kpgl":
+            if item.identity[-1] not in "kpglz":
                 continue
             payload = read_at(handle, item.offset, item.size, stage_dir.stat().st_size)
             if item.identity in resources and payload != resources[item.identity]:
                 raise ValueError(f"Conflicting resource {stage}/{item.identity}")
             resources[item.identity] = payload
     return resources
+
+
+def packed_models(archive: bytes) -> list[tuple[str, int, bytes]]:
+    """Split a .z (DG_ZMD_DEF) archive into standalone KMD images.
+
+    Packed definitions share one data region that the native loader relocates
+    against the first pack entry plus vert_offset (DG_LoadInitKmdar); each
+    returned image holds one definition followed by that region, rebased the
+    way DG_LoadInitKmd expects. The offset is the definition's position in
+    the archive, as the native model source declaration reports it.
+    """
+    if len(archive) < 16:
+        raise ValueError("Truncated ZMD archive")
+    _, count, region, body = struct.unpack_from("<4I", archive, 0)
+    region += 16
+    if not 0 < count <= 256 or region + body != len(archive):
+        raise ValueError("Invalid ZMD archive header")
+    data = archive[region:]
+    models, cursor = [], 16
+    for _ in range(count):
+        if cursor + 36 > region:
+            raise ValueError("ZMD pack entry overlaps its data region")
+        model, _, extended = struct.unpack_from("<I2i", archive, cursor)
+        if not 0 < extended <= 256:
+            raise ValueError("Invalid ZMD part count")
+        size = 32 + extended * 88
+        definition = bytearray(archive[cursor + 4 : cursor + 4 + size])
+        if len(definition) != size or cursor + 4 + size > region:
+            raise ValueError("Truncated ZMD definition")
+        for part in range(extended):
+            base = 32 + part * 88
+            for field in (14, 15, 17, 18, 19, 20):
+                at = base + field * 4
+                value = struct.unpack_from("<i", definition, at)[0]
+                if field == 14 or value:
+                    struct.pack_into("<i", definition, at, value + size)
+        models.append((f"{model & 0xFFFF:04x}.k", cursor + 4, bytes(definition) + data))
+        cursor += 4 + size
+    if cursor != region:
+        raise ValueError("ZMD definitions do not end at the data region")
+    return models
 
 
 def convert_stage(stage_dir, stage, output, shared_textures, disc=1):
@@ -90,6 +132,7 @@ def convert_stage(stage_dir, stage, output, shared_textures, disc=1):
             "sha256": hashlib.sha256(payload).hexdigest(),
             **details,
         }
+    assets.update(convert_packed_models(stage, resources, destination, textures, disc, assets))
     print(f"{stage}: {len(assets)} converted assets", flush=True)
     script = resources.get("ea54.g")
     models = map_models(script) if script is not None else []
@@ -107,6 +150,29 @@ def convert_stage(stage_dir, stage, output, shared_textures, disc=1):
     return assets, textures, layout
 
 
+def convert_packed_models(stage, resources, destination, textures, disc, existing):
+    assets = {}
+    for archive, payload in sorted(resources.items()):
+        if not archive.endswith(".z"):
+            continue
+        source = hashlib.sha256(payload).hexdigest()
+        for identity, offset, image in packed_models(payload):
+            key = stable_id(stage, identity, disc)
+            if key in existing or key in assets:
+                raise ValueError(f"Packed model duplicates {stage}/{identity}")
+            count, parts = kmd(image)
+            details = convert_model(key, count, parts, textures, destination / f"{identity}.gltf")
+            assets[key] = {
+                "kind": "model",
+                "path": f"{stage}/{identity}.gltf",
+                "sha256": source,
+                "archive": archive,
+                "archiveOffset": offset,
+                **details,
+            }
+    return assets
+
+
 def prepare(
     content,
     output=None,
@@ -114,8 +180,9 @@ def prepare(
     cinematics_only=False,
     ui_only=False,
     declarations_only=False,
+    packed_only=False,
 ):
-    if sum((cinematics_only, ui_only, declarations_only)) > 1:
+    if sum((cinematics_only, ui_only, declarations_only, packed_only)) > 1:
         raise ValueError("Choose one incremental preparation mode")
     content = content.resolve(strict=True)
     receipt = json.loads((content / "manifest.json").read_text(encoding="utf-8"))
@@ -137,13 +204,36 @@ def prepare(
     if hashlib.sha256(source.read_bytes()).hexdigest() != expected:
         raise ValueError("STAGE.DIR differs from its disc import receipt")
     output.mkdir(parents=True, exist_ok=True)
-    if cinematics_only or ui_only or declarations_only:
+    if cinematics_only or ui_only or declarations_only or packed_only:
         manifest = json.loads((output / "catalog.json").read_text(encoding="utf-8"))
         if manifest.get("disc") != disc or manifest.get("stageDirSha256") != expected:
             raise ValueError(
                 "Prepare matching map assets before incremental preparation"
             )
-        if declarations_only:
+        if packed_only:
+            added = {}
+            for stage in list(manifest["maps"]) if stages is None else stages:
+                resources = stage_payloads(source, stage)
+                if not any(name.endswith(".z") for name in resources):
+                    continue
+                textures = {}
+                for scope, base in (("init", "../init/"), (stage, "")):
+                    prefix = stable_id(scope, "", disc)
+                    for key, asset in manifest["assets"].items():
+                        if asset["kind"] == "texture" and key.startswith(prefix):
+                            texture_id = key[len(prefix) :][:4]
+                            texture = dict(asset)
+                            texture["uri"] = f"{base}textures/{texture_id}.png"
+                            textures[texture_id] = texture
+                existing = {k: v for k, v in manifest["assets"].items() if not v.get("archive")}
+                added.update(convert_packed_models(stage, resources, output / stage, textures, disc, existing))
+            stamp_assets(output, added)
+            manifest["assets"].update(added)
+            pending = output / "catalog.json.pending"
+            pending.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+            pending.replace(output / "catalog.json")
+            print(f"Prepared {len(added)} packed models: {output}")
+        elif declarations_only:
             stages = list(manifest["maps"]) if stages is None else stages
             for stage in stages:
                 if stage not in manifest["maps"]:
@@ -234,6 +324,11 @@ if __name__ == "__main__":
         help="Add local clip previews to an existing matching map cache",
     )
     incremental.add_argument(
+        "--packed-models-only",
+        action="store_true",
+        help="Add models packed in .z archives to an existing matching map cache",
+    )
+    incremental.add_argument(
         "--ui-only",
         action="store_true",
         help="Add original UI resources to an existing matching map cache",
@@ -251,4 +346,5 @@ if __name__ == "__main__":
         options.cinematics_only,
         options.ui_only,
         options.declarations_only,
+        options.packed_models_only,
     )

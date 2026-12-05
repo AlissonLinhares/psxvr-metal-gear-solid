@@ -33,7 +33,12 @@ func validate(identity: String, asset: Dictionary) -> String:
 	if not models.has(identity): return "Missing native model source: " + identity
 	var record: Dictionary = models[identity]
 	if (record.source >> 16) + 97 != 107:
-		return "Packed model needs prepared archive/subresource provenance: " + identity
+		# Packed (.z) definition: the prepared entry names its archive and offset.
+		var archive := "%04x.z" % (record.source & 65535)
+		if asset.get("archive", "") != archive or int(asset.get("archiveOffset", -1)) != record.offset:
+			return "Packed model needs prepared archive/subresource provenance: " + identity
+	elif asset.has("archive"):
+		return "Native model source differs from prepared content: " + identity
 	if asset.get("sha256", "") != record.sha256:
 		return "Native model source differs from prepared content: " + identity
 	verified_models[identity] = record.sha256
