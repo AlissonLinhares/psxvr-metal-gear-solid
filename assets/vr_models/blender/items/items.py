@@ -538,7 +538,13 @@ def keycard(color, notch=False):
         # Magnetic stripe across the top of the front face (and the back, as on real cards).
         parts.append(_box("Stripe", (-0.0428, 0.0003, 0.040), (0.0428, 0.0008, 0.049), "polymer"))
         parts.append(_box("StripeBack", (-0.0428, -0.0008, 0.040), (0.0428, -0.0003, 0.049), "polymer"))
-        parts.append(kit.text("Label", "CARD KEY LV1", (0.008, 0.0006, 0.027), 0.0075, 0.0002, "polymer", rotation=(math.radians(90), 0, math.radians(180))))
+        # One label per card level (LV1..LV7), separate objects: the game shows the one it owns
+        # (vr_items.gd show_card_level); only Level1 is rendered in the preview.
+        labels = [kit.text("Level%d" % level, "CARD KEY LV%d" % level, (0.008, 0.0006, 0.027), 0.0075, 0.0002, "polymer", rotation=(math.radians(90), 0, math.radians(180)))
+                  for level in range(1, 8)]
+        for label in labels[1:]:
+            label.hide_render = True
+        return [kit.join("Keycard", *parts)] + labels
     return [kit.join("Keycard", *parts)]
 
 def medicine():

@@ -3,6 +3,7 @@
 #include "mgs_vr.h"
 #include "mgs_vr_record.h"
 #include "mgs_bonus_items.h"
+#include "mgs_game_options.h"
 #include "transport.h"
 #include "game/game.h"
 #include "libhzd/libhzd.h"
@@ -85,7 +86,9 @@ static void ReceivePose(const void *data)
         return;
     }
     pose.flags = reply.flags;
-    MgsVrRecordAudio(reply.flags & MGS_VR_RECORD ? reply.flags >> 16 : 0u);
+    MgsVrRecordAudio(reply.flags & MGS_VR_RECORD ? (reply.flags >> 16) & 0x3fffu : 0u);
+    MgsGameOptionsSetHolsteredCard((reply.flags & MGS_VR_CARD_HOLSTERED) != 0);
+    MgsGameOptionsSetHolsteredHandkerchief((reply.flags & MGS_VR_HANDKERCHIEF_HOLSTERED) != 0);
     memcpy(pose.forward, reply.forward, sizeof(pose.forward));
     memcpy(pose.move, reply.move, sizeof(pose.move));
     memcpy(pose.stick, reply.stick, sizeof(pose.stick));

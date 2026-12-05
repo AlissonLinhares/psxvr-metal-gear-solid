@@ -62,6 +62,17 @@ int main(void)
     const char unrelated[] = {0x11, 0, 0, 0x1e};
     assert(MgsAutoCardOperand(unrelated, 10, IT_Card) == 10);
     assert(MgsAutoCardOperand(NULL, 10, IT_Card) == 10);
+    MgsGameOptionsConfigure(0);
+    GM_CardFlag = 6;
+    MgsGameOptionsSetHolsteredCard(1);
+    assert(compare_item(IT_Card, 9, 0) && !compare_item(IT_Card, 10, 0));
+    MgsGameOptionsSetHolsteredCard(0);
+    assert(!compare_item(IT_Card, 9, 0));
+    assert(MgsDogItem(IT_Stealth) == IT_Stealth);
+    MgsGameOptionsSetHolsteredHandkerchief(1);
+    assert(MgsDogItem(IT_Stealth) == IT_Handkerchief && GM_Item == IT_Stealth);
+    MgsGameOptionsSetHolsteredHandkerchief(0);
+    assert(MgsDogItem(IT_Box1) == IT_Box1);
     puts("Auto-card expressions preserve other equipment, ownership and card level.");
     return 0;
 }

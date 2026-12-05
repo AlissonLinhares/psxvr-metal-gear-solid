@@ -205,7 +205,8 @@
         "patches/mgs-vr-boss-cameras.patch",
         "patches/mgs-vr-punch-damage.patch",
         "patches/mgs-vr-torture.patch",
-        "patches/mgs-vr-rasen-stairs.patch"
+        "patches/mgs-vr-rasen-stairs.patch",
+        "patches/mgs-vr-handkerchief.patch"
       ]
     },
     {

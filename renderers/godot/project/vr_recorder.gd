@@ -13,7 +13,7 @@ extends Node
 ## wall-clock time.
 ##
 ## The game audio is written by the native side while the reply carries MGS_VR_RECORD with
-## the part number in the upper 16 bits (src/mgs_vr_record.c); the encoder of that part reads
+## the part number in bits 16..29 (src/mgs_vr_record.c); the encoder of that part reads
 ## it as it grows and puts it in the same MP4.
 ## MGS_VR_ENCODER: mgs-vr-encoder.exe (set by the launcher).
 
@@ -183,7 +183,8 @@ func _fit_lens(interface: XRInterface) -> void:
 func _start_part() -> void:
 	var previous := part
 	part = null
-	part_number = part_number % 65535 + 1
+	# 14 bits of the reply flags (16..29): the two top bits are the holstered card and handkerchief.
+	part_number = part_number % 16383 + 1
 	var next := Part.new()
 	next.number = part_number
 	next.stamp = Time.get_datetime_string_from_system(false, true).replace(":", "-")

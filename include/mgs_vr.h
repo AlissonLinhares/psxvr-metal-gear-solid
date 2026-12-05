@@ -33,8 +33,12 @@ enum {
     MGS_VR_LENS_RAY = 4096u,    /* photo camera at the eye: lob_from = lens, lob_step = direction * zoom */
     MGS_VR_SHUTTER = 8192u,     /* event: the photo camera's shutter was pressed */
     MGS_VR_USE = 16384u,        /* event: an empty hand pulled the trigger (elevator buttons, ...) */
-    MGS_VR_RECORD = 32768u      /* gameplay recording on; flags >> 16 = video part (mgs_vr_record.h) */
+    MGS_VR_RECORD = 32768u      /* gameplay recording on; (flags >> 16) & 0x3fff = video part (mgs_vr_record.h) */
 };
+/* Top pose flag (outside the enum's int range): the card key is in a hip holster, doors take it as equipped. */
+#define MGS_VR_CARD_HOLSTERED 0x80000000u
+/* The handkerchief is in a hip holster: the dogs take it as equipped. */
+#define MGS_VR_HANDKERCHIEF_HOLSTERED 0x40000000u
 
 enum {
     MGS_VR_VIEW_GAMEPLAY = 1u,  /* the first-person gameplay view is driving the camera */

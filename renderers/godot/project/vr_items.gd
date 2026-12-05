@@ -48,6 +48,18 @@ func load_model(name: String, layer: int) -> Node3D:
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return model
 
+## The card key's model holds one label per level (meshes "Level1".."Level7", items.py
+## keycard): shows the one for the level the player owns (GM_Items[IT_Card]).
+const CARD := 17
+## The handkerchief (Sniper Wolf's): holstered, the dogs take it as equipped.
+const HANDKERCHIEF := 22
+const CARD_LEVELS := 7
+static func show_card_level(model: Node, level: int) -> void:
+	var shown := clampi(level, 1, CARD_LEVELS)
+	for index in range(1, CARD_LEVELS + 1):
+		var label := model.find_child("Level%d" % index, true, false) as Node3D
+		if label != null: label.visible = index == shown
+
 ## Tablet display rectangle in the tablet's frame: centre and half size (x, y).
 static func tablet_screen(model: Node3D) -> Dictionary:
 	var centre := model.find_child("Screen", true, false) as Node3D
