@@ -1,7 +1,11 @@
 extends Node3D
-## Animated VR hand (CC0 Godot XR Tools glove, see vr_hands_LICENSE.md).
-## Trigger curls the index finger; grip curls the other fingers and the thumb,
-## blending between the open ("Grip 5") and closed ("Grip") poses per bone.
+## Animated VR hand: the CC0 Godot XR Tools glove covering the fingertips and a baked
+## black tactical-glove texture (assets/vr_models/blender/hands, see vr_hands_LICENSE.md).
+## Free hands follow the controller's finger sensors like modern VR games (set_tracking): the
+## index rests on the trigger and curls with it or points when lifted off, the thumb rests on
+## the buttons / stick / thumb rest or lifts (thumbs up), the other three fingers follow the
+## grip. Each finger blends between the open ("Grip 5") and closed ("Grip") poses per bone.
+## Holding something (hold_pose / hold_fingers) overrides all of this with the grip pose.
 
 # Same layout as godot-nxr: the glove model sits 0.1606 m along the hand node's Z, and the
 # hand node rests at nxr's controller offset (set_rest). Poses can snap the hand node onto a
@@ -13,10 +17,20 @@ const OFFSET := Vector3(0.0, 0.0, 0.160566)
 const REST_RIGHT := Transform3D(Basis(Vector3(0.96266, -0.132707, 0.235956), Vector3(0.0989945, 0.983804, 0.149432), Vector3(-0.251965, -0.120494, 0.960206)), Vector3(0, -0.048, 0))
 const REST_LEFT := Transform3D(Basis(Vector3(0.96266, 0.132707, -0.235956), Vector3(-0.0989945, 0.983804, 0.149432), Vector3(0.251965, -0.120494, 0.960206)), Vector3(0, -0.048, 0))
 
+# Finger curl blend per finger group (0 open .. 1 closed).
+enum { FINGER_OTHER, FINGER_INDEX, FINGER_THUMB }
+# Index resting on the trigger without pulling it; thumb resting on the controller's face,
+# open hand (it closes all the way with the grip).
+const INDEX_ON_TRIGGER := 0.3
+const THUMB_DOWN_OPEN := 0.55
+# Curl speed (full range per second) so touches lift and land smoothly instead of snapping.
+const CURL_SPEED := 9.0
+
 var skeleton: Skeleton3D
 var bones: Dictionary = {}
 var trigger := 0.0
 var grip := 0.0
+var thumb := 0.0
 var rest := Transform3D.IDENTITY
 var posed: Animation
 var hand_side := "right"
@@ -32,10 +46,13 @@ var posed_fingers: Dictionary = {}
 var claimed := false
 # Stealth camouflage: the gloves fade into the game's see-through cloak (camouflage.gdshader).
 const CLOAK_FADE := 0.4
+# Nylon of the glove (glove.py TONES fabric), the cloak's base colour.
+const GLOVE_TINT := Color(0.18, 0.196, 0.224)
 var glove_material: StandardMaterial3D
 var cloak_material: ShaderMaterial
 var cloak := 0.0
 var glove_meshes: Array = []
+var legacy_material: StandardMaterial3D
 
 func load_hand(side: String, layer: int) -> String:
 	var path := "res://vr_hand_%s.gltf" % side
@@ -58,16 +75,29 @@ func load_hand(side: String, layer: int) -> String:
 	var palm := skeleton.find_bone("Palm_R" if side == "right" else "Palm_L")
 	var palm_point := model.transform * (skeleton.get_bone_global_rest(palm).origin if palm >= 0 else Vector3.ZERO)
 	palm_in_controller = rest * palm_point
+	# The glove's own materials when the model has them; the old dark grey otherwise.
+	# glove_material is only the cloak's base tint.
 	var material := StandardMaterial3D.new()
-	# Snake's dark tactical gloves.
-	material.albedo_color = Color(0.11, 0.12, 0.12)
+	material.albedo_color = GLOVE_TINT
 	material.roughness = 0.85
 	glove_material = material
 	for mesh in model.find_children("*", "MeshInstance3D", true, false):
 		mesh.layers = layer
-		mesh.material_override = material
 		glove_meshes.append(mesh)
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var surfaces: Mesh = (mesh as MeshInstance3D).mesh
+		for surface in surfaces.get_surface_count():
+			var surface_material := surfaces.surface_get_material(surface) as StandardMaterial3D
+			if surface_material == null:
+				# A glove model without materials (the old XR Tools glove): the old flat dark grey.
+				if legacy_material == null:
+					legacy_material = StandardMaterial3D.new()
+					legacy_material.albedo_color = Color(0.11, 0.12, 0.12)
+					legacy_material.roughness = 0.85
+				surfaces.surface_set_material(surface, legacy_material)
+				continue
+			# The wrist opening's lining disc is seen from both sides.
+			if surface_material.resource_name.contains("lining"): surface_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var open := load("res://vr_hand_%s_open.res" % side) as Animation
 	var closed := load("res://vr_hand_%s_closed.res" % side) as Animation
 	if open == null or closed == null:
@@ -78,9 +108,10 @@ func load_hand(side: String, layer: int) -> String:
 		var bone := skeleton.find_bone(String(track_path.get_subname(0)))
 		var closed_track := closed.find_track(track_path, Animation.TYPE_ROTATION_3D)
 		if bone < 0 or closed_track < 0: continue
+		var bone_name := skeleton.get_bone_name(bone)
+		var finger := FINGER_INDEX if bone_name.begins_with("Index") else FINGER_THUMB if bone_name.begins_with("Thumb") else FINGER_OTHER
 		bones[bone] = [open.rotation_track_interpolate(track, 0.0),
-			closed.rotation_track_interpolate(closed_track, 0.0),
-			skeleton.get_bone_name(bone).begins_with("Index")]
+			closed.rotation_track_interpolate(closed_track, 0.0), finger]
 	_apply()
 	return ""
 
@@ -98,6 +129,7 @@ func hold_pose(pose: Transform3D, animation: Animation) -> void:
 	if animation == null or hand_side != "right":
 		trigger = 1.0
 		grip = 1.0
+		thumb = 1.0
 		_apply()
 		return
 	for track in animation.get_track_count():
@@ -147,14 +179,14 @@ func set_cloak(on: bool, delta: float) -> void:
 	if cloak_material == null:
 		cloak_material = ShaderMaterial.new()
 		cloak_material.shader = preload("res://camouflage.gdshader")
-		cloak_material.set_shader_parameter("base_color", glove_material.albedo_color if glove_material != null else Color(0.11, 0.12, 0.12))
+		cloak_material.set_shader_parameter("base_color", glove_material.albedo_color if glove_material != null else GLOVE_TINT)
 		cloak_material.set_shader_parameter("distortion", 0.04)
 		cloak_material.set_shader_parameter("tint_color", Color(0.75, 0.9, 1.0))
 		cloak_material.set_shader_parameter("tint_strength", 0.35)
 		cloak_material.set_shader_parameter("rim_energy", 0.5)
 		cloak_material.set_shader_parameter("rim_power", 2.5)
 	cloak_material.set_shader_parameter("camouflage_amount", cloak)
-	var material: Material = cloak_material if cloak > 0.0 else glove_material
+	var material: Material = cloak_material if cloak > 0.0 else null
 	for mesh in glove_meshes:
 		if (mesh as MeshInstance3D).material_override != material: (mesh as MeshInstance3D).material_override = material
 
@@ -172,13 +204,35 @@ func release_pose() -> void:
 	skeleton.reset_bone_poses()
 	_apply()
 
+## Finger targets from the controller sensors: trigger / grip values (0..1), index finger on
+## the trigger (capacitive touch) and thumb on the face buttons, stick or thumb rest.
+static func finger_targets(trigger_value: float, grip_value: float, index_touch: bool, thumb_touch: bool) -> Vector3:
+	trigger_value = clampf(trigger_value, 0.0, 1.0)
+	grip_value = clampf(grip_value, 0.0, 1.0)
+	# A pulled trigger always means the finger is on it (some runtimes report no touch).
+	var index := lerpf(INDEX_ON_TRIGGER, 1.0, trigger_value) if index_touch or trigger_value > 0.02 else 0.0
+	var thumb_target := lerpf(THUMB_DOWN_OPEN, 1.0, grip_value) if thumb_touch else 0.0
+	return Vector3(index, grip_value, thumb_target)
+
+## Free hand: the fingers move towards what the controller sensors say (see finger_targets).
+## A held object keeps its grip pose; the fingers pick up from there when it is let go.
+func set_tracking(trigger_value: float, grip_value: float, index_touch: bool, thumb_touch: bool, delta: float) -> void:
+	var target := finger_targets(trigger_value, grip_value, index_touch, thumb_touch)
+	if holding: return
+	var step := CURL_SPEED * maxf(delta, 0.0)
+	var next := Vector3(move_toward(trigger, target.x, step), move_toward(grip, target.y, step), move_toward(thumb, target.z, step))
+	if next.is_equal_approx(Vector3(trigger, grip, thumb)): return
+	trigger = next.x
+	grip = next.y
+	thumb = next.z
+	_apply()
+
+## Old two-axis curl (trigger -> index, grip -> the rest), snapped at once.
 func set_curl(next_trigger: float, next_grip: float) -> void:
 	if holding: return
-	next_trigger = clampf(next_trigger, 0.0, 1.0)
-	next_grip = clampf(next_grip, 0.0, 1.0)
-	if is_equal_approx(next_trigger, trigger) and is_equal_approx(next_grip, grip): return
-	trigger = next_trigger
-	grip = next_grip
+	trigger = clampf(next_trigger, 0.0, 1.0)
+	grip = clampf(next_grip, 0.0, 1.0)
+	thumb = grip
 	_apply()
 
 func _apply() -> void:
@@ -186,4 +240,5 @@ func _apply() -> void:
 		var entry: Array = bones[bone]
 		var open_rotation: Quaternion = entry[0]
 		var closed_rotation: Quaternion = entry[1]
-		skeleton.set_bone_pose_rotation(bone, open_rotation.slerp(closed_rotation, trigger if entry[2] else grip))
+		var weight: float = trigger if entry[2] == FINGER_INDEX else thumb if entry[2] == FINGER_THUMB else grip
+		skeleton.set_bone_pose_rotation(bone, open_rotation.slerp(closed_rotation, weight))

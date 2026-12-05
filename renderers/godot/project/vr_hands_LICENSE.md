@@ -3,6 +3,8 @@
 vr_hand_*.gltf and vr_hand_*_open/closed.res come from the Godot XR Tools hand models
 as redistributed by godot-nxr (https://github.com/stumpynub/godot-nxr, addons/nxr/assets/hands):
 Hand_Glove_low_L/R.gltf and the 'Grip 5' (open) / 'Grip' (closed) poses.
+The glTF meshes were modified for this project (leather extended over the fingertips, new UVs
+and a baked tactical-glove texture): assets/vr_models/blender/hands/README.md.
 Author: DigitalN8m4r3 (Miodrag Sejic). License: CC0 1.0 Universal (public domain), below.
 
 To the extent possible under law, DigitalN8m4r3 aka Miodrag Sejic
