@@ -4,6 +4,8 @@ var session_id := PackedByteArray()
 var pending: Dictionary = {}
 var current: Dictionary = {}
 var description := preload("res://subtitles_state.gd").new()
+## The last panel decode_panels refused (for the error message).
+var rejected := {}
 
 func decode_panels(data: PackedByteArray, count: int) -> Array[Dictionary]:
 	var panels: Array[Dictionary] = []
@@ -17,17 +19,24 @@ func decode_panels(data: PackedByteArray, count: int) -> Array[Dictionary]:
 			"magazine_max": data.decode_s32(offset + 40), "burst": data.decode_s32(offset + 44)}
 		var name := data.slice(offset + 48, offset + 80)
 		var end := name.find(0)
-		if end < 0: return []
+		if end < 0: return _reject(panel)
 		for byte in name.slice(0, end):
-			if byte < 32 or byte > 126: return []
+			if byte < 32 or byte > 126: return _reject(panel)
 		panel.name = name.slice(0, end).get_string_from_ascii()
-		if panel.side > 1 or panel.id < -1 or panel.id > (23 if panel.side == 0 else 9): return []
-		if panel.icon > 32 or panel.flags & ~255 or panel.magazine_max < 0 or panel.magazine_max > 100: return []
-		if panel.id >= 0 and panel.icon == 0: return []
-		if absf(panel.position.x) > 32768 or absf(panel.position.y) > 32768: return []
-		if panel.magazine < 0 or panel.magazine > panel.magazine_max or panel.burst not in [0, 3]: return []
+		if panel.side > 1 or panel.id < -1 or panel.id > (23 if panel.side == 0 else 9): return _reject(panel)
+		if panel.icon > 32 or panel.flags & ~255 or panel.magazine_max < 0 or panel.magazine_max > 100: return _reject(panel)
+		if panel.id >= 0 and panel.icon == 0: return _reject(panel)
+		if absf(panel.position.x) > 32768 or absf(panel.position.y) > 32768: return _reject(panel)
+		if panel.burst not in [0, 3]: return _reject(panel)
+		# The bandana refills GM_Magazine to the size it saw last (native bandana.c), which can be
+		# the previous gun's larger magazine for a frame: show it full instead of ending the game.
+		panel.magazine = clampi(panel.magazine, 0, panel.magazine_max)
 		panels.append(panel)
 	return panels
+
+func _reject(panel: Dictionary) -> Array[Dictionary]:
+	rejected = panel
+	return []
 
 func apply(data: PackedByteArray, context: Dictionary) -> String:
 	if data.size() < 176 or data.decode_u32(0) != 1 or data.decode_u32(12) != 80: return "Invalid inventory schema or stride"
@@ -40,7 +49,7 @@ func apply(data: PackedByteArray, context: Dictionary) -> String:
 	var shape := data.decode_u32(16)
 	if shape != 0xffffffff and shape > 2: return "Invalid PAL key state"
 	var panels := decode_panels(data, count)
-	if panels.size() != count: return "Invalid inventory panel"
+	if panels.size() != count: return "Invalid inventory panel %s" % rejected
 	var text := data.slice(48,176)
 	text.append_array(data.slice(176 + count * 80))
 	if text.decode_u32(40) > 1: return "Invalid inventory description side"
