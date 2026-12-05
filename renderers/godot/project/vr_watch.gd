@@ -17,6 +17,7 @@ extends Node3D
 ## MGS_VR_WATCH=0 turns it off.
 
 const VrItems = preload("res://vr_items.gd")
+const VrPerf = preload("res://vr_perf.gd")
 const MODEL := "watch"
 const DISPLAY_SIZE := Vector2i(460, 360)   # 10 px per mm of the 46 x 36 mm glass
 # Watch frame in the Wrist_L bone frame: bone +Y runs to the fingers, +Z to the thumb and
@@ -83,6 +84,11 @@ func set_status(state: Dictionary, hud: bool) -> void:
 	display.set_bars(state.get("bars", []) if hud and state.get("active", false) else [], hud)
 
 func _process(delta: float) -> void:
+	var started := Time.get_ticks_usec()
+	_process_watch(delta)
+	VrPerf.add("watch", started)
+
+func _process_watch(delta: float) -> void:
 	var look := 0.0
 	if head != null and is_inside_tree():
 		var face := global_transform.basis.y.normalized()

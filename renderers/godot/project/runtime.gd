@@ -76,6 +76,7 @@ var startup_screen: StartupScreen
 var preparing_scene := false
 var render_schedule := preload("res://render_schedule.gd").new()
 const VrRig = preload("res://vr_rig.gd")
+const VrPerf = preload("res://vr_perf.gd")
 var vr: VrRig
 # VR composes with the latest world render instead of waiting for a whole OpenXR frame;
 # this records the world viewport state that render belongs to.
@@ -938,7 +939,9 @@ func send_reply(operation: int, result: PackedByteArray) -> void:
 # positional shadows and at half internal scale. VR uses a cheaper soft shadow filter
 # (stereo Ultra is expensive). The headset resolution is not scaled: resizing the XR
 # viewport's 3D buffers at runtime corrupts its draw lists in Godot 4.8 beta (seen on the
-# Quest 3 at 2064x2208 per eye). With the debug overlay on, the log gets one MGS_VR_PERF line every ~10 s.
+# Quest 3 at 2064x2208 per eye). The log gets one MGS_VR_PERF line every ~7 s (VR_PERF_FRAMES): the
+# frame times, late frames (missed the headset budget), each viewport's render time, and
+# "parts" = CPU ms avg/max per frame of each VR part (vr_perf.gd), costliest first.
 const VR_FLAT_SCALE := 0.5
 var vr_xr_budget_ms := 1000.0 / 90.0
 const VR_SHADOW_QUALITY := RenderingServer.SHADOW_QUALITY_SOFT_LOW
@@ -948,6 +951,7 @@ var vr_flat_saved := {}
 var vr_perf_frames := 0
 var vr_perf_time := 0.0
 var vr_perf_max := 0.0
+var vr_perf_late := 0
 var vr_perf_batches := 0
 var vr_perf_measured: Array[RID] = []
 var vr_profile_ready := false
@@ -980,13 +984,16 @@ func _update_vr_profile(delta: float) -> void:
 			metadata_viewport.positional_shadow_atlas_size = vr_flat_saved.meta_atlas
 			world_viewport.scaling_3d_scale = vr_flat_saved.scale
 			metadata_viewport.scaling_3d_scale = vr_flat_saved.meta_scale
-	if not debug_panel.visible: return
+	VrPerf.end_frame()
 	vr_perf_frames += 1
 	vr_perf_time += delta
 	vr_perf_max = maxf(vr_perf_max, delta)
+	if delta * 1000.0 > vr_xr_budget_ms * 1.5: vr_perf_late += 1
 	if vr_perf_frames % VR_PERF_FRAMES != 0: return
 	var lines: Array[String] = []
-	for viewport: Viewport in get_tree().root.find_children("*", "SubViewport", true, false):
+	var viewports: Array[Viewport] = [get_tree().root]
+	for viewport: Viewport in get_tree().root.find_children("*", "SubViewport", true, false): viewports.append(viewport)
+	for viewport: Viewport in viewports:
 		var rid := viewport.get_viewport_rid()
 		if not rid in vr_perf_measured:
 			RenderingServer.viewport_set_measure_render_time(rid, true)
@@ -1003,16 +1010,17 @@ func _update_vr_profile(delta: float) -> void:
 		if light.shadow_enabled:
 			var kind := light.get_class()
 			shadowed[kind] = shadowed.get(kind, 0) + 1
-	print("MGS_VR_PERF godot frame avg %.2f ms max %.2f ms (%.1f fps) budget %.2f ms native_frames=%d scene_cpu %.2f ms flat_cheap=%d stage=%s draws=%d objects=%d primitives=%d lights=%d shadowed=%s | %s" % [
+	print("MGS_VR_PERF godot frame avg %.2f ms max %.2f ms (%.1f fps) budget %.2f ms late=%d native_frames=%d scene_cpu %.2f ms flat_cheap=%d stage=%s draws=%d objects=%d primitives=%d lights=%d shadowed=%s process %.2f ms | %s | parts %s" % [
 		vr_perf_time / VR_PERF_FRAMES * 1000.0, vr_perf_max * 1000.0, VR_PERF_FRAMES / maxf(vr_perf_time, 0.001),
-		vr_xr_budget_ms, frame_number - vr_perf_batches, scene_update_ms, vr_flat_cheap, scene_view.scene_stage,
+		vr_xr_budget_ms, vr_perf_late, frame_number - vr_perf_batches, scene_update_ms, vr_flat_cheap, scene_view.scene_stage,
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
-		lights, shadowed, "; ".join(lines)])
+		lights, shadowed, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, "; ".join(lines), VrPerf.report(VR_PERF_FRAMES)])
 	vr_perf_batches = frame_number
 	vr_perf_time = 0.0
 	vr_perf_max = 0.0
+	vr_perf_late = 0
 
 # Fixed once, before the XR viewport enters the tree and allocates its buffers (resizing
 # them later corrupts draw lists in Godot 4.8 beta). A Quest 3 asks for 2064x2208 per eye at

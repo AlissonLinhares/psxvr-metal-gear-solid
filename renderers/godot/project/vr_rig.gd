@@ -73,6 +73,7 @@ const VrGrips = preload("res://vr_grips.gd")
 const VrGuns = preload("res://vr_guns.gd")
 const VrWatch = preload("res://vr_watch.gd")
 const VrRecorder = preload("res://vr_recorder.gd")
+const VrPerf = preload("res://vr_perf.gd")
 const VrTorture = preload("res://vr_torture.gd")
 const DEAD_ZONE := 0.15
 # Cinema screen only: how far the head may lean from its centre before the centre follows.
@@ -620,6 +621,11 @@ func _apply_recenter(gameplay: bool) -> void:
 
 func _process(delta: float) -> void:
 	if interface == null: return
+	var rig_started := Time.get_ticks_usec()
+	_process_rig(delta)
+	VrPerf.add("rig", rig_started)
+
+func _process_rig(delta: float) -> void:
 	var gameplay := (native_flags & VIEW_GAMEPLAY) != 0 and have_eye
 	_update_up()
 	# The torture's eye is fixed: Snake is strapped in and cannot be turned.
@@ -635,9 +641,12 @@ func _process(delta: float) -> void:
 	inventory.set_palms(left_hand.palm_in_controller * scale_now, right_hand.palm_in_controller * scale_now)
 	inventory.world_scale = scale_now
 	weapon_handler.world_up = up
+	var t := Time.get_ticks_usec()
 	effects.update(delta)
+	VrPerf.add("effects", t)
 	inventory.photo_screen = flat_screen if photo_active and gameplay else null
 	_update_buttons(gameplay and not _flat_menu(), delta)
+	t = Time.get_ticks_usec()
 	if gameplay and not previous_gameplay:
 		needs_recenter = true
 		height_samples.clear()
@@ -668,6 +677,7 @@ func _process(delta: float) -> void:
 		horizontal = horizontal.normalized() * MAX_HEAD_OFFSET
 		center = head.transform.origin - Vector3(horizontal.x, offset.y, horizontal.y)
 	_update_follow(gameplay, basis, anchor, Vector3(horizontal.x, 0, horizontal.y))
+	VrPerf.add("follow", t)
 	origin.global_transform = Transform3D(basis, anchor - basis * center)
 	# Ocelot's torture: the view keeps inside Snake's field of view (soft limit, vr_torture.gd).
 	if gameplay and torture_active:
@@ -676,9 +686,13 @@ func _process(delta: float) -> void:
 	var theater := not gameplay or (_flat_menu() and not _photo_on_camera())
 	head.environment = theater_environment if theater else null
 	var world_mask: int = scene_view.camera.cull_mask
+	t = Time.get_ticks_usec()
 	vision.update(not theater, vision_mode, inventory.native_item, vision_tick, origin.world_scale)
+	VrPerf.add("vision", t)
+	t = Time.get_ticks_usec()
 	head.cull_mask = VR_LAYER if theater else (world_mask | VR_LAYER | vision.extra_layers())
 	torture.update(gameplay and torture_active and not theater, head.global_transform, facing, up, origin.world_scale)
+	VrPerf.add("torture", t)
 	var show_screen := theater
 	if show_screen and not screen.visible:
 		# Bring the virtual screen in front of wherever the player is looking now.
@@ -688,7 +702,10 @@ func _process(delta: float) -> void:
 	if screen.visible:
 		var facing_basis := Basis(Vector3.UP, screen_yaw)
 		screen.transform = Transform3D(facing_basis, center + Vector3(0, seated_height, 0) + facing_basis * Vector3(0, 0, -2.2))
-	if recorder != null: recorder.update(delta, head, interface, up)
+	if recorder != null:
+		t = Time.get_ticks_usec()
+		recorder.update(delta, head, interface, up)
+		VrPerf.add("recorder", t)
 
 ## Target: put Snake's latest eye under the player's head, in one jump once the player
 ## stops (or has walked well away). One jump at a time: the next is measured only after Snake
@@ -790,6 +807,7 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 	var now := Time.get_ticks_usec() / 1000000.0
 	var bits := 0
 	gameplay_input = gameplay
+	var t := Time.get_ticks_usec()
 	# Free gloves follow the controllers' finger sensors (vr_hand.gd set_tracking).
 	for pair in [[left_hand, left], [right_hand, right]]:
 		var controller: XRController3D = pair[1]
@@ -797,7 +815,11 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 			_pressed(controller, &"trigger_touch"), _thumb_down(controller), delta)
 	# Gun, items and ordnance hold the gloves on their grip poses (vr_grips.json, reloaded
 	# when it changes); a glove nobody holds this frame goes back to the controller curl.
+	VrPerf.add("fingers", t)
+	t = Time.get_ticks_usec()
 	VrGrips.refresh(now)
+	VrPerf.add("grips_json", t)
+	t = Time.get_ticks_usec()
 	left_hand.begin_frame()
 	right_hand.begin_frame()
 	if _pressed(left, &"ax_button"): bits |= PAD_CROSS
@@ -855,16 +877,22 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 		punch_press_until = now + PUNCH_PULSE
 		punch_next_at = punch_press_until + PUNCH_GAP
 	if now < punch_press_until: bits |= PAD_CIRCLE
+	VrPerf.add("buttons", t)
 	_set_weapon_hand()
 	# Ocelot's torture, first-person part: Snake's hands are strapped down. The gloves are hidden
 	# and the hands hold, grab and use nothing (radar, backpack, holsters, guns); fist punches still
 	# resist (Circle). The torture's cinema shots keep the gloves.
 	var hands := gameplay and not torture_active
 	_show_hands(not torture_active)
+	t = Time.get_ticks_usec()
 	weapon_handler.update(hands and inventory.holding_weapon(), now, delta, b and hands)
+	VrPerf.add("weapon", t)
 	# The gun (magazines, slide, support grip) and ordnance (grenade pin, C4 remote) can claim the left hand.
 	var claims := func(side: String) -> bool: return weapon_handler.claims(side) or ordnance.claims(side)
+	t = Time.get_ticks_usec()
 	var hand_bits := inventory.update(hands, now, delta, claims)
+	VrPerf.add("inventory", t)
+	t = Time.get_ticks_usec()
 	_set_weapon_hand()
 	ordnance.update(hands and inventory.holding_weapon(), weapon_handler.weapon, inventory.hand_empty(ordnance.off_side()), now, delta, hands)
 	hand_bits = ordnance.filter(hand_bits, now)
@@ -877,11 +905,14 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 	if not bomb_side.is_empty(): bomb_controller = left if bomb_side == "left" else right
 	if inventory.take_item_thrown(): ordnance.throw_item(now)
 	ordnance.aim_item(bomb_controller, inventory.held_point(bomb_side) if bomb_controller != null else Vector3.ZERO, now)
+	VrPerf.add("ordnance", t)
+	t = Time.get_ticks_usec()
 	left_hand.end_frame()
 	right_hand.end_frame()
 	# Stealth camouflage on: the gloves are see-through too.
 	left_hand.set_cloak(inventory.cloaked(), delta)
 	right_hand.set_cloak(inventory.cloaked(), delta)
+	VrPerf.add("gloves", t)
 	if hand_bits & VrInventory.PadBits.THROW: throw_pending = true
 	bits |= hand_bits & 0xffff
 	var recenter_button := _pressed(right, &"primary_click")
