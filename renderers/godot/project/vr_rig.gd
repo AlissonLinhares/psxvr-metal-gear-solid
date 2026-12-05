@@ -31,6 +31,11 @@ const USE := 16384
 # Launcher "Record gameplay" is on: the native side writes the game audio of the video part
 # in flags >> 16 (vr_recorder.gd).
 const RECORD := 32768
+# The card key sits in a hip holster: doors open as if it were equipped (top bit; the video
+# part above stays below it).
+const CARD_HOLSTERED := 1 << 31
+# The handkerchief sits in a hip holster: the dogs take it as equipped (MGS_VR_HANDKERCHIEF_HOLSTERED).
+const HANDKERCHIEF_HOLSTERED := 1 << 30
 const VIEW_PHOTO := 64
 const VIEW_CALM := 8
 const VIEW_BOTH_RIFLES := 16
@@ -286,6 +291,10 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 	inventory.inventory_art = inventory_art
 	# A readied grenade keeps the weapon drawn until it has left the hand.
 	inventory.keep_weapon = ordnance.keeps_weapon
+	# Hand to hand: the gun passes to the hand at its grip (or support) when the other lets go.
+	inventory.weapon_taker = weapon_handler.takes_over
+	weapon_handler.zone_point = inventory.zone_point
+	weapon_handler.zone_reach = inventory._reach
 	# The suppressor is fitted on the gun in the other hand (yellow guide in front of the barrel).
 	inventory.suppressor_fit = weapon_handler.suppressor_fit
 	inventory.suppressor_hint = weapon_handler.show_suppressor_fit
@@ -464,6 +473,8 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		flags |= USE
 		use_pressed = false
 	if recorder != null and recorder.audio_part() > 0: flags |= RECORD | (recorder.audio_part() << 16)
+	if inventory.card_holstered(): flags |= CARD_HOLSTERED
+	if inventory.holstered(inventory.VrItems.HANDKERCHIEF): flags |= HANDKERCHIEF_HOLSTERED
 	var face := Vector3.ZERO
 	var face_local: Vector3 = inventory.face_direction
 	if face_local == Vector3.ZERO and Time.get_ticks_usec() / 1000000.0 < punch_face_until:
@@ -762,6 +773,13 @@ func _update_turn(delta: float) -> void:
 func _pressed(controller: XRController3D, action: StringName) -> bool:
 	return controller.is_button_pressed(action)
 
+## The thumb rests on the controller: on a face button, the stick or the thumb rest (touch
+## sensors, see openxr_action_map.tres), or presses one of them.
+func _thumb_down(controller: XRController3D) -> bool:
+	for action in [&"ax_touch", &"by_touch", &"primary_touch", &"thumbrest_touch", &"ax_button", &"by_button", &"primary_click", &"menu_button"]:
+		if controller.is_button_pressed(action): return true
+	return false
+
 ## Controls (see docs/VR_MODE.md):
 ##  gameplay: X crouch (Cross), Y Codec (Select), left menu button Start (pause) (any button on the title), A hold = press against the wall,
 ##            B = drop the magazine (see vr_weapon.gd for reloading by hand), fist punches = Circle;
@@ -772,8 +790,11 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 	var now := Time.get_ticks_usec() / 1000000.0
 	var bits := 0
 	gameplay_input = gameplay
-	left_hand.set_curl(left.get_float(&"trigger"), left.get_float(&"grip"))
-	right_hand.set_curl(right.get_float(&"trigger"), right.get_float(&"grip"))
+	# Free gloves follow the controllers' finger sensors (vr_hand.gd set_tracking).
+	for pair in [[left_hand, left], [right_hand, right]]:
+		var controller: XRController3D = pair[1]
+		(pair[0] as VrHand).set_tracking(controller.get_float(&"trigger"), controller.get_float(&"grip"),
+			_pressed(controller, &"trigger_touch"), _thumb_down(controller), delta)
 	# Gun, items and ordnance hold the gloves on their grip poses (vr_grips.json, reloaded
 	# when it changes); a glove nobody holds this frame goes back to the controller curl.
 	VrGrips.refresh(now)
@@ -849,6 +870,13 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 	hand_bits = ordnance.filter(hand_bits, now)
 	# A thrown grenade leaves the hand empty: the next one must be taken again.
 	if ordnance.take_thrown(): inventory.empty_weapon_hand()
+	# The time bomb in a hand is aimed like a grenade; the trigger has thrown it when
+	# take_item_thrown says so (vr_inventory.gd), and its arc then stays frozen for the game.
+	var bomb_side := inventory.thrower_hand() if hands else ""
+	var bomb_controller: XRController3D = null
+	if not bomb_side.is_empty(): bomb_controller = left if bomb_side == "left" else right
+	if inventory.take_item_thrown(): ordnance.throw_item(now)
+	ordnance.aim_item(bomb_controller, inventory.held_point(bomb_side) if bomb_controller != null else Vector3.ZERO, now)
 	left_hand.end_frame()
 	right_hand.end_frame()
 	# Stealth camouflage on: the gloves are see-through too.

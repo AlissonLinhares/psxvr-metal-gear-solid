@@ -121,6 +121,9 @@ var racking := false
 var rack_start := 0.0
 var rack_armed := false
 var support := false
+## The free hand holds the gun's grip (editor region "grip"): letting go with the gun hand then
+## passes the gun over (vr_inventory.gd _hand_over through takes_over()).
+var taking := false
 var hand_magazine: Node3D
 var hand_rounds := 0
 var floor_magazines: Array = []
@@ -146,6 +149,8 @@ var hands_posed := false
 ## goes, in front of the barrel (vr_inventory.gd fits it there).
 const SUPPRESSOR_FIT_COLOR := Color(1.0, 0.85, 0.1, 0.3)
 const SUPPRESSOR_TOUCH_COLOR := Color(1.0, 0.85, 0.1, 0.6)
+## Grab guides: a light yellow tint (88% transparent).
+const GUIDE_COLOR := Color(1.0, 0.92, 0.45, 0.12)
 var suppressed := false
 var suppressor_part: MeshInstance3D
 var suppressor_ghost: MeshInstance3D
@@ -153,6 +158,27 @@ var suppressor_material: StandardMaterial3D
 ## The hand that holds the gun. `right` / `right_hand` are always that hand's controller and
 ## glove, `left` / `left_hand` the other one's (set_main swaps them).
 var main_side := "right"
+## Body zones (vr_inventory.gd zone_point / _reach): where the magazine pouch hangs and how near
+## the hand must come (origin units). Unset: the built-in spot in front of the belt.
+var zone_point: Callable
+var zone_reach: Callable
+## Yellow guides, in the suppressor guide's style (translucent yellow): the moving part of the
+## region the free hand touches (grip not pressed), the support hand where it will sit, and the
+## magazine's place while a magazine is in the hand.
+var outline_material: StandardMaterial3D
+var outlined: Array = []
+var outlined_region := ""
+var guide_material: StandardMaterial3D
+var ghost_hand: Node3D
+var ghost_magazine: Node3D
+## A magazine just pulled out by hand is not seated again until the hand has left the well.
+var pulled_out := false
+## The handguard cut out of a body mesh (vr_guns "support_cut"), shown yellow over it.
+var support_view: MeshInstance3D
+## Changing hands (set_main): the gun glides from where it was to the new hand's grip.
+const SWAP_TIME := 0.12
+var swap_from := Transform3D.IDENTITY
+var swap_left := 0.0
 
 func off_side() -> String:
 	return "left" if main_side == "right" else "right"
@@ -165,8 +191,13 @@ func set_main(side: String) -> void:
 		hand_magazine = null
 		hand_rounds = 0
 	support = false
+	taking = false
 	racking = false
 	rack_armed = false
+	two_hand_rotation = null
+	if gun != null:
+		swap_from = gun.global_transform
+		swap_left = SWAP_TIME
 	main_side = side
 	var controller := left
 	left = right
@@ -182,7 +213,7 @@ func grip_pose(pose_name: String) -> Dictionary:
 	var side := main_side if pose_name in ["primary", "trigger"] else off_side()
 	# A charging handle on one side of the gun stays there: mirrored around the handle itself.
 	var plane: float = (settings.get("slide_grab", Vector3.ZERO) as Vector3).x if pose_name == "slide" else 0.0
-	return VrGrips.for_side(VrGrips.pose(settings.get("grips", ""), pose_name), side, Vector3.AXIS_X, plane)
+	return VrGrips.pose_for(settings.get("grips", ""), pose_name, side, Vector3.AXIS_X, plane)
 
 func setup(vr_layer: int, camera: XRCamera3D, left_controller: XRController3D, right_controller: XRController3D, left_glove: Node3D = null, right_glove: Node3D = null) -> void:
 	layer = vr_layer
@@ -387,9 +418,16 @@ func muzzle() -> Transform3D:
 ## Whether a left grip press belongs to the gun (support, slide, magazine), checked first.
 func claims(side: String) -> bool:
 	if side != off_side() or not held or gun == null: return false
-	if hand_magazine != null or racking or support: return true
+	if hand_magazine != null or racking or support or taking: return true
 	var hand := _left_palm()
-	return _near_support(hand) or _near_slide(hand) or _near_pouch(hand) or _floor_magazine_at(hand) >= 0
+	return _near_grip(hand) or _near_support(hand) or _near_slide(hand) or _near_pouch(hand) or _floor_magazine_at(hand) >= 0
+
+## Whether the free hand `side` holds the gun so that it takes it when the gun hand lets go:
+## at the grip region when the gun has one (grip editor), else at the support (built-in).
+func takes_over(side: String) -> bool:
+	if not held or gun == null or side != off_side(): return false
+	if VrGrips.has_colliders(settings.get("grips", "")): return taking
+	return support
 
 func fires() -> bool:
 	return held and chambered and not slide_locked
@@ -459,6 +497,7 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 	var released := left_grip_was and not left_grip
 	left_grip_was = left_grip
 	var hand := _left_palm()
+	_update_outline(hand, left_grip)
 	# B: magazine release.
 	if b_pressed and not b_was and seated != null and not launcher.unloading:
 		_eject(now)
@@ -469,6 +508,11 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 			racking = true
 			rack_start = (gun.global_transform.affine_inverse() * hand).z - slide_back
 			rack_armed = false
+		elif _has_regions() and _can_pull() and _region_at(hand) == "well":
+			_pull_magazine()
+		elif hand_magazine == null and _near_grip(hand):
+			taking = true
+			left.trigger_haptic_pulse(&"haptic", 0.0, 0.2, 0.03, 0.0)
 		elif hand_magazine == null and _near_support(hand):
 			support = true
 		elif hand_magazine == null and _near_pouch(hand) and _reserve() > 0:
@@ -485,7 +529,9 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 				hand_rounds = item.rounds
 	if released:
 		support = false
+		taking = false
 		if racking: _finish_rack()
+		pulled_out = false
 		if hand_magazine != null:
 			# Let go of a magazine that is not in the gun: it falls.
 			_to_floor(hand_magazine, hand_rounds, now)
@@ -517,7 +563,11 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 			hand_magazine.global_transform = left.global_transform * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * world_scale), palm) * Transform3D(Basis.IDENTITY, -(settings.well as Vector3))
 		# Push it into the well.
 		var in_gun := gun.global_transform.affine_inverse() * hand
-		if seated == null and not settings.has("rail") and in_gun.distance_to(settings.well) < SEAT_DISTANCE:
+		var well_in := _collider_depth(hand, "well")
+		var at_well := well_in < 1.0 if well_in >= 0.0 else in_gun.distance_to(settings.well) < SEAT_DISTANCE
+		# Just pulled out: it goes back in only after the hand has left the well.
+		if pulled_out and not at_well: pulled_out = false
+		if seated == null and not settings.has("rail") and at_well and not pulled_out:
 			seated = hand_magazine
 			seated_rounds = hand_rounds
 			hand_magazine = null
@@ -548,7 +598,8 @@ func _pose_hands() -> void:
 		var primary_anim: String = settings.get("primary_anim", "")
 		if settings.has("trigger_anim") and trigger_pull > TRIGGER_BREAK: primary_anim = settings.trigger_anim
 		right_hand.hold_pose(gun.global_transform * (settings.primary_pose as Transform3D), VrGuns.pose_animation(weapon, primary_anim))
-	if support:
+	# One-handed guns (SOCOM): the free hand at the grip cups the gun hand (support pose).
+	if support or (taking and not settings.get("two_handed", false)):
 		var secondary := grip_pose("secondary")
 		if not secondary.is_empty():
 			left_hand.hold_fingers(gun.global_transform * VrGrips.hand(secondary), VrGrips.fingers(secondary, off_side()))
@@ -563,9 +614,10 @@ func _pose_hands() -> void:
 			var slide_frame := (settings.slide_frame as Transform3D).translated(Vector3(0, 0, slide_back))
 			left_hand.hold_pose(gun.global_transform * slide_frame * (settings.slide_pose as Transform3D), VrGuns.pose_animation(weapon, settings.get("slide_anim", "")))
 
+## The free hand's touch ball centre (grip editor "hand_collider", else the palm), global.
 func _left_palm() -> Vector3:
 	var palm: Vector3 = left_hand.palm_in_controller if left_hand != null else Vector3.ZERO
-	return left.global_transform * (palm * world_scale)
+	return left.global_transform * (VrGrips.hand_touch(off_side(), palm) * world_scale)
 
 ## The rig lets go of gloves nobody holds (vr_hand.gd end_frame).
 func _release_hands() -> void:
@@ -598,6 +650,8 @@ func _build_gun() -> void:
 
 ## The model's own Suppressor part (hidden by vr_guns.gd) and its yellow fitting guide.
 func _build_suppressor() -> void:
+	# Only a gun whose suppressor is a separate item (SOCOM: "hidden"); the MP5 SD's is part of it.
+	if not "Suppressor" in settings.get("hidden", []): return
 	suppressor_part = parts.model.find_child("Suppressor", true, false) as MeshInstance3D
 	if suppressor_part == null: return
 	suppressor_part.visible = suppressed
@@ -644,7 +698,13 @@ func _drop_gun() -> void:
 	if gun != null: gun.queue_free()
 	if pouch != null: pouch.queue_free()
 	if hand_magazine != null: hand_magazine.queue_free()
+	_clear_outline()
+	if ghost_hand != null: ghost_hand.queue_free()
+	ghost_hand = null
+	ghost_magazine = null
+	support_view = null
 	gun = null
+	swap_left = 0.0
 	pouch = null
 	hand_magazine = null
 	hand_rounds = 0
@@ -676,7 +736,11 @@ func _place_gun(delta: float) -> void:
 	recoil = move_toward(recoil, 0.0, delta * 6.0)
 	var kick := Transform3D(Basis(Vector3.RIGHT, recoil * deg_to_rad(float(settings.get("recoil_rise", 3.5)))), Vector3(0, 0, recoil * float(settings.get("recoil_kick", 0.0125))))
 	# Scaled with the world (XROrigin world scale), like the hands.
-	gun.global_transform = (frame * kick).scaled_local(Vector3.ONE * world_scale)
+	var placed := (frame * kick).scaled_local(Vector3.ONE * world_scale)
+	if swap_left > 0.0:
+		swap_left = maxf(swap_left - delta, 0.0)
+		placed = swap_from.interpolate_with(placed, smoothstep(0.0, 1.0, 1.0 - swap_left / SWAP_TIME))
+	gun.global_transform = placed
 	if parts.get("slide") != null:
 		(parts.slide as Node3D).transform = (parts.slide_rest as Transform3D).translated((parts.slide_axis as Vector3) * slide_back)
 
@@ -853,6 +917,22 @@ func _eject(now: float) -> void:
 		return
 	drop_seated(now)
 
+## The free hand takes the seated magazine out (the B button still drops it).
+func _pull_magazine() -> void:
+	var magazine := seated
+	hand_rounds = seated_rounds
+	seated = null
+	seated_rounds = 0
+	var at := magazine.global_transform
+	magazine.get_parent().remove_child(magazine)
+	add_child(magazine)
+	magazine.global_transform = at
+	VrGuns.set_rounds(magazine, hand_rounds)
+	hand_magazine = magazine
+	pulled_out = true
+	left.trigger_haptic_pulse(&"haptic", 0.0, 0.4, 0.05, 0.0)
+	_sync()
+
 func drop_seated(now: float) -> void:
 	var dropped := seated
 	var left_over := seated_rounds
@@ -908,21 +988,203 @@ func _grab_distance(hand: Vector3, pose_name: String, point: Vector3) -> float:
 	var palm: Vector3 = (left_hand.rest as Transform3D).affine_inverse() * (left_hand.palm_in_controller as Vector3)
 	return minf(distance, (gun.global_transform * (VrGrips.hand(pose) * palm)).distance_to(hand))
 
+## The gun's editable grab regions (vr_grips.json "colliders", grip editor): how deep the hand
+## is in the named one (< 1 inside), -1 when the gun has no regions at all (built-in reach
+## then). A gun with regions but none of this name has no such region (INF: never inside).
+func _collider_depth(hand: Vector3, name: String) -> float:
+	if gun == null: return -1.0
+	var key: String = settings.get("grips", "")
+	if not VrGrips.has_colliders(key): return -1.0
+	var shapes := VrGrips.colliders(key, name)
+	if shapes.is_empty(): return INF
+	return VrGrips.depth(shapes, gun.global_transform.affine_inverse() * hand, VrGrips.hand_reach())
+
+## With editor regions: which of the gun's grab regions the hand's ball touches ("" none).
+## When it touches several, the one whose centre is nearest the palm wins (what the hand aims at).
+func _region_at(hand: Vector3) -> String:
+	var key: String = settings.get("grips", "")
+	var local := gun.global_transform.affine_inverse() * hand
+	var best := ""
+	var best_distance := INF
+	for name in ["slide", "grip", "support", "well"]:
+		if name == "slide" and not settings.has("slide_grab"): continue
+		if name == "well" and not _can_pull(): continue
+		var shapes := VrGrips.colliders(key, name)
+		if shapes.is_empty() or VrGrips.depth(shapes, local, VrGrips.hand_reach()) >= 1.0: continue
+		var distance := VrGrips.centre_distance(shapes, local)
+		if distance < best_distance:
+			best = name
+			best_distance = distance
+	return best
+
+## Guns whose magazine the free hand pulls out (vr_guns "pull_magazine"), when one is seated.
+func _can_pull() -> bool:
+	return seated != null and hand_magazine == null and settings.get("pull_magazine", false)
+
+func _has_regions() -> bool:
+	return gun != null and VrGrips.has_colliders(settings.get("grips", ""))
+
+## The free hand at the gun's grip region (hand swap). Only with editor regions.
+func _near_grip(hand: Vector3) -> bool:
+	return _has_regions() and _region_at(hand) == "grip"
+
 func _near_support(hand: Vector3) -> bool:
-	return gun != null and _grab_distance(hand, "secondary", settings.support) < SUPPORT_REACH and not _near_slide(hand)
+	if gun == null: return false
+	if _has_regions(): return _region_at(hand) == "support"
+	return _grab_distance(hand, "secondary", settings.support) < SUPPORT_REACH and not _near_slide(hand)
 
 ## The handguard and the charging handle can be within reach of each other (MP5, PSG1): the
 ## handle only wins when the palm is clearly nearer to it.
 func _near_slide(hand: Vector3) -> bool:
 	# Guns without a slide / charging handle (launchers) have nothing to rack.
 	if gun == null or not settings.has("slide_grab"): return false
+	if _has_regions(): return _region_at(hand) == "slide"
 	var handle := _grab_distance(hand, "slide", settings.slide_grab)
 	if handle >= REACH: return false
 	var support_at := _grab_distance(hand, "secondary", settings.support)
 	return support_at >= SUPPORT_REACH or handle < support_at * SLIDE_PRIORITY
 
+## The free hand touches a grab region without gripping: its parts get a yellow outline.
+func _update_outline(hand: Vector3, gripping: bool) -> void:
+	var region := ""
+	if not gripping and hand_magazine == null and not racking and not support and not taking and _has_regions():
+		region = _region_at(hand)
+	var cupped: bool = region == "grip" and not settings.get("two_handed", false)
+	# One-handed gun (SOCOM): a yellow hand where the cupping hand sits; others light the part.
+	_show_ghost_hand(cupped)
+	_show_ghost_magazine(hand_magazine != null and seated == null and not settings.has("rail"))
+	if region == outlined_region: return
+	_clear_outline()
+	outlined_region = region
+	if region.is_empty(): return
+	outlined = _region_meshes(region)
+	for mesh in outlined:
+		# A cut-out guide is its own yellow mesh: shown; a part gets the yellow drawn over it.
+		if mesh == support_view: support_view.visible = true
+		else: (mesh as MeshInstance3D).material_overlay = _outline_material()
+
+func _clear_outline() -> void:
+	for mesh in outlined:
+		if not is_instance_valid(mesh): continue
+		if mesh == support_view: support_view.visible = false
+		else: (mesh as MeshInstance3D).material_overlay = null
+	outlined = []
+	outlined_region = ""
+
+func _outline_material() -> StandardMaterial3D:
+	if outline_material == null:
+		# Drawn over the part: it turns translucent yellow, like the suppressor guide when touched.
+		outline_material = _yellow(GUIDE_COLOR)
+	return outline_material
+
+static func _yellow(color: Color) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = color
+	return material
+
+## A yellow glove where the free hand will sit (support pose) while it touches the support.
+func _show_ghost_hand(on: bool) -> void:
+	var pose: Dictionary = grip_pose("secondary") if on else {}
+	if pose.is_empty():
+		if ghost_hand != null: ghost_hand.visible = false
+		return
+	if ghost_hand != null and ghost_hand.hand_side != off_side():
+		ghost_hand.queue_free()
+		ghost_hand = null
+	if ghost_hand == null:
+		ghost_hand = preload("res://vr_hand.gd").new()
+		if not String(ghost_hand.load_hand(off_side(), layer)).is_empty():
+			ghost_hand.free()
+			ghost_hand = null
+			return
+		if guide_material == null: guide_material = _yellow(GUIDE_COLOR)
+		for mesh in ghost_hand.find_children("*", "MeshInstance3D", true, false):
+			(mesh as MeshInstance3D).material_override = guide_material
+			(mesh as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(ghost_hand)
+	ghost_hand.visible = true
+	ghost_hand.hold_fingers(gun.global_transform * VrGrips.hand(pose), VrGrips.fingers(pose, off_side()))
+
+## A yellow magazine in the well while the hand holds one (like the suppressor guide).
+func _show_ghost_magazine(on: bool) -> void:
+	if not on:
+		if ghost_magazine != null: ghost_magazine.visible = false
+		return
+	if ghost_magazine == null:
+		ghost_magazine = guns.magazine(parts, layer)
+		if guide_material == null: guide_material = _yellow(GUIDE_COLOR)
+		for mesh in ghost_magazine.find_children("*", "MeshInstance3D", true, false):
+			(mesh as MeshInstance3D).material_override = guide_material
+		gun.add_child(ghost_magazine)
+		ghost_magazine.transform = Transform3D.IDENTITY
+	ghost_magazine.visible = true
+
+## The support_cut triangles of the body mesh (centre inside [min, max], model frame) as a
+## yellow mesh over it, built once per gun.
+func _support_view() -> MeshInstance3D:
+	if support_view != null: return support_view
+	var cut: Dictionary = settings.support_cut
+	var part := parts.model.find_child(cut.part, true, false) as MeshInstance3D
+	if part == null or part.mesh == null: return null
+	var to_model: Transform3D = (parts.model as Node3D).global_transform.affine_inverse() * part.global_transform
+	var box := AABB(cut.min, (cut.max as Vector3) - (cut.min as Vector3))
+	var mesh := ArrayMesh.new()
+	for surface in part.mesh.get_surface_count():
+		var arrays := part.mesh.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(vertices.size()))
+		var kept := PackedInt32Array()
+		for i in range(0, indices.size() - 2, 3):
+			var centre := (vertices[indices[i]] + vertices[indices[i + 1]] + vertices[indices[i + 2]]) / 3.0
+			if box.has_point(to_model * centre): kept.append_array([indices[i], indices[i + 1], indices[i + 2]])
+		if kept.is_empty(): continue
+		var copy := []
+		copy.resize(Mesh.ARRAY_MAX)
+		copy[Mesh.ARRAY_VERTEX] = vertices
+		copy[Mesh.ARRAY_NORMAL] = arrays[Mesh.ARRAY_NORMAL]
+		copy[Mesh.ARRAY_INDEX] = kept
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, copy)
+	if mesh.get_surface_count() == 0: return null
+	support_view = MeshInstance3D.new()
+	support_view.name = "SupportGuide"
+	support_view.mesh = mesh
+	var material := _yellow(GUIDE_COLOR)
+	# Just over the body's own faces (no flicker where they coincide).
+	material.grow = true
+	material.grow_amount = 0.0006
+	support_view.material_override = material
+	support_view.layers = layer
+	support_view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	support_view.visible = false
+	part.add_child(support_view)
+	return support_view
+
+## The part a region works (the region only says where the hand reaches it): the slide /
+## charging handle, the handguard (vr_guns "support_part"), the seated magazine (pull_magazine).
+func _region_meshes(name: String) -> Array:
+	var part: Node3D = null
+	if name == "slide": part = parts.get("slide")
+	elif name == "support" and settings.has("support_cut"):
+		var cut := _support_view()
+		return [cut] if cut != null else []
+	elif name == "support" and settings.has("support_part"): part = parts.model.find_child(settings.support_part, true, false) as Node3D
+	elif name == "well": part = seated
+	if part == null: return []
+	var found: Array = []
+	if part is MeshInstance3D: found.append(part)
+	for node in part.find_children("*", "MeshInstance3D", true, false):
+		if (node as MeshInstance3D).is_visible_in_tree(): found.append(node)
+	return found
+
 func _near_pouch(hand: Vector3) -> bool:
-	return pouch != null and (_pouch_transform() * _hold_point()).distance_to(hand) < REACH * 1.4
+	if pouch == null: return false
+	if zone_point.is_valid():
+		var parent := get_parent_node_3d()
+		var centre: Vector3 = zone_point.call("pouch")
+		return (parent.global_transform * centre if parent != null else centre).distance_to(hand) < float(zone_reach.call("pouch"))
+	return (_pouch_transform() * _hold_point()).distance_to(hand) < REACH * 1.4
 
 ## Where the hand takes a magazine (its seated frame); guns seat it at "well".
 func _hold_point() -> Vector3:
@@ -938,6 +1200,13 @@ func _pouch_transform() -> Transform3D:
 	var parent := get_parent_node_3d()
 	var facing := Basis.looking_at(forward, Vector3.UP)
 	var pose := Transform3D(facing, position) * Transform3D(Basis.IDENTITY, -_hold_point() + Vector3(0, 0.12, 0))
+	if zone_point.is_valid():
+		# The grip editor's "pouch" zone: the magazine's hold point at its centre.
+		var centre: Vector3 = zone_point.call("pouch")
+		pose = Transform3D(facing, centre) * Transform3D(Basis.IDENTITY, -_hold_point() * world_scale)
+		if settings.get("pouch_upright", false):
+			pose = Transform3D(facing, centre) * Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3.ZERO) * Transform3D(Basis.IDENTITY, -_hold_point() * world_scale)
+		return parent.global_transform * pose if parent != null else pose
 	# Long missiles hang upright at the belt, nose up.
 	if settings.get("pouch_upright", false):
 		pose = Transform3D(facing, position + Vector3(0, 0.12, 0)) * Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3.ZERO) * Transform3D(Basis.IDENTITY, -_hold_point())

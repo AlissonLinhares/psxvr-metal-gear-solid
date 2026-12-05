@@ -16,6 +16,11 @@ extends Node3D
 ##    under the hand, its front towards where the hand points (weapon/mine.c). Snake's own step
 ##    does not set it off until he has once moved clear of it (bullet/jirai.c).
 ##
+##  - Time bomb (an item, held through vr_inventory.gd): no pin; while it is in the hand the
+##    same dotted arc shows where it lands, and the trigger throws it along that arc (the
+##    game's own item use: Snake's time-bomb throw, weapon/grenade.c GRD_TBOMB). The hand is
+##    left empty. See aim_item / throw_item.
+##
 ## The game itself still places, throws and detonates; this only drives its buttons.
 
 const VrGrips = preload("res://vr_grips.gd")
@@ -66,6 +71,11 @@ const MAX_DOTS := 400
 ## Landing ring radius in game metres (it marks a place in the world).
 const RING_RADIUS := 0.3
 const COLORS := {2: Color(1.0, 0.58, 0.22), 7: Color(1.0, 0.97, 0.7), 8: Color(0.55, 0.9, 1.0)}
+## Arc colour of a thrown item (the time bomb).
+const ITEM_COLOR := Color(1.0, 0.3, 0.25)
+## A thrown item keeps its arc this long: Snake's time-bomb throw lets go of it well after the
+## item use (chara/snake_vr/sna_init.c, sna_act_helper3_helper_80056650).
+const ITEM_THROW_HOLD := 4.0
 const NATIVE_TO_GODOT := Vector3(0.001, -0.001, -0.001)
 
 var layer := 1
@@ -114,6 +124,11 @@ var next_tick := 0.0
 var arc_dots: MultiMeshInstance3D
 var arc_ring: MeshInstance3D
 var arc_material: StandardMaterial3D
+## Thrown item (time bomb): "" none, "aiming" (held, arc shown), "thrown" (arc frozen).
+var item_state := ""
+var item_from := Vector3.ZERO
+var item_step := Vector3.ZERO
+var item_until := 0.0
 
 static func has_model(id: int) -> bool:
 	return MODELS.has(id)
@@ -154,7 +169,7 @@ func grip_pose(pose_name: String) -> Dictionary:
 	var plane := 0.0
 	if pose_name == "pin" and parts.get("RingGrab") != null: plane = (parts.RingGrab as Node3D).position.z
 	elif pose_name == "remote" and parts.has("remote_at"): plane = (parts.remote_at as Transform3D).origin.x
-	return VrGrips.for_side(VrGrips.pose(_grips_key(), pose_name), side, axis, plane)
+	return VrGrips.pose_for(_grips_key(), pose_name, side, axis, plane)
 
 ## Called every frame. active: gameplay and the right hand holds the equipped weapon.
 ## left_free: the left hand holds nothing (the C4 remote goes there). gameplay: false while
@@ -186,6 +201,7 @@ func update(active: bool, native_weapon: int, left_free: bool, now: float, delta
 		if state == "pulling": _pin_back()
 		if model != null: model.visible = false
 		if remote != null: remote.visible = false
+		_light_pin(false)
 		left_grip_was = false
 		_hide_arc()
 		return
@@ -239,7 +255,48 @@ func keeps_weapon() -> bool:
 
 ## The arc sent to the game (MGS_VR_LOB_VALID): aimed while armed, frozen once thrown.
 func lob_active() -> bool:
+	if not item_state.is_empty(): return true
 	return lob_aimed and _is_grenade() and (state == "armed" or state == "thrown")
+
+## Called every frame after update(): `controller` holds a throwable item (null for none) and
+## `point` is where the item sits (Godot space). Aims and shows its arc; an armed grenade wins.
+func aim_item(controller: XRController3D, point: Vector3, now: float) -> void:
+	if item_state == "thrown":
+		if now < item_until:
+			_use_item_lob()
+			return
+		item_state = ""
+		lob_aimed = false
+	var grenade_arc := lob_aimed and _is_grenade() and (state == "armed" or state == "thrown")
+	if controller == null or not controller.get_has_tracking_data() or grenade_arc:
+		if item_state == "aiming":
+			item_state = ""
+			lob_aimed = false
+			if not grenade_arc: _hide_arc()
+		return
+	var forward := -controller.global_transform.basis.z
+	if forward.length_squared() < 1e-8: return
+	var direction := _native(forward.normalized())
+	direction.y += THROW_LIFT
+	item_from = _native(point) * 1000.0
+	item_step = aimed_step(direction.normalized())
+	item_state = "aiming"
+	_use_item_lob()
+	_draw_arc(now, ITEM_COLOR)
+
+## The held item was thrown (its use was asked for): the arc stays frozen for the game until
+## Snake's throw has let go of it.
+func throw_item(now: float) -> void:
+	if item_state != "aiming": return
+	item_state = "thrown"
+	item_until = now + ITEM_THROW_HOLD
+	_use_item_lob()
+	_hide_arc()
+
+func _use_item_lob() -> void:
+	lob_from = item_from
+	lob_step = item_step
+	lob_aimed = true
 
 ## Native arc prediction from the VR state: first map hit (native units) and frames | kind << 16.
 func set_landing(hit: int, point: Vector3) -> void:
@@ -256,6 +313,8 @@ func _update_grenade(now: float) -> void:
 	var right_trigger := right.get_float(&"trigger") > 0.6
 	var pin: Node3D = parts.get("Pin")
 	var hand := _palm(left, left_hand)
+	# The free hand at the ring, not pinching yet: the pin turns yellow (the guns' guide style).
+	_light_pin(state == "safe" and not left_pinch and pin != null and _ring_near())
 	if state == "safe" and pressed and pin != null and _ring_near():
 		state = "pulling"
 		pull_start = model.global_transform.affine_inverse() * hand
@@ -307,12 +366,35 @@ func _update_grenade(now: float) -> void:
 ## vr_grips.json "pin" pose (where the hand sits when it pinches the ring).
 func _ring_near() -> bool:
 	if model == null or not parts.has("Pin") or left == null or not left.get_has_tracking_data(): return false
+	# Editable region (grip editor "pin" collider, grenade frame), else the built-in reach.
+	var shapes := VrGrips.colliders(_grips_key(), "pin")
+	if VrGrips.has_colliders(_grips_key()): return VrGrips.depth(shapes, model.global_transform.affine_inverse() * _touch(left, left_hand), VrGrips.hand_reach()) < 1.0
 	var reach := RING_REACH * world_scale
 	if _palm(left, left_hand).distance_to(_marker_world("RingGrab")) < reach: return true
 	var pin_grip := grip_pose("pin")
 	if pin_grip.is_empty() or left_hand == null: return false
 	var wanted := (model.global_transform * VrGrips.hand(pin_grip)).origin
 	return left_hand.rest_global().origin.distance_to(wanted) < reach
+
+var pin_lit: Array = []
+var pin_material: StandardMaterial3D
+
+func _light_pin(on: bool) -> void:
+	var lit := not pin_lit.is_empty()
+	if on == lit: return
+	for mesh in pin_lit:
+		if is_instance_valid(mesh): (mesh as MeshInstance3D).material_overlay = null
+	pin_lit = []
+	if not on: return
+	if pin_material == null:
+		pin_material = StandardMaterial3D.new()
+		pin_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		pin_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		pin_material.albedo_color = Color(1.0, 0.92, 0.45, 0.12)
+	var pin: Node3D = parts.get("Pin")
+	if pin is MeshInstance3D: pin_lit.append(pin)
+	for node in pin.find_children("*", "MeshInstance3D", true, false): pin_lit.append(node)
+	for mesh in pin_lit: (mesh as MeshInstance3D).material_overlay = pin_material
 
 ## The pin slips back in (the ring was let go before it came out).
 func _pin_back() -> void:
@@ -430,12 +512,12 @@ func _arc_path() -> Array:
 	for point in native: points.append(point * NATIVE_TO_GODOT)
 	return [points, kind, _native(normal)]
 
-func _draw_arc(now: float) -> void:
+func _draw_arc(now: float, tint: Variant = null) -> void:
 	_ensure_arc()
 	var path := _arc_path()
 	var points: PackedVector3Array = path[0]
 	var kind: int = path[1]
-	var color: Color = COLORS.get(weapon, Color.WHITE)
+	var color: Color = tint if tint is Color else COLORS.get(weapon, Color.WHITE)
 	arc_material.albedo_color = color
 	arc_material.emission = color
 	# Dots evenly spaced along the arc, drifting from the hand towards the landing point.
@@ -642,6 +724,7 @@ func display(id: int, view_layer: int) -> Node3D:
 	return copy
 
 func _clear(keep_remote := false) -> void:
+	pin_lit = []
 	if model != null: model.queue_free()
 	model = null
 	lob_aimed = false
@@ -680,6 +763,13 @@ func _marker_world(name: String) -> Vector3:
 func _palm(controller: XRController3D, glove: Node3D) -> Vector3:
 	var palm: Vector3 = glove.palm_in_controller if glove != null else Vector3.ZERO
 	return controller.global_transform * (palm * world_scale)
+
+## The hand's touch ball centre (grip editor "hand_collider", else the palm), global.
+func _touch(controller: XRController3D, glove: Node3D) -> Vector3:
+	var palm: Vector3 = glove.palm_in_controller if glove != null else Vector3.ZERO
+	# `left` is the free hand (off_side), `right` the one that holds the charge.
+	var side := off_side() if controller == left else main_side
+	return controller.global_transform * (VrGrips.hand_touch(side, palm) * world_scale)
 
 func _in_palm(controller: XRController3D, glove: Node3D) -> Transform3D:
 	return Transform3D(controller.global_transform.basis, _palm(controller, glove))

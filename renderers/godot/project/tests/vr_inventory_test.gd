@@ -2,6 +2,8 @@ extends SceneTree
 ## VR body inventory (vr_inventory.gd): grabbing/choking/throwing, slot priority over the
 ## backpack, equal hip slots, prone limits, tablet behind the shoulder, backpack entries for the hand that holds the backpack, model fitting.
 
+const VrGrips = preload("res://vr_grips.gd")
+
 var failures := 0
 
 func check(condition: bool, message: String) -> void:
@@ -13,6 +15,10 @@ func _initialize() -> void:
 	call_deferred("run")
 
 func run() -> void:
+	VrGrips.refresh()
+	# The built-in zones and the glove's palm: the player's own (grip editor) tuning is not tested here.
+	VrGrips._zones = {}
+	VrGrips._hand_collider = {}
 	var origin := XROrigin3D.new()
 	root.add_child(origin)
 	var head := XRCamera3D.new()
@@ -242,9 +248,9 @@ func run() -> void:
 	inventory.holster[1] = {}
 	inventory.native_weapon = -1
 	inventory.holster = [{}, {}]
-	# Radar tablet behind the neck, either hand; everywhere else behind the body
-	# is the backpack, for either hand.
-	for spot in [Vector3(0, -0.05, 0.12), Vector3(0, -0.12, 0.14), Vector3(0, -0.2, 0.18), Vector3(0.08, -0.15, 0.2), Vector3(-0.08, -0.22, 0.15)]:
+	# Radar tablet behind the head and over the shoulders (above the shoulder line), either
+	# hand; the back below the shoulder line down to the waist is the backpack.
+	for spot in [Vector3(0, -0.05, 0.12), Vector3(0, -0.12, 0.14), Vector3(0, -0.2, 0.18), Vector3(0.08, -0.15, 0.2), Vector3(-0.08, -0.22, 0.15), Vector3(0.2, -0.05, 0.15), Vector3(-0.22, -0.18, 0.1), Vector3(0, 0.12, 0.12)]:
 		for side in ["left", "right"]:
 			inventory._grab(side, head.position + spot, "", now)
 			check(inventory.hands[side].state == "radar", "%s hand at %s did not take the tablet" % [side, spot])
@@ -257,7 +263,7 @@ func run() -> void:
 	check(inventory.radar.visible, "The held tablet is hidden")
 	inventory.hands.left.state = "empty"
 	inventory._place_static(now)
-	for spot in [Vector3(0, -0.45, 0.15), Vector3(0.0, -0.7, 0.15), Vector3(0.2, -0.05, 0.15), Vector3(-0.2, -0.05, 0.15)]:
+	for spot in [Vector3(0, -0.45, 0.15), Vector3(0.0, -0.7, 0.15), Vector3(0.2, -0.35, 0.15), Vector3(-0.2, -0.6, 0.2), Vector3(0.1, -0.95, 0.2)]:
 		for side in ["left", "right"]:
 			inventory._grab(side, head.position + spot, "", now)
 			check(inventory.hands[side].state == "backpack", "%s hand behind the back at %s did not open the backpack" % [side, spot])
@@ -265,6 +271,33 @@ func run() -> void:
 	inventory._grab("left", head.position + Vector3(0, -0.36, -0.16), "", now)
 	check(inventory.hands.left.state != "radar", "The tablet is still on the chest")
 	inventory.hands.left.state = "empty"
+	# One zone per point: the face, crown and sides of the head are never the tablet's or the
+	# backpack's; the waist and below are nobody's.
+	for spot in [Vector3(0, -0.02, -0.08), Vector3(0, 0.12, 0.0), Vector3(0.1, -0.03, 0.03), Vector3(0, -0.1, -0.2), Vector3(0, -0.36, 0.0)]:
+		check(inventory._zone(head.position + spot) == "", "Head point %s is in zone '%s'" % [spot, inventory._zone(head.position + spot)])
+	for spot in [Vector3(0, -0.28, 0.2), Vector3(-0.24, -0.4, 0.15), Vector3(0, -0.9, 0.2)]:
+		check(inventory._zone(head.position + spot) == "backpack", "Back point %s is in zone '%s'" % [spot, inventory._zone(head.position + spot)])
+	check(inventory._zone(head.position + Vector3(0, -1.15, 0.2)) == "", "The backpack reaches below the seat")
+	# With something worn the face is its own zone and wins; only the face (not the crown).
+	inventory.worn = {5: true}
+	inventory.native_item = 5
+	check(inventory._zone(head.position + Vector3(0, 0.08, -0.1)) == "head" and inventory._zone(head.position + Vector3(0, -0.1, -0.12)) == "head" and inventory._zone(head.position + Vector3(0, -0.12, 0.16)) == "radar", "Face / tablet zones overlap with an item worn")
+	check(inventory._zone(head.position + Vector3(0, 0.16, 0.05)) != "head", "The crown takes worn items off")
+	inventory.worn = {}
+	inventory.native_item = -1
+	# A hand felt in one zone keeps it a little past the shoulder line.
+	var above := head.position + Vector3(0, inventory.SHOULDER_LINE + 0.02, 0.16)
+	var below := head.position + Vector3(0, inventory.SHOULDER_LINE - 0.02, 0.16)
+	check(inventory._zone(below) == "backpack" and inventory._zone(below, "radar") == "radar" and inventory._zone(above) == "radar" and inventory._zone(above, "backpack") == "backpack", "Shoulder line has no hysteresis")
+	# Turning the head does not let the tablet reach the face: a hand at the face after a glance.
+	head.rotation = Vector3(0, deg_to_rad(35), 0)
+	check(inventory._zone(inventory._face()) == "" and inventory._zone(head.position + head.basis * Vector3(0.1, 0, -0.1)) == "", "A turned head lets the tablet zone reach the face")
+	head.rotation = Vector3.ZERO
+	# The zones are in real metres: a small world scale (tall player / big world) does not
+	# stretch the tablet down the back.
+	inventory.world_scale = 0.5
+	check(inventory._zone(head.position + Vector3(0, -0.7, 0.15) * 0.5) == "backpack" and inventory._zone(head.position + Vector3(0, -0.1, 0.15) * 0.5) == "radar", "Zones ignore the world scale")
+	inventory.world_scale = 1.0
 	# In a slot every weapon hangs barrel down, grip back; items fit inside the slot.
 	for weapon in [0, 1, 9]:
 		var gun: Node3D = inventory._make_view(1, weapon)
@@ -272,11 +305,13 @@ func run() -> void:
 		check((pose.basis * Vector3(0, 0, -1)).dot(Vector3.DOWN) > 0.99 and (pose.basis * Vector3(0, -1, 0)).dot(Vector3.BACK) > 0.99,
 			"%s is not barrel down, grip back in its slot" % inventory._name(1, weapon))
 		gun.free()
-	for item in [8, 13, 14, 23]:
+	for item in [8, 13, 14, 19, 23]:
 		var thing: Node3D = inventory._make_view(0, item)
 		thing.transform = inventory._slot_pose(thing, 0, item)
 		var fitted: AABB = thing.transform * inventory._bounds(thing)
 		var limit: Vector3 = inventory.SLOT_SIZE / 2.0 + Vector3.ONE * 0.002
+		# The detector shows only its control box there (vr_held_views_test.gd).
+		if item == inventory.MINE_DETECTOR: fitted = thing.transform * inventory.DETECTOR_BOX
 		check(absf(fitted.position.x) <= limit.x and absf(fitted.end.x) <= limit.x and absf(fitted.position.y) <= limit.y and absf(fitted.end.y) <= limit.y and absf(fitted.position.z) <= limit.z and absf(fitted.end.z) <= limit.z,
 			"%s sticks out of its slot (%s)" % [inventory._name(0, item), fitted])
 		thing.free()
@@ -294,8 +329,8 @@ func run() -> void:
 	inventory.hands.left.state = "empty"
 	inventory.hands.right.state = "empty"
 	# Head: face and top take worn items off, the space behind is the backpack's.
-	check(inventory._on_head(inventory._face()) and inventory._on_head(head.position + Vector3(0, 0.18, 0)), "Head not recognised")
-	check(not inventory._on_head(head.position + Vector3(0, 0, 0.2)) and not inventory._on_head(head.position + Vector3(0, -0.4, -0.3)), "Head zone too large")
+	check(inventory._on_head(inventory._face()) and inventory._on_head(head.position + Vector3(0, 0.08, -0.1)) and inventory._on_head(inventory._mouth()), "Face not recognised")
+	check(not inventory._on_head(head.position + Vector3(0, 0, 0.2)) and not inventory._on_head(head.position + Vector3(0, 0.18, 0)) and not inventory._on_head(head.position + Vector3(0, -0.4, -0.3)), "Head zone too large")
 	# Grip on the panel between cards takes nothing and grabs nobody.
 	inventory.hands.left.state = "empty"
 	inventory._grab("left", Vector3(0, 0.152, 0.02), "right", now)
@@ -506,11 +541,22 @@ func run() -> void:
 	right.position = Vector3(2.0, 0.4, -1.0)
 	# (Silent here: a playback still mixing at exit leaks in the headless audio server.)
 	inventory.remove_child(inventory.beep)
+	var detector_view := Node3D.new()
+	inventory.hand_views.right = detector_view
 	inventory._update_mine_detector(40.0)
 	check(inventory.mine_signal > 0.5 and inventory.next_beep > 40.0, "Held detector over a mine did not beep")
+	var meter := detector_view.get_node_or_null(^"DetectorMeter")
+	check(meter != null and int(meter.get_meta("lit")) == 8, "Detector straight over a mine did not fill its bars")
+	right.position = Vector3(2.2, 0.4, -1.0)
+	inventory._update_mine_detector(40.5)
+	var lit := int(meter.get_meta("lit"))
+	check(lit > 0 and lit < 8 and lit == roundi(inventory.mine_signal * 8), "Detector beside a mine did not light part of its bars")
 	inventory.native_item = -1
 	inventory._update_mine_detector(41.0)
 	check(inventory.mine_signal == 0.0, "Detector that is not switched on beeped")
+	check(int(meter.get_meta("lit")) == 0, "Detector that is not switched on kept its bars lit")
+	inventory.hand_views.right = null
+	detector_view.free()
 	inventory.add_child(inventory.beep)
 	inventory.hands.right.state = "empty"
 	inventory.mines = []
@@ -542,7 +588,7 @@ func run() -> void:
 	for frame in 60: glove.set_cloak(true, 1.0 / 60.0)
 	check(glove.cloak == 1.0 and (glove.glove_meshes[0] as MeshInstance3D).material_override is ShaderMaterial, "Glove not cloaked")
 	for frame in 60: glove.set_cloak(false, 1.0 / 60.0)
-	check(glove.cloak == 0.0 and (glove.glove_meshes[0] as MeshInstance3D).material_override is StandardMaterial3D, "Glove still cloaked")
+	check(glove.cloak == 0.0 and (glove.glove_meshes[0] as MeshInstance3D).material_override == null, "Glove still cloaked")
 	glove.free()
 
 	# The body zones follow the torso: a glance or flinch (30 degrees) leaves them in place, a
@@ -578,7 +624,48 @@ func get_snapshot() -> Dictionary:
 	inventory._drop_used_up()
 	check((inventory.holster[0] as Dictionary).is_empty(), "A used-up ration stayed in its hip slot")
 	check(int(inventory.holster[1].get("id", -1)) == 14, "An owned item left its hip slot")
+	# Card key: in a hip slot the doors take it as equipped; its label follows the owned level.
+	check(not inventory.card_holstered(), "No card in the hip slots but card_holstered()")
+	inventory.holster[1] = {"side": 0, "id": 17}
+	check(inventory.card_holstered(), "The holstered card key was not reported")
+	inventory.holster[1] = {"side": 1, "id": 17}
+	check(not inventory.card_holstered(), "A weapon with the card's id counted as the card key")
+	var card: Node3D = inventory._make_view(0, 17)
+	var label := func(level: int) -> bool: return (card.find_child("Level%d" % level, true, false) as Node3D).visible
+	check(card.find_child("Level7", true, false) != null, "The card model has no per-level labels")
+	check(label.call(1) and not label.call(2), "A new card does not show LV1")
+	inventory.entries = [{"side": 0, "id": 17, "quantity": 5, "flags": 0}]
+	inventory._follow_card_level()
+	check(label.call(5) and not label.call(1), "The card did not switch to LV5")
+	var later: Node3D = inventory._make_view(0, 17)
+	check((later.find_child("Level5", true, false) as Node3D).visible, "A card made later does not show LV5")
+	card.free()
+	later.free()
 	inventory.actions = real_actions
+	# Hand to hand: the right hand holds the binoculars, the left grips them, the right lets go.
+	for side in ["left", "right"]:
+		inventory.hands[side] = {"state": "empty", "grip": false, "trigger": false, "since": 0.0}
+	inventory.hands.right = {"state": "object", "grip": true, "trigger": false, "since": 0.0, "side": 0, "id": 1, "source": "hip", "at_eye": false}
+	check(not inventory._can_take("left", Vector3(5, 5, 5)), "A hand far from the item could take it")
+	check(inventory._can_take("left", inventory._held_centre("right")), "The free hand on the item could not take it")
+	check(not inventory._hand_over("right", 0.0), "The item passed to a hand that did not grip it")
+	inventory.hands.left.state = "take"
+	inventory.hands.left.grip = true
+	check(inventory._hand_over("right", 0.0), "The item did not pass to the hand that gripped it")
+	check(inventory.hands.left.state == "object" and int(inventory.hands.left.id) == 1 and int(inventory.hands.left.side) == 0, "The left hand does not hold the binoculars")
+	check(inventory.hands.left.source == "hip" and inventory.hands.right.state == "empty", "Handover lost the source or left the right hand full")
+	check(inventory.hands.left.grip, "Handover replaced the taking hand's own grip state")
+	# The gun passes only to a hand at its support (rig: weapon_taker); grenades never.
+	var supported := [false]
+	inventory.weapon_taker = func(side: String) -> bool: return supported[0] and side == "left"
+	inventory.hands.left = {"state": "empty", "grip": true, "trigger": false, "since": 0.0}
+	inventory.hands.right = {"state": "object", "grip": false, "trigger": true, "since": 0.0, "side": 1, "id": 1, "source": "hip", "pull_at": 3.0}
+	check(not inventory._hand_over("right", 0.0), "The gun passed without the support grip")
+	supported[0] = true
+	check(inventory._hand_over("right", 0.0), "The gun did not pass to the supporting hand")
+	check(inventory.weapon_hand() == "left" and not inventory.hands.left.has("pull_at"), "The gun is not in the left hand, or carried a trigger pull")
+	check(not inventory.hands.left.trigger, "Handover copied the old hand's trigger")
+	inventory.weapon_taker = Callable()
 	fake.free()
 	origin.free()
 	print("MGS_VR_INVENTORY_TEST failures=%d" % failures)

@@ -25,7 +25,9 @@ extends Node3D
 ##    bringing them to the mouth, cigarettes are lit there (kept on); goggles, masks, box and bandana are put on by bringing them
 ##    to the face (grip at the face takes them off). The mine detector and the rope are on just
 ##    while held (the detector beeps over mines); the stealth camouflage is switched on and off
-##    by the trigger and stays on after letting go (the gloves turn see-through). Releasing the grip sends a
+##    by the trigger and stays on after letting go (the gloves turn see-through). The time bomb is
+##    thrown like a grenade: its arc shows while held and the trigger throws it there (standing
+##    only, as the original's item use; vr_ordnance.gd aim_item), leaving the hand empty. Releasing the grip sends a
 ##    holstered object back to its hip and leaves the hand empty (weapon/item unequipped).
 ##  - Fitted items: with the SOCOM in one hand and the suppressor in the other, a see-through
 ##    yellow suppressor shows in front of the barrel; the body armour shows one around the chest
@@ -93,9 +95,14 @@ const KETCHUP := 9
 const KETCHUP_STILL := 0.6
 const KETCHUP_PRESS := 0.2
 const MINE_DETECTOR := 19
+## Weapon id of the claymore (WEAPON_NAMES).
+const CLAYMORE := 5
 const ROPE := 21
 # On while held, off when let go: mine detector, rope.
 const HELD_ON := [MINE_DETECTOR, ROPE]
+# Thrown from the hand along the aimed arc by the trigger (the game's own item use).
+const TIME_BOMB := 18
+const THROWN_ITEMS := [TIME_BOMB]
 # Mine detector search head in the model frame (vr_models/items/vr_item_mine_detector.glb).
 const MINE_HEAD := Vector3(0.0, -0.465, -0.62)
 # Beeps while the head passes over a mine: horizontal reach and height above it (real metres).
@@ -103,6 +110,14 @@ const MINE_REACH := 0.4
 const MINE_HEIGHT := 1.2
 const BEEP_SLOW := 0.5
 const BEEP_FAST := 0.06
+# Bar meter on the detector's display, in the model frame (items.py mine_detector(): eight
+# bars 6.8 mm apart, 4.5 mm wide, 8 mm long growing 3.6 mm each, lying on the control box).
+# Lit with the beep's closeness: none when silent, all straight over a mine.
+const METER_BARS := 8
+const METER_FIRST := Vector3(-0.02375, 0.0618, 0.1566)
+const METER_STEP := 0.0068
+const METER_COLORS := [Color(0.2, 1.0, 0.35), Color(0.2, 1.0, 0.35), Color(0.2, 1.0, 0.35), Color(0.2, 1.0, 0.35),
+		Color(1.0, 0.85, 0.1), Color(1.0, 0.85, 0.1), Color(1.0, 0.18, 0.12), Color(1.0, 0.18, 0.12)]
 const BODY_ARMOR := 8
 const SUPPRESSOR := 23
 # Fitted where their yellow copy shows: the suppressor on the SOCOM, the armour on the chest.
@@ -153,12 +168,25 @@ const BODY_TWIST := 40.0
 const BODY_DEADZONE := 8.0
 const BODY_SETTLE := 1.2
 const NECK_FORWARD := 0.08
-# Tablet behind the neck, at the nape (neck frame: x right, y up, z back), and its grab sphere:
-# a hand behind the neck, from the back of the head down to the top of the shoulder blades.
+# Tablet behind the neck, at the nape (neck frame: x right, y up, z back).
 const TABLET_SPOT := Vector3(0.0, -0.12, 0.06)
-const TABLET_REACH := 0.17
-# Behind this plane (metres behind the neck) is the back.
-const BACK_PLANE := 0.02
+# Grab zones, in real metres from the eyes (divided by the world scale), body frame (x right,
+# y up, z back; it turns with the torso, not with a glance):
+#  - tablet: behind the head and over the shoulders, from the shoulder line up;
+#  - backpack: on the back, from the shoulder line down to the waist / seat;
+#  - face (worn items): in front of the face only (mouth, eyes, forehead and a bit ahead),
+#    in the head's own frame (it turns with the head).
+const SHOULDER_LINE := -0.25
+const BEHIND_EYES := 0.06
+const TABLET_TOP := 0.2
+const TABLET_HALF_WIDTH := 0.32
+const BACK_DEPTH := 0.45
+const BACKPACK_HALF_WIDTH := 0.4
+const WAIST_LINE := -1.0
+const FACE_BOX_MIN := Vector3(-0.13, -0.15, -0.2)
+const FACE_BOX_MAX := Vector3(0.13, 0.14, 0.02)
+# A hand already in a zone keeps it until it is this far out (no flicker on the borders).
+const ZONE_HYSTERESIS := 0.04
 var body_forward := Vector3.ZERO
 var stance := 0
 var slot_materials: Array = []
@@ -197,6 +225,11 @@ var armor_view: Node3D
 var armor_guide: Node3D
 var armor_guide_material := StandardMaterial3D.new()
 var item_asked_at := -10.0
+# The weapon in a hand is asked of the game again every WEAPON_RETRY while the game has not
+# drawn it (it refuses some at times: the Nikita under chaff or jamming, scripted bans).
+var weapon_asked_at := -10.0
+const WEAPON_RETRY := 0.5
+const WEAPON_REFUSED_LOG := 1.0
 # Mines near Snake (global), from the native state; the detector beeps over them.
 var mines: Array = []
 var beep := AudioStreamPlayer.new()
@@ -205,6 +238,8 @@ var next_beep := 0.0
 var mine_signal := 0.0
 # The stealth camouflage was switched on by the trigger: it stays on without a hand.
 var stealth_on := false
+# Set when the trigger threw the held time bomb; the rig freezes its arc (take_item_thrown).
+var item_thrown := false
 
 var radar := Node3D.new()
 var radar_screen := MeshInstance3D.new()
@@ -227,11 +262,22 @@ var inventory_art := Callable()
 # Set by the rig: true while the weapon must stay drawn although the hand opened (a grenade
 # leaving the hand). Putting it away waits until then.
 var keep_weapon := Callable()
+# Hand to hand: the free hand grips the held object (an item, or the gun at its support), then
+# the holding hand lets go and the object passes over; that hand becomes the main one. Set by
+# the rig: true while the gun's support grip is held by the hand `side` (vr_firearm.gd).
+# Grenades, C4 and claymores never change hands (their pin / remote use the free hand).
+var weapon_taker := Callable()
+const TAKE_REACH := 0.12
+# What belongs to the hand itself (controller state), not to what it holds.
+const HAND_OWN := ["state", "grip", "trigger", "since", "position", "velocity", "zone", "by_trigger", "pull_at"]
 var pending_unequip := -1
 var hover_card := -1
 var holster_boxes: Array = []
 var holster_views: Array = [null, null]
 var hand_views := {}
+# Card key views (hands, holsters, backpack): their label follows the owned level.
+var card_views: Array = []
+var card_level := 1
 
 func setup(vr_layer: int, view: Node3D, inventory_actions: Node, texture: Texture2D, camera: XRCamera3D, left: XRController3D, right: XRController3D) -> void:
 	layer = vr_layer
@@ -321,14 +367,16 @@ func _yaw_frame() -> Transform3D:
 	var local := head.transform
 	var forward := body_forward if body_forward != Vector3.ZERO else _flat_forward(local.basis)
 	# Turning about the neck, not the eyes: the eyes sit NECK_FORWARD in front of it.
-	var neck := local.origin + local.basis * Vector3(0, 0, NECK_FORWARD)
+	var neck := local.origin + local.basis * Vector3(0, 0, NECK_FORWARD * world_scale)
 	neck.y = local.origin.y
 	return Transform3D(Basis.looking_at(forward, Vector3.UP), neck)
 
+## A point given in real metres in the torso (neck) frame, origin-local (scaled with the world
+## like the hands). With `height_ratio` its height is that share of the eye height, plus offset.y.
 func _body_point(offset: Vector3, height_ratio: float = -1.0) -> Vector3:
 	var frame := _yaw_frame()
-	var point := frame * offset
-	if height_ratio >= 0.0: point.y = maxf(head.transform.origin.y * height_ratio, 0.25)
+	var point := frame * (offset * world_scale)
+	if height_ratio >= 0.0: point.y = maxf(head.transform.origin.y * height_ratio, 0.25 * world_scale) + offset.y * world_scale
 	return point
 
 ## The radar tablet at rest: behind the neck (hidden until a hand takes it).
@@ -336,14 +384,117 @@ func _shoulder() -> Transform3D:
 	var frame := _yaw_frame()
 	return Transform3D(frame.basis, _body_point(TABLET_SPOT))
 
-## The tablet's grab zone: a sphere behind the neck (either hand). It wins over
-## the backpack, which takes everything else behind the body.
-func _at_shoulder(position: Vector3) -> bool:
-	return position.distance_to(_body_point(TABLET_SPOT)) < TABLET_REACH
+## A point in real metres from the eyes: in the torso's frame (`body`) or the head's.
+func _zone_metres(position: Vector3, body: bool) -> Vector3:
+	var basis := _yaw_frame().basis if body else _head_frame().basis
+	return (Transform3D(basis, head.transform.origin).affine_inverse() * position) / maxf(world_scale, 1e-3)
+
+## Where the tablet / backpack split sits for a hand that was in `held` last frame.
+func _shoulder_split(held: String) -> float:
+	return _tablet_bottom(held)
+
+## Bottom of the tablet's zone / top of the backpack's for a hand that was in `held` last frame
+## (the zone it was in reaches ZONE_HYSTERESIS further).
+func _tablet_bottom(held: String) -> float:
+	var bottom: float = (_zone_box("tablet")[0] as Vector3).y
+	if held == "radar": return bottom - ZONE_HYSTERESIS
+	if held == "backpack": return bottom + ZONE_HYSTERESIS
+	return bottom
+
+func _backpack_top(held: String) -> float:
+	var top: float = (_zone_box("backpack")[1] as Vector3).y
+	if held == "backpack": return top + ZONE_HYSTERESIS
+	if held == "radar": return top - ZONE_HYSTERESIS
+	return top
+
+## ---------------------------------------------------------------- editable zones
+## Body zones come from vr_grips.json "zones" (grip editor, "Corpo"); the constants above are
+## the defaults. Boxes [min, max] in real metres from the eyes: "tablet" and "backpack" in the
+## torso frame, "face" in the head frame (x right, y up, z back). Spheres: "mouth" / "face_use"
+## (head frame at the eyes), "chest" and "hip_left" / "hip_right" (neck frame; hips at
+## height_ratio of the eye height), radius "r".
+## The hand touches a zone with its ball (VrGrips.hand_reach, 4 cm): the defaults are the
+## reaches above shrunk by it, so a palm reaches as far as it did before the ball (the
+## split between the tablet and the backpack stays on the shoulder line).
+const BALL := 0.04
+const ZONE_DEFAULTS := {
+	"tablet": [Vector3(-TABLET_HALF_WIDTH + BALL, SHOULDER_LINE, BEHIND_EYES + BALL), Vector3(TABLET_HALF_WIDTH - BALL, TABLET_TOP - BALL, BACK_DEPTH - BALL)],
+	"backpack": [Vector3(-BACKPACK_HALF_WIDTH + BALL, WAIST_LINE + BALL, BEHIND_EYES + BALL), Vector3(BACKPACK_HALF_WIDTH - BALL, SHOULDER_LINE, BACK_DEPTH - BALL)],
+	"face": [FACE_BOX_MIN + Vector3.ONE * BALL, FACE_BOX_MAX - Vector3.ONE * BALL],
+}
+const SPHERE_DEFAULTS := {
+	"mouth": [Vector3(0, -0.09, -0.07), MOUTH_REACH - BALL],
+	"face_use": [Vector3(0, -0.02, -0.08), FACE_REACH - BALL],
+	"chest": [CHEST_SPOT, CHEST_REACH - BALL],
+	"hip_left": [Vector3(-0.21, 0, -0.04), REACH - BALL],
+	"hip_right": [Vector3(0.21, 0, -0.04), REACH - BALL],
+	# Magazine pouch at the front of the belt (vr_firearm.gd): hip height, 12 cm up.
+	"pouch": [Vector3(0, 0.12, -0.18), 0.14 - BALL],
+}
+const HIP_HEIGHT_RATIO := 0.55
+
+func _zone_box(name: String) -> Array:
+	var fallback: Array = ZONE_DEFAULTS[name]
+	return [VrGrips.zone_vector(name, "min", fallback[0]), VrGrips.zone_vector(name, "max", fallback[1])]
+
+func _zone_centre(name: String) -> Vector3:
+	return VrGrips.zone_vector(name, "p", SPHERE_DEFAULTS[name][0])
+
+func _zone_radius(name: String) -> float:
+	return VrGrips.zone_float(name, "r", SPHERE_DEFAULTS[name][1])
+
+## How near (origin units) the hand's touch point must come to a sphere zone's centre: the zone's
+## radius (times `factor`, for release hysteresis) plus the hand ball's, scaled with the world.
+func _reach(name: String, factor: float = 1.0) -> float:
+	return (_zone_radius(name) * factor + VrGrips.hand_reach()) * world_scale
+
+## Distance (real metres) from a point to a box [low, high]: 0 inside.
+static func _box_gap(local: Vector3, low: Vector3, high: Vector3) -> float:
+	return local.distance_to(local.clamp(low, high))
+
+static func _in_box(local: Vector3, low: Vector3, high: Vector3, margin: float = 0.0) -> bool:
+	for axis in 3:
+		if local[axis] <= low[axis] - margin or local[axis] >= high[axis] + margin: return false
+	return true
+
+## The tablet's grab zone (either hand): behind the head and over the shoulders, above the
+## shoulder line. Never at the face.
+func _at_shoulder(position: Vector3, held: String = "") -> bool:
+	return not _on_head(position) and _tablet_gap(position, held) < VrGrips.hand_reach()
+
+## Real metres from the hand's touch point to the tablet's zone (0 inside). The zone the hand
+## was in last frame (`held`) reaches ZONE_HYSTERESIS further (not past the back).
+func _tablet_gap(position: Vector3, held: String = "") -> float:
+	var box := _zone_box("tablet")
+	var margin := ZONE_HYSTERESIS if held == "radar" else 0.0
+	var low: Vector3 = (box[0] as Vector3) - Vector3(margin, 0, margin)
+	low.y = _tablet_bottom(held)
+	var high: Vector3 = (box[1] as Vector3) + Vector3(margin, margin, 0)
+	return _box_gap(_zone_metres(position, true), low, high)
+
+## The same for the backpack's zone.
+func _backpack_gap(position: Vector3, held: String = "") -> float:
+	var box := _zone_box("backpack")
+	var margin := ZONE_HYSTERESIS if held == "backpack" else 0.0
+	var low: Vector3 = (box[0] as Vector3) - Vector3.ONE * margin
+	var high := Vector3((box[1] as Vector3).x + margin, _backpack_top(held), (box[1] as Vector3).z)
+	return _box_gap(_zone_metres(position, true), low, high)
+
+## A sphere zone's centre, origin-local ("pouch" and the hips at their share of the eye height).
+func zone_point(name: String) -> Vector3:
+	if name in ["hip_left", "hip_right", "pouch"]:
+		return _body_point(_zone_centre(name), VrGrips.zone_float(name, "height_ratio", HIP_HEIGHT_RATIO))
+	if name in ["mouth", "face_use"]: return _head_frame() * (_zone_centre(name) * world_scale)
+	return _body_point(_zone_centre(name))
 
 ## Slot 0 on the left hip, slot 1 on the right.
 func _hip(index: int) -> Vector3:
-	return _body_point(Vector3(-0.21 if index == 0 else 0.21, 0, -0.04), 0.55)
+	var name := "hip_left" if index == 0 else "hip_right"
+	return _body_point(_zone_centre(name), VrGrips.zone_float(name, "height_ratio", HIP_HEIGHT_RATIO))
+
+## The hip slot's reach (its zone's radius).
+func _hip_reach(index: int) -> float:
+	return _reach("hip_left" if index == 0 else "hip_right")
 
 func _slot_of(object_side: int, id: int) -> int:
 	for index in 2:
@@ -352,11 +503,11 @@ func _slot_of(object_side: int, id: int) -> int:
 	return -1
 
 ## The slot whose box the hand is in, -1 for none.
-func _slot_near(position: Vector3, reach: float) -> int:
+func _slot_near(position: Vector3) -> int:
 	var best := -1
 	for index in 2:
 		var distance := position.distance_to(_hip(index))
-		if distance < reach and (best < 0 or distance < position.distance_to(_hip(best))): best = index
+		if distance < _hip_reach(index) and (best < 0 or distance < position.distance_to(_hip(best))): best = index
 	return best
 
 ## A slot keeps only what is still owned: a used-up item (last ration, medicine...) or a spent
@@ -418,30 +569,61 @@ func _squeeze_ketchup(hand: Dictionary, controller: XRController3D, trigger_pres
 
 ## The backpack: anywhere behind the body (back, shoulders, behind the head, low back), as a
 ## large forgiving zone; the tablet's sphere and the hip slots are carved out of it.
-func _behind_body(position: Vector3) -> bool:
-	var local := _yaw_frame().affine_inverse() * position
-	return local.z > BACK_PLANE and local.y < 0.3 and position.y > head.transform.origin.y * 0.3
+const ZONE_DOUBLE_TAP := 0.08
 
-## What an empty hand at this point would take: "radar", "backpack" or "".
-func _zone(position: Vector3) -> String:
-	if _at_shoulder(position): return "radar"
-	if position.distance_to(_hip(0)) < REACH * 1.3 or position.distance_to(_hip(1)) < REACH * 1.3: return ""
-	return "backpack" if _behind_body(position) else ""
+func _zone_tick(controller: XRController3D, zone: String) -> void:
+	match zone:
+		"radar": controller.trigger_haptic_pulse(&"haptic", 0.0, 0.45, 0.025, 0.0)
+		"backpack": controller.trigger_haptic_pulse(&"haptic", 0.0, 0.15, 0.08, 0.0)
+		"head": controller.trigger_haptic_pulse(&"haptic", 0.0, 0.3, 0.04, 0.0)
 
-## A hand at the face or on top of the head (where worn items are taken off), never behind it.
+## The backpack's zone: on the back below the shoulder line, down to the waist / seat.
+func _behind_body(position: Vector3, held: String = "") -> bool:
+	return _backpack_gap(position, held) < VrGrips.hand_reach()
+
+## What an empty hand at this point would take: "head" (a worn item), "radar", "backpack" or "".
+## One answer per point: the face (with something worn), the tablet above the shoulder line,
+## the hip slots, the backpack below it. The zone the hand was in last frame (`held`) keeps it
+## ZONE_HYSTERESIS past its border.
+func _zone(position: Vector3, held: String = "") -> String:
+	var worn_item := worn.has(_equipped(ITEM)) and _hand_with(ITEM).is_empty()
+	if worn_item and _on_head(position): return "head"
+	# The hand's ball can touch the tablet and the backpack at once: the nearer zone wins (the
+	# one it was in when both hold it).
+	var reach := VrGrips.hand_reach()
+	var tablet := INF if _on_head(position) else _tablet_gap(position, held)
+	var pack := _backpack_gap(position, held)
+	if tablet < reach and (tablet < pack or (tablet == pack and held != "backpack")): return "radar"
+	if position.distance_to(_hip(0)) < _hip_reach(0) or position.distance_to(_hip(1)) < _hip_reach(1): return ""
+	return "backpack" if pack < reach else ""
+
+## A grip on the open backpack that took nothing: why, in the log (for reports from the headset).
+func _log_missed_card(side: String, position: Vector3) -> void:
+	var card := backpack.card_at(_on_backpack(position))
+	var entry: Dictionary = backpack.slots[card].entry if card >= 0 else {}
+	var why := "between cards" if card < 0 else "empty card" if entry.is_empty() else "not allowed now (prone/water)" if not _allowed(int(entry.side), int(entry.id)) else "already on / stowed"
+	print("MGS_VR backpack grip by %s hand took nothing: %s %s" % [side, why, _name(int(entry.side), int(entry.id)) if not entry.is_empty() else ""])
+
+## The hand is at the backpack screen the other hand holds open: the screen wins over the
+## face (it is held in front of it), so a grip there takes the card, never the worn item.
+func _on_open_backpack(side: String, position: Vector3, backpack_hand: String) -> bool:
+	return not backpack_hand.is_empty() and backpack_hand != side and VrBackpackPanel.near(_on_backpack(position))
+
+## A hand in front of the face (mouth, eyes, forehead and a little ahead): where worn items are
+## taken off. Not the crown, the sides or the back of the head.
 func _on_head(position: Vector3) -> bool:
-	if position.distance_to(_face()) < FACE_REACH: return true
-	return (_head_frame().affine_inverse() * position).z < 0.1 and position.distance_to(_head_frame() * Vector3(0, 0.1, 0.02)) < FACE_REACH
+	var box := _zone_box("face")
+	return _box_gap(_zone_metres(position, false), box[0], box[1]) < VrGrips.hand_reach()
 
 ## The face turns with the head (not with the torso): level frame at the eyes.
 func _head_frame() -> Transform3D:
 	return Transform3D(Basis.looking_at(_flat_forward(head.transform.basis), Vector3.UP), head.transform.origin)
 
 func _mouth() -> Vector3:
-	return _head_frame() * Vector3(0, -0.09, -0.07)
+	return _head_frame() * (_zone_centre("mouth") * world_scale)
 
 func _face() -> Vector3:
-	return _head_frame() * Vector3(0, -0.02, -0.08)
+	return _head_frame() * (_zone_centre("face_use") * world_scale)
 
 var palms := {"left": Vector3.ZERO, "right": Vector3.ZERO}
 # The VR gloves (vr_hand.gd): items and the radar sit in them on their vr_grips.json poses.
@@ -460,8 +642,10 @@ func set_palms(left_palm: Vector3, right_palm: Vector3) -> void:
 	palms = {"left": left_palm, "right": right_palm}
 
 ## The visible palm (origin-local): what touches holsters, guards, the radar and the backpack.
+## The hand's touch ball centre: the grip editor's "hand_collider" point when set.
 func _hand_position(side: String) -> Vector3:
-	return (controllers[side] as XRController3D).transform * (palms[side] as Vector3)
+	var scale := maxf(world_scale, 1e-3)
+	return (controllers[side] as XRController3D).transform * (VrGrips.hand_touch(side, (palms[side] as Vector3) / scale) * scale)
 
 ## ---------------------------------------------------------------- building
 
@@ -533,6 +717,10 @@ func _make_view(side: int, id: int) -> Node3D:
 	root.set_meta("key", key)
 	var model: Node3D = null
 	if side == ITEM and VrItems.has_model(id): model = items.item(id, layer)
+	if side == ITEM and id == VrItems.CARD and model != null:
+		VrItems.show_card_level(model, card_level)
+		card_views = card_views.filter(func(view) -> bool: return is_instance_valid(view))
+		card_views.append(model)
 	elif side == WEAPON and VrGuns.has_model(id): model = guns.display(id, layer)
 	elif side == WEAPON and VrOrdnance.has_model(id): model = ordnance_models.display(id, layer)
 	if model == null:
@@ -548,6 +736,26 @@ func _make_view(side: int, id: int) -> Node3D:
 		model = case
 	root.add_child(model)
 	return root
+
+## The card key is in one of the hip holsters (the game's doors take it as equipped there).
+func card_holstered() -> bool:
+	return holstered(VrItems.CARD)
+
+## The item is in one of the hip holsters (the card for doors, the handkerchief for the dogs).
+func holstered(id: int) -> bool:
+	for slot in holster:
+		if not (slot as Dictionary).is_empty() and int(slot.side) == ITEM and int(slot.id) == id: return true
+	return false
+
+## The card key's label shows the level owned now (LV1..LV7), also on cards already made.
+func _follow_card_level() -> void:
+	var level := card_level
+	for entry in entries:
+		if int(entry.side) == ITEM and int(entry.id) == VrItems.CARD and int(entry.quantity) > 0: level = int(entry.quantity)
+	if level == card_level: return
+	card_level = level
+	card_views = card_views.filter(func(view) -> bool: return is_instance_valid(view))
+	for view in card_views: VrItems.show_card_level(view, card_level)
 
 static func _name(side: int, id: int) -> String:
 	if side == WEAPON and id == 1 and VrGuns.very_easy: return "MP5 SD"
@@ -576,27 +784,87 @@ static func _fit(view: Node3D, size: float) -> void:
 	var longest := box.get_longest_axis_size() if box.has_volume() else size
 	view.scale = Vector3.ONE * (size / longest if longest > 0.0 else 1.0)
 
-## How an object sits in a slot (slot frame: x right, y up, z back). Weapons hang barrel
-## (-Z) down and grip (-Y) back, held at their grip; items are centred and shrunk to fit inside.
-static func _slot_pose(view: Node3D, object_side: int, id: int) -> Transform3D:
+## How an object sits in a slot (slot frame: x right, y up, z back; index 0 is the left hip).
+## Weapons hang barrel (-Z) down and grip (-Y) back, held at their grip; items are centred and
+## shrunk to fit inside, standing flat against the leg.
+static func _slot_pose(view: Node3D, object_side: int, id: int, index := 1) -> Transform3D:
 	if view.has_meta("slot_pose"): return view.get_meta("slot_pose")
 	var bounds := _bounds(view)
 	var pose := Transform3D.IDENTITY
 	if object_side == WEAPON and VrOrdnance.is_grenade(id):
 		# Grenades stand upright in the slot (fuze up, model +Y), like the guns hang.
 		pose = Transform3D(Basis.IDENTITY, -bounds.get_center())
+	elif object_side == WEAPON and id == CLAYMORE:
+		# The claymore stands on its legs flat against the leg, its front facing out.
+		var turn := Basis(Vector3.UP, deg_to_rad(90.0 if index == 0 else -90.0))
+		pose = Transform3D(turn, -(turn * bounds.get_center()))
 	elif object_side == WEAPON:
 		var turn := Basis(Vector3.RIGHT, deg_to_rad(-90))
 		var anchor := bounds.get_center()
 		if VrGuns.has_model(id): anchor = VrGuns.gun_in_hand(id).affine_inverse().origin
 		pose = Transform3D(turn, -(turn * anchor))
+	elif object_side == ITEM and id == MINE_DETECTOR:
+		# Only the control box with its bar display shows in the slot, at real size (the whole
+		# metre-long detector was too big at the hip): display out, search-head end up.
+		_show_detector_box_only(view)
+		var out := -1.0 if index == 0 else 1.0
+		var turn := Basis(Vector3(0, 0, -out), Vector3(out, 0, 0), Vector3(0, -1, 0))
+		pose = Transform3D(turn, -(turn * DETECTOR_BOX.get_center()))
 	else:
+		# Flat against the leg: the narrower horizontal side goes across it (a ration, a card
+		# or the cigs lie along the thigh, not sticking out from it).
+		var turn := Basis(Vector3.UP, deg_to_rad(90)) if bounds.size.x > bounds.size.z else Basis.IDENTITY
+		var turned: AABB = Transform3D(turn, Vector3.ZERO) * bounds
 		var fill := 1.0
 		for axis in 3:
-			if bounds.size[axis] > 1e-4: fill = minf(fill, SLOT_SIZE[axis] * ITEM_FILL / bounds.size[axis])
-		pose = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * fill), -bounds.get_center() * fill)
+			if turned.size[axis] > 1e-4: fill = minf(fill, SLOT_SIZE[axis] * ITEM_FILL / turned.size[axis])
+		pose = Transform3D(turn.scaled(Vector3.ONE * fill), -turned.get_center() * fill)
 	view.set_meta("slot_pose", pose)
 	return pose
+
+## The detector's control box, display and knobs in the model frame (items.py mine_detector():
+## Control and Knob around box_c, above the shaft and the cable coil).
+const DETECTOR_BOX := AABB(Vector3(-0.05, 0.004, 0.064), Vector3(0.1, 0.086, 0.127))
+const BOX_ONLY_SHADER := """
+shader_type spatial;
+uniform sampler2D albedo_texture : source_color, filter_nearest;
+uniform sampler2D roughness_texture : hint_roughness_r, filter_nearest;
+uniform sampler2D metallic_texture : hint_default_black, filter_nearest;
+uniform vec3 box_min;
+uniform vec3 box_max;
+varying vec3 model_vertex;
+void vertex() { model_vertex = VERTEX; }
+void fragment() {
+	if (any(lessThan(model_vertex, box_min)) || any(greaterThan(model_vertex, box_max))) discard;
+	ALBEDO = texture(albedo_texture, UV).rgb;
+	ROUGHNESS = texture(roughness_texture, UV).r;
+	METALLIC = texture(metallic_texture, UV).r;
+}
+"""
+
+## Hides all of the detector but its control box (the slot view only; the hand keeps it whole).
+static func _show_detector_box_only(view: Node3D) -> void:
+	for node in view.find_children("*", "MeshInstance3D", true, false):
+		var mesh := node as MeshInstance3D
+		var source := mesh.material_override as StandardMaterial3D
+		if source == null: continue
+		var shader := Shader.new()
+		shader.code = BOX_ONLY_SHADER
+		var material := ShaderMaterial.new()
+		material.shader = shader
+		material.set_shader_parameter("albedo_texture", source.albedo_texture)
+		material.set_shader_parameter("roughness_texture", source.roughness_texture)
+		material.set_shader_parameter("metallic_texture", source.metallic_texture)
+		# The box in the mesh's own frame (the glb may nest it under a node).
+		var chain := Transform3D.IDENTITY
+		var walk: Node = mesh
+		while walk != view and walk is Node3D:
+			chain = (walk as Node3D).transform * chain
+			walk = walk.get_parent()
+		var box: AABB = chain.affine_inverse() * DETECTOR_BOX
+		material.set_shader_parameter("box_min", box.position)
+		material.set_shader_parameter("box_max", box.end)
+		mesh.material_override = material
 
 func _set_view(holder: Node3D, current: Node3D, side: int, id: int) -> Node3D:
 	if id < 0:
@@ -638,7 +906,9 @@ func _owned() -> Array:
 ## The hands equip and use directly through the VR exchange (no inventory menu).
 func _queue(kind: String, side: int, id: int) -> void:
 	if kind == "use": requests.use = id
-	elif side == WEAPON: requests.weapon = id
+	elif side == WEAPON:
+		requests.weapon = id
+		weapon_asked_at = shot_clock
 	else:
 		requests.item = id
 		item_asked_at = shot_clock
@@ -677,6 +947,7 @@ func update(active: bool, now: float, delta: float, magazine_busy: Callable) -> 
 		if lens != null: lens.hide_lens()
 		return 0
 	entries = _sorted(_owned())
+	_follow_card_level()
 	if backpack.art == null and inventory_art.is_valid(): backpack.art = inventory_art.call()
 	if not adopted:
 		_adopt_equipped()
@@ -777,7 +1048,7 @@ func _release_all() -> void:
 	for side in hands:
 		var hand: Dictionary = hands[side]
 		# Transient states end; held objects stay in the hand.
-		if hand.state in ["grab", "assist", "backpack", "radar"]:
+		if hand.state in ["grab", "assist", "backpack", "radar", "take"]:
 			hand.state = "empty"
 
 func _update_hand(side: String, now: float, delta: float, backpack_hand: String, magazine_busy: Callable) -> int:
@@ -795,16 +1066,25 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 	hand["velocity"] = (position - previous) / delta if delta > 0.0 else Vector3.ZERO
 	hand["position"] = position
 	if not controller.get_has_tracking_data(): return 0
-	# Feel the zones: a light tick when the empty hand enters the tablet's or the backpack's.
-	var zone := _zone(position) if hand.state == "empty" else ""
+	# Feel the zones: entering one, the empty hand gets its own tick (tablet: a sharp double
+	# tap; backpack: a long soft buzz; head with something worn: one firm tap).
+	var zone := _zone(position, String(hand.get("zone", ""))) if hand.state == "empty" else ""
 	if zone != String(hand.get("zone", "")) and not zone.is_empty():
-		controller.trigger_haptic_pulse(&"haptic", 0.0, 0.3 if zone == "radar" else 0.15, 0.03, 0.0)
+		_zone_tick(controller, zone)
+		hand["tick_again_at"] = now + ZONE_DOUBLE_TAP if zone == "radar" else -1.0
+	elif zone == "radar" and now >= float(hand.get("tick_again_at", -1.0)) and float(hand.get("tick_again_at", -1.0)) > 0.0:
+		_zone_tick(controller, zone)
+		hand["tick_again_at"] = -1.0
 	hand["zone"] = zone
 	var other := "left" if side == "right" else "right"
 	if hand.state == "empty" and hands[other].state == "grab" and (grip_pressed or trigger_pressed):
 		# The second hand joins the grab: both hands hold the guard.
 		hand.state = "assist"
-	elif hand.state == "empty" and (grip_pressed or trigger_pressed) and worn.has(_equipped(ITEM)) and _hand_with(ITEM).is_empty() and not bool(magazine_busy.call(side)) and _on_head(position):
+	elif hand.state == "empty" and grip_pressed and _can_take(side, position):
+		# The free hand grips the item the other hand holds: it takes it once that one lets go.
+		hand.state = "take"
+		controller.trigger_haptic_pulse(&"haptic", 0.0, 0.2, 0.03, 0.0)
+	elif hand.state == "empty" and (grip_pressed or trigger_pressed) and worn.has(_equipped(ITEM)) and _hand_with(ITEM).is_empty() and not bool(magazine_busy.call(side)) and _on_head(position) and not _on_open_backpack(side, position, backpack_hand):
 		# Grip or trigger at the head takes the worn item back into the hand.
 		var on := _equipped(ITEM)
 		worn.erase(on)
@@ -819,14 +1099,21 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 		if _equipped(ITEM) == BODY_ARMOR: _queue("equip", ITEM, -1)
 		_hold(side, ITEM, BODY_ARMOR, "backpack")
 	elif hand.state == "empty" and not bool(magazine_busy.call(side)):
-		if grip_pressed: _grab(side, position, backpack_hand, now)
+		if grip_pressed:
+			_grab(side, position, backpack_hand, now)
+			if _on_open_backpack(side, position, backpack_hand) and hand.state == "empty": _log_missed_card(side, position)
 		# The trigger alone also grabs an enemy (spec: trigger or grip on contact).
 		# (Not while the other hand holds the backpack: the trigger turns its pages.)
 		elif trigger_pressed and not grip and (backpack_hand.is_empty() or backpack_hand == side): _reach_grab(side, position, now)
+	elif hand.state == "empty" and grip_pressed and _on_open_backpack(side, position, backpack_hand):
+		print("MGS_VR backpack grip by %s hand took nothing: the hand is busy with the gun or the C4 remote" % side)
 	elif hand.state == "assist":
 		if (not grip and not trigger) or hands[other].state != "grab":
 			if hands[other].state == "grab": hands[other]["assist_left_at"] = now
 			hand.state = "empty"
+	elif hand.state == "take":
+		# Opened first, or the other hand no longer holds an item: nothing passes over.
+		if not grip or hands[other].state != "object" or int(hands[other].side) != ITEM: hand.state = "empty"
 	elif hand.state == "grab":
 		if not grip and not trigger:
 			var assisted: bool = hands[other].state == "assist" and (hands[other].grip or hands[other].trigger)
@@ -846,15 +1133,17 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 		# Taken off the face with the trigger: held while the trigger or grip is held.
 		if not grip and not trigger:
 			hand.erase("by_trigger")
-			if not _fit_held(side): _release(side, position)
+			if not _hand_over(side, now) and not _fit_held(side): _release(side, position)
 	elif grip_released and hand.state != "empty":
-		# Let go inside its yellow copy, a fitted item goes on; anything else is let go.
-		if not _fit_held(side): _release(side, position)
+		# Held by the other hand too: it passes over. Let go inside its yellow copy, a fitted
+		# item goes on; anything else is let go.
+		if not _hand_over(side, now) and not _fit_held(side): _release(side, position)
 	var bits := 0
 	match hand.state:
 		"object":
 			var object_side: int = hand.side
 			if object_side == WEAPON:
+				_keep_asking_weapon(side, hand, now)
 				# Grip holds the weapon, the trigger fires.
 				if trigger_pressed: hand["pull_at"] = now
 				# A quick pull still lasts long enough for the 30 Hz game to see it.
@@ -866,7 +1155,7 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 			else:
 				if lens != null and VrLens.has_optic(hand.id):
 					# Physical lens: the native scope is never equipped; the trigger steps the zoom.
-					var reach := LENS_RELEASE if bool(hand.get("at_eye", false)) else FACE_REACH
+					var reach := LENS_RELEASE * world_scale if bool(hand.get("at_eye", false)) else _reach("face_use")
 					hand["at_eye"] = position.distance_to(_face()) < reach
 					if VrLens.takes_photos(hand.id):
 						# Photo camera: on while held (its display shows the picture), never the native
@@ -897,6 +1186,17 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 				elif hand.id == KETCHUP and bool(hand.get("prone_held", false)):
 					# Up again: the next lie-down squeezes by itself again.
 					for key in ["prone_held", "squeezed", "still_since", "squeeze_until"]: hand.erase(key)
+				elif THROWN_ITEMS.has(hand.id):
+					# Never switched on: the trigger throws it along the arc the rig shows. The game
+					# only lets Snake throw it standing (menu/item.c MENU_ItemUse).
+					if trigger_pressed and stance == 0:
+						_queue("use", ITEM, hand.id)
+						item_thrown = true
+						controller.trigger_haptic_pulse(&"haptic", 0.0, 0.7, 0.08, 0.0)
+						_unstow(ITEM, hand.id)
+						hand.state = "empty"
+					elif trigger_pressed:
+						controller.trigger_haptic_pulse(&"haptic", 0.0, 0.15, 0.03, 0.0)
 				elif hand.id == STEALTH:
 					if trigger_pressed:
 						stealth_on = not (stealth_on and _equipped(ITEM) == STEALTH)
@@ -905,9 +1205,9 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 				elif trigger_pressed and not bool(hand.get("by_trigger", false)):
 					_queue("equip", ITEM, -1 if _equipped(ITEM) == hand.id else hand.id)
 				# A worn item taken off can be put on again once it has left the face.
-				if WEARABLES.has(hand.id) and position.distance_to(_face()) > FACE_REACH * 1.6: hand.erase("used")
-				if MOUTH_WEAR.has(hand.id) and position.distance_to(_mouth()) > MOUTH_REACH * 2.0: hand.erase("used")
-				if MOUTH_WEAR.has(hand.id) and position.distance_to(_mouth()) < MOUTH_REACH and not hand.get("used", false):
+				if WEARABLES.has(hand.id) and position.distance_to(_face()) > _reach("face_use", 1.6): hand.erase("used")
+				if MOUTH_WEAR.has(hand.id) and position.distance_to(_mouth()) > _reach("mouth", 2.0): hand.erase("used")
+				if MOUTH_WEAR.has(hand.id) and position.distance_to(_mouth()) < _reach("mouth") and not hand.get("used", false):
 					hand["used"] = true
 					worn.clear()
 					worn[hand.id] = true
@@ -915,11 +1215,11 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 					controller.trigger_haptic_pulse(&"haptic", 0.0, 0.5, 0.1, 0.0)
 					hand.state = "empty"
 					_unstow(ITEM, hand.id)
-				elif CONSUMABLES.has(hand.id) and position.distance_to(_mouth()) < MOUTH_REACH and not hand.get("used", false):
+				elif CONSUMABLES.has(hand.id) and position.distance_to(_mouth()) < _reach("mouth") and not hand.get("used", false):
 					hand["used"] = true
 					_queue("use", ITEM, hand.id)
 					controller.trigger_haptic_pulse(&"haptic", 0.0, 0.5, 0.1, 0.0)
-				elif WEARABLES.has(hand.id) and position.distance_to(_face()) < FACE_REACH and not hand.get("used", false):
+				elif WEARABLES.has(hand.id) and position.distance_to(_face()) < _reach("face_use") and not hand.get("used", false):
 					hand["used"] = true
 					worn.clear()
 					worn[hand.id] = true
@@ -929,7 +1229,7 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 					_unstow(ITEM, hand.id)
 				elif EYE_DEVICES.has(hand.id) and not (lens != null and VrLens.has_optic(hand.id)):
 					# Scope / camera: on while held at the eye, off when lowered.
-					var at_eye := position.distance_to(_face()) < FACE_REACH
+					var at_eye := position.distance_to(_face()) < _reach("face_use")
 					if at_eye != bool(hand.get("at_eye", false)):
 						hand["at_eye"] = at_eye
 						_queue("equip", ITEM, hand.id if at_eye else -1)
@@ -944,21 +1244,22 @@ func _grab(side: String, position: Vector3, backpack_hand: String, now: float) -
 	var hand: Dictionary = hands[side]
 	hand.erase("used")
 	for key in ["prone_held", "squeezed", "still_since", "squeeze_until"]: hand.erase(key)
-	# Radar tablet behind the neck (either hand).
-	if _zone(position) == "radar":
+	# Radar tablet behind the neck (either hand); the zone the hand was felt in decides.
+	var zone := _zone(position, String(hand.get("zone", "")))
+	if zone == "radar":
 		hand.state = "radar"
 		return
 	# Whatever sits in the slot the hand is in (either hip, any kind): the hips win over the
 	# backpack.
 	for index in 2:
 		var slot: Dictionary = holster[index]
-		if slot.is_empty() or position.distance_to(_hip(index)) >= REACH: continue
+		if slot.is_empty() or position.distance_to(_hip(index)) >= _hip_reach(index): continue
 		if _hand_with(int(slot.side)).is_empty() and _allowed(int(slot.side), int(slot.id)):
 			_hold(side, int(slot.side), int(slot.id), "hip")
 			return
 	# Backpack behind the head or hips (but not at a slot).
-	var at_hip := position.distance_to(_hip(0)) < REACH * 1.3 or position.distance_to(_hip(1)) < REACH * 1.3
-	if backpack_hand.is_empty() and not at_hip and _zone(position) == "backpack":
+	var at_hip := position.distance_to(_hip(0)) < _hip_reach(0) or position.distance_to(_hip(1)) < _hip_reach(1)
+	if backpack_hand.is_empty() and not at_hip and zone == "backpack":
 		hand.state = "backpack"
 		return
 	# Entry on the open backpack screen.
@@ -1031,16 +1332,57 @@ func _hold(side: String, object_side: int, id: int, source: String) -> void:
 	hand["id"] = id
 	hand["source"] = source
 	hand.erase("at_eye")
+	hand.erase("undrawn_since")
+	hand.erase("undrawn_logged")
 	if object_side == WEAPON: _queue("equip", WEAPON, id)
 	elif HELD_ON.has(id): _queue("equip", ITEM, id)
 	(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.3, 0.05, 0.0)
+
+## The empty hand `side` touches the item the other hand holds.
+func _can_take(side: String, position: Vector3) -> bool:
+	var other := "left" if side == "right" else "right"
+	var holder: Dictionary = hands[other]
+	if holder.state != "object" or int(holder.side) != ITEM: return false
+	# Editable region (grip editor "take" collider, item frame) for items held on a grip pose.
+	var key := VrItems.grip_key(int(holder.id))
+	var shapes := VrGrips.colliders(key, "take")
+	var view: Node3D = hand_views.get(other)
+	if VrGrips.has_colliders(key) and view != null and view.is_inside_tree() and not _item_grip(other, int(holder.id)).is_empty():
+		var global_point := global_transform * position if is_inside_tree() else position
+		return VrGrips.depth(shapes, view.global_transform.affine_inverse() * global_point, VrGrips.hand_reach()) < 1.0
+	return position.distance_to(_held_centre(other)) < TAKE_REACH
+
+## The hand `side` lets go of what it holds while the other hand holds it too (an item it
+## took hold of, or the gun at its support): the object passes over, nothing is put away.
+## The game keeps it equipped; the rig moves the gun / its trigger to the new hand.
+func _hand_over(side: String, _now: float) -> bool:
+	var hand: Dictionary = hands[side]
+	if hand.state != "object": return false
+	var other := "left" if side == "right" else "right"
+	var taker: Dictionary = hands[other]
+	match int(hand.side):
+		ITEM:
+			if taker.state != "take" or not bool(taker.grip): return false
+		WEAPON:
+			if taker.state != "empty" or not weapon_taker.is_valid() or not bool(weapon_taker.call(other)): return false
+		_:
+			return false
+	for key in hand:
+		if not (key in HAND_OWN): taker[key] = hand[key]
+	taker.state = "object"
+	taker.erase("by_trigger")
+	taker.erase("pull_at")
+	hand.state = "empty"
+	(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.2, 0.04, 0.0)
+	(controllers[other] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.4, 0.05, 0.0)
+	return true
 
 func _release(side: String, position: Vector3) -> void:
 	var hand: Dictionary = hands[side]
 	if hand.state == "object":
 		var object_side: int = hand.side
 		var id: int = hand.id
-		var target := _slot_near(position, REACH * 1.2)
+		var target := _slot_near(position)
 		if target >= 0:
 			# Into this slot (either one, any kind); what was in it goes back to the backpack.
 			_unstow(object_side, id)
@@ -1064,7 +1406,7 @@ func _release(side: String, position: Vector3) -> void:
 ## ---------------------------------------------------------------- fitted items
 
 func _at_chest(position: Vector3) -> bool:
-	return position.distance_to(_body_point(CHEST_SPOT)) < CHEST_REACH
+	return position.distance_to(_body_point(_zone_centre("chest"))) < _reach("chest")
 
 ## Where the vest hangs when worn (origin-local).
 func _vest_frame() -> Transform3D:
@@ -1083,7 +1425,7 @@ func _local_of_point(point: Vector3) -> Vector3:
 ## Where the item held in this hand goes (origin-local), or null: the suppressor in front of the
 ## barrel of the SOCOM in the other hand, the armour on the chest.
 func _fit_spot(side: String, id: int) -> Variant:
-	if id == BODY_ARMOR: return _body_point(CHEST_SPOT)
+	if id == BODY_ARMOR: return _body_point(_zone_centre("chest"))
 	if id != SUPPRESSOR or not suppressor_fit.is_valid(): return null
 	var other := "left" if side == "right" else "right"
 	if not _in_hand(WEAPON, 0) or weapon_hand() != other or _equipped(WEAPON) != 0: return null
@@ -1096,7 +1438,7 @@ func _fit_touching(side: String, id: int) -> bool:
 	if spot == null: return false
 	if id == BODY_ARMOR:
 		# The vest at the chest: its middle there, or the hand that holds it against the chest.
-		return _held_centre(side).distance_to(spot) < CHEST_REACH or _at_chest(_hand_position(side))
+		return _held_centre(side).distance_to(spot) < _zone_radius("chest") * world_scale or _at_chest(_hand_position(side))
 	return _held_centre(side).distance_to(spot) < FIT_REACH * world_scale
 
 ## Fits the item this hand holds when it is inside its yellow copy; true when it did.
@@ -1271,9 +1613,13 @@ func _end_grab(side: String, hand: Dictionary, now: float) -> int:
 func _update_mine_detector(now: float) -> void:
 	mine_signal = 0.0
 	var side := _hand_with(ITEM)
-	if side.is_empty() or int(hands[side].id) != MINE_DETECTOR or _equipped(ITEM) != MINE_DETECTOR: return
+	if side.is_empty() or int(hands[side].id) != MINE_DETECTOR: return
+	if _equipped(ITEM) != MINE_DETECTOR:
+		_update_detector_meter(side, 0.0)
+		return
 	var closeness := mine_closeness(_mine_head(side))
 	mine_signal = closeness
+	_update_detector_meter(side, closeness)
 	if closeness <= 0.0:
 		next_beep = 0.0
 		return
@@ -1282,6 +1628,47 @@ func _update_mine_detector(now: float) -> void:
 	beep.pitch_scale = 1.0 + 0.35 * closeness
 	if beep.is_inside_tree(): beep.play()
 	(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.25 + 0.55 * closeness, 0.03, 0.0)
+
+## Lights the display's bars with the beep: round(closeness * 8) of them, green, yellow, red.
+## Our own bars cover the model's painted ones, which stay dark when unlit.
+func _update_detector_meter(side: String, closeness: float) -> void:
+	var view: Node3D = hand_views.get(side)
+	if view == null: return
+	var meter := view.get_node_or_null(^"DetectorMeter") as Node3D
+	if meter == null:
+		meter = _detector_meter()
+		view.add_child(meter)
+	var lit := roundi(clampf(closeness, 0.0, 1.0) * METER_BARS)
+	meter.set_meta("lit", lit)
+	for k in METER_BARS:
+		(meter.get_child(k) as MeshInstance3D).material_override = _meter_material(k, k < lit)
+
+func _detector_meter() -> Node3D:
+	var meter := Node3D.new()
+	meter.name = "DetectorMeter"
+	for k in METER_BARS:
+		var length := 0.008 + 0.0036 * k
+		var box := BoxMesh.new()
+		box.size = Vector3(0.0047, 0.0014, length + 0.0002)
+		var bar := MeshInstance3D.new()
+		bar.mesh = box
+		bar.layers = layer
+		bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		bar.position = METER_FIRST + Vector3(METER_STEP * k, 0.0, -length / 2.0)
+		meter.add_child(bar)
+	return meter
+
+var _meter_materials := {}
+
+func _meter_material(k: int, on: bool) -> StandardMaterial3D:
+	var key := k * 2 + int(on)
+	if not _meter_materials.has(key):
+		var material := StandardMaterial3D.new()
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		var color: Color = METER_COLORS[k]
+		material.albedo_color = color if on else color.darkened(0.88)
+		_meter_materials[key] = material
+	return _meter_materials[key]
 
 ## Where the held detector's search head is (global).
 func _mine_head(side: String) -> Vector3:
@@ -1336,12 +1723,96 @@ func empty_weapon_hand() -> void:
 	hands[side].erase("by_trigger")
 	_release(side, Vector3(INF, INF, INF))
 
+## The hand holding a throwable item (the time bomb), "" for none.
+func thrower_hand() -> String:
+	var side := _hand_with(ITEM)
+	if side.is_empty() or not THROWN_ITEMS.has(int(hands[side].id)): return ""
+	return side
+
+## Where the held item is (global), for the start of its arc.
+func held_point(side: String) -> Vector3:
+	var view: Node3D = hand_views.get(side)
+	if view != null and view.is_inside_tree(): return view.global_transform.origin
+	return (controllers[side] as XRController3D).global_transform.origin
+
+## True once after the trigger threw the held item.
+func take_item_thrown() -> bool:
+	var was := item_thrown
+	item_thrown = false
+	return was
+
 func holding_weapon() -> bool:
 	return not weapon_hand().is_empty()
+
+## The game has not drawn the weapon this hand holds (yet): it is asked again, and after a
+## second the log says so (the game's own rule, e.g. no Nikita under chaff or jamming).
+func _keep_asking_weapon(side: String, hand: Dictionary, now: float) -> void:
+	if _equipped(WEAPON) == int(hand.id):
+		hand.erase("undrawn_since")
+		return
+	if not hand.has("undrawn_since"): hand["undrawn_since"] = now
+	if requests.weapon == KEEP and shot_clock - weapon_asked_at > WEAPON_RETRY: _queue("equip", WEAPON, int(hand.id))
+	if now - float(hand.undrawn_since) > WEAPON_REFUSED_LOG and not bool(hand.get("undrawn_logged", false)):
+		hand["undrawn_logged"] = true
+		print("MGS_VR the game has not drawn %s for the %s hand (chaff, jamming or a scripted ban?)" % [_name(WEAPON, int(hand.id)), side])
+
+const NIKITA := 3
+# The Nikita monitor's picture (vr_models/weapons/vr_gun_nikita.glb "Screen" marker, the
+# centre of its face; nikita.py: 0.082 x 0.052 m at the monitor's 1.25 scale), facing +Z.
+const NIKITA_SCREEN := Vector2(0.1, 0.063)
+const NO_SIGNAL_SHADER := """shader_type spatial; render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void fragment() {
+	vec2 cell = floor(UV * vec2(96.0, 60.0));
+	float frame = floor(TIME * 24.0);
+	float grain = hash(cell + frame * vec2(17.0, 31.0));
+	float roll = 0.75 + 0.25 * sin((UV.y + TIME * 0.7) * 40.0);
+	ALBEDO = vec3(grain * roll * 0.85);
+}"""
+
+static var _no_signal_material: ShaderMaterial
+
+## Static ("no signal") on the Nikita monitor of a hand view.
+func _add_no_signal(view: Node3D) -> void:
+	var marker := view.find_child("Screen", true, false) as Node3D
+	if marker == null: return
+	if _no_signal_material == null:
+		var shader := Shader.new()
+		shader.code = NO_SIGNAL_SHADER
+		_no_signal_material = ShaderMaterial.new()
+		_no_signal_material.shader = shader
+	var quad := QuadMesh.new()
+	quad.size = NIKITA_SCREEN
+	quad.material = _no_signal_material
+	var screen := MeshInstance3D.new()
+	screen.name = "NoSignal"
+	screen.mesh = quad
+	screen.layers = layer
+	screen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	screen.position = Vector3(0, 0, 0.0008)
+	marker.add_child(screen)
+
+## A weapon in the hand that the game has not drawn: shown as its model in the hand (never an
+## invisible hand), until vr_firearm.gd / vr_ordnance.gd draw the real one.
+func _weapon_waiting(side: String) -> bool:
+	var hand: Dictionary = hands[side]
+	return hand.state == "object" and int(hand.side) == WEAPON and _equipped(WEAPON) != int(hand.id)
 
 func _place_hand_view(side: String) -> void:
 	var hand: Dictionary = hands[side]
 	var controller: XRController3D = controllers[side]
+	if _weapon_waiting(side):
+		var id := int(hand.id)
+		hand_views[side] = _set_view(controller, hand_views[side], WEAPON, id)
+		if hand_views[side] != null:
+			var view: Node3D = hand_views[side]
+			if VrGuns.has_model(id):
+				view.transform = VrGuns.gun_in_hand(id, side).scaled_local(Vector3.ONE * world_scale)
+				# The Nikita's monitor shows static: no guidance signal here (chaff, jamming).
+				if id == NIKITA and view.find_child("NoSignal", true, false) == null: _add_no_signal(view)
+			else:
+				view.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * world_scale), (palms[side] as Vector3) + Vector3(0, 0.02, -0.03) * world_scale)
+		return
 	var show: bool = hand.state == "object" and not (hand.side == WEAPON)
 	hand_views[side] = _set_view(controller, hand_views[side], ITEM, hand.id if show else -1)
 	if hand_views[side] != null:
@@ -1448,7 +1919,7 @@ func _place_static(now: float) -> void:
 		box.visible = stance != PRONE
 		var inside := false
 		for side in holding_hands:
-			if _slot_near(_hand_position(side), REACH * 1.2) == index: inside = true
+			if _slot_near(_hand_position(side)) == index: inside = true
 		(box.get_node("Edges") as Node3D).visible = picking
 		var edge_material: StandardMaterial3D = slot_materials[index]
 		edge_material.albedo_color = Color(0.25, 1.0, 0.35, 1.0 if inside else blink)
@@ -1457,7 +1928,7 @@ func _place_static(now: float) -> void:
 		holster_views[index] = _set_view(box, holster_views[index], int(slot.side) if shown else ITEM, int(slot.id) if shown else -1)
 		if holster_views[index] != null:
 			var view: Node3D = holster_views[index]
-			view.transform = _slot_pose(view, int(slot.side), int(slot.id))
+			view.transform = _slot_pose(view, int(slot.side), int(slot.id), index)
 
 class PadBits:
 	const CIRCLE := 1 << 5

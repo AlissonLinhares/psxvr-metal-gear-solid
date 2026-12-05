@@ -53,6 +53,9 @@ const MODELS := {
 		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
 		"secondary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.025, -0.10)), "secondary_anim": "secondary",
 		"two_handed": true, "locks_open": false,
+		# The hand at the support lights this part (support_part, or support_cut: the triangles of
+		# "part" inside [min, max], model frame); the magazine can be pulled out by hand.
+		"support_part": "Handguard", "pull_magazine": true,
 		"slide": "Charging_Handle", "slide_frame": Transform3D(Basis.IDENTITY, Vector3(0, 0.072, -0.022)), "slide_travel": 0.09,
 		"slide_pose": Transform3D.IDENTITY, "slide_anim": "charging_handle",
 		"slide_grab": Vector3(0.0, 0.072, -0.022),
@@ -71,6 +74,8 @@ const MODELS := {
 		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
 		"secondary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.05, -0.19)), "secondary_anim": "secondary",
 		"two_handed": true, "chambers_on_seat": true, "locks_open": false,
+		# The front grip / handguard block (part of the body mesh) lights when the hand touches the support.
+		"support_cut": {"part": "Launcher", "min": Vector3(-0.025, -0.1, -0.225), "max": Vector3(0.025, -0.02, -0.165)},
 		"magazine": "Magazine", "well": Vector3(0.0, 0.085, 0.40), "hold": Vector3(0.0, 0.085, -0.04), "pouch_upright": true, "mag_anim": "mag",
 		"support": Vector3(0.0, -0.04, -0.192),
 		"rail": {"out": 1.0, "length": 0.72, "rear": Vector3(0.0, 0.085, 0.42)},
@@ -82,6 +87,8 @@ const MODELS := {
 		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
 		"secondary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.01, -0.25)), "secondary_anim": "secondary",
 		"two_handed": true, "chambers_on_seat": true, "locks_open": false,
+		# The front grip / handguard block (part of the body mesh) lights when the hand touches the support.
+		"support_cut": {"part": "Gripstock", "min": Vector3(-0.033, -0.07, -0.37), "max": Vector3(0.033, 0.03, 0.02)},
 		"magazine": "Magazine", "well": Vector3(0.0, 0.085, -0.45), "hold": Vector3(0.0, 0.085, -0.20), "pouch_upright": true, "mag_anim": "mag",
 		"support": Vector3(0.0, -0.058, -0.25),
 		"rail": {"out": -1.0, "length": 0.83, "rear": Vector3(0.0, 0.075, 1.07)},
@@ -96,6 +103,9 @@ const MODELS := {
 		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
 		"secondary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.015, -0.235)), "secondary_anim": "secondary",
 		"two_handed": true, "locks_open": false,
+		# The hand at the support lights this part (support_part, or support_cut: the triangles of
+		# "part" inside [min, max], model frame); the magazine can be pulled out by hand.
+		"support_cut": {"part": "Handguard", "min": Vector3(-1, -1, -1), "max": Vector3(1, 0.055, 1)}, "pull_magazine": true,
 		"slide": "Charging_Handle", "slide_frame": Transform3D(Basis.IDENTITY, Vector3(-0.045, 0.056, -0.381)), "slide_travel": 0.08,
 		"slide_pose": Transform3D.IDENTITY, "slide_anim": "charging_handle",
 		"slide_grab": Vector3(-0.045, 0.056, -0.381),
@@ -118,6 +128,9 @@ const VERY_EASY_MODELS := {
 		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
 		"secondary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.02, -0.20)), "secondary_anim": "secondary",
 		"two_handed": true, "locks_open": false,
+		# The hand at the support lights this part (support_part, or support_cut: the triangles of
+		# "part" inside [min, max], model frame); the magazine can be pulled out by hand.
+		"support_cut": {"part": "Suppressor", "min": Vector3(-1, -1, -0.244), "max": Vector3(1, 0.0485, 1)}, "pull_magazine": true,
 		# HK cocking handle at the front left of the cocking tube.
 		"slide": "Charging_Handle", "slide_frame": Transform3D(Basis.IDENTITY, Vector3(-0.026, 0.069, -0.169)), "slide_travel": 0.06,
 		"slide_pose": Transform3D.IDENTITY, "slide_anim": "charging_handle",
@@ -191,7 +204,11 @@ static func scale_of(settings: Dictionary) -> float:
 ## Gun frame relative to the controller, as nxr's InteractableGrab places it: the primary
 ## grab point lies on the controller.
 static func gun_in_hand(weapon: int, side: String = "right") -> Transform3D:
-	if side == "left": return VrGrips.mirrored(gun_in_hand(weapon).affine_inverse()).affine_inverse()
+	if side == "left":
+		# The gun's own left-hand grip (grip editor), else the right one mirrored.
+		var own = VrGrips.aim(config(weapon).get("grips", ""), "left")
+		if own is Transform3D: return (own as Transform3D).affine_inverse()
+		return VrGrips.mirrored(gun_in_hand(weapon).affine_inverse()).affine_inverse()
 	var aim = VrGrips.aim(config(weapon).get("grips", ""))
 	if aim is Transform3D: return (aim as Transform3D).affine_inverse()
 	return (config(weapon).grab_point as Transform3D).affine_inverse()

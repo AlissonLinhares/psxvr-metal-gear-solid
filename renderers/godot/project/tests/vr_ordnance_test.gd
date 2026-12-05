@@ -85,6 +85,20 @@ func run() -> void:
 	ord.update(false, 2, true, 10.05 + VrOrdnance.THROW_HOLD + 0.1, 0.016)
 	check(ord.state == "safe" and not ord.lob_active(), "Throw did not end")
 
+	# Time bomb (an item): aimed while held, the trigger's throw freezes the arc for the game
+	# until Snake's throw has let go of it, then it ends. No hand: no arc.
+	ord.aim_item(null, Vector3.ZERO, 30.0)
+	check(not ord.lob_active(), "Arc without a held time bomb")
+	ord.item_state = "aiming"
+	ord.item_from = Vector3(1, 2, 3)
+	ord.item_step = VrOrdnance.aimed_step(Vector3(0, 0.5, 1).normalized())
+	ord.throw_item(30.0)
+	ord.update(false, -1, true, 30.1, 0.016)
+	ord.aim_item(null, Vector3.ZERO, 30.1)
+	check(ord.lob_active() and ord.lob_from == Vector3(1, 2, 3) and ord.lob_step == ord.item_step, "Thrown time bomb arc not frozen")
+	ord.aim_item(null, Vector3.ZERO, 30.0 + VrOrdnance.ITEM_THROW_HOLD + 0.1)
+	check(not ord.lob_active(), "Time bomb throw did not end")
+
 	# C4: Square pulse when set, Circle only after the cover is open.
 	ord.update(false, 6, true, 0.0, 0.016)
 	ord._build()

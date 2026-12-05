@@ -119,6 +119,7 @@ func _grabs(gun) -> void:
 	glove.load_hand("left", 1)
 	root.add_child(glove)
 	gun.left_hand = glove
+	var pulls := 0
 	for item in [[1, true], [1, false], [9, false], [0, false]]:
 		VrGuns.very_easy = item[1]
 		gun.set_native(-1, 0, 0, 0)
@@ -130,8 +131,37 @@ func _grabs(gun) -> void:
 			var at: Vector3 = gun.settings.support if pose == "secondary" else gun.settings.slide_grab
 			if gun.left_hand != null: at = VrGrips.hand(VrGrips.pose(key, pose)) * palm
 			check(gun._near_slide(at) == (pose == "slide"), "%s: the %s pose grabs the wrong part" % [key, pose])
-			check(gun._near_support(at) == (pose == "secondary"), "%s: the %s pose misses its part" % [key, pose])
+			# Editor regions: a gun without a "support" one (SOCOM) is held two-handed at its grip.
+			var has_support := not VrGrips.has_colliders(key) or not VrGrips.colliders(key, "support").is_empty()
+			check(gun._near_support(at) == (pose == "secondary" and has_support), "%s: the %s pose misses its part" % [key, pose])
+			if pose == "secondary" and not has_support: check(gun._near_grip(at), "%s: the cupped support pose is not at the grip" % key)
+			# Touching a region without gripping outlines its parts in yellow; a grip clears it.
+			if VrGrips.has_colliders(key) and pose == "slide":
+				gun._update_outline(at, false)
+				check(gun.outlined_region == "slide" and not gun.outlined.is_empty() and gun.outlined.all(func(mesh): return mesh.material_overlay != null), "%s: touching the slide outlines nothing" % key)
+				gun._update_outline(at, true)
+				check(gun.outlined.is_empty(), "%s: the outline stays while gripping" % key)
+			# Touching the support (or a one-handed gun's grip) shows the yellow support hand.
+			if VrGrips.has_colliders(key) and pose == "secondary":
+				gun._update_outline(at, false)
+				if gun.settings.get("two_handed", false):
+					check(gun.outlined_region == "support" and not gun.outlined.is_empty() and (gun.ghost_hand == null or not gun.ghost_hand.visible), "%s: touching the support does not light the handguard" % key)
+				else:
+					check(gun.ghost_hand != null and gun.ghost_hand.visible, "%s: touching the grip shows no yellow hand" % key)
+				gun._update_outline(at, true)
+				check(gun.ghost_hand == null or not gun.ghost_hand.visible, "%s: the yellow hand stays while gripping" % key)
+		# FA-MAS / MP5 / PSG1: the free hand at the well pulls the seated magazine out (lit first),
+		# and it is not seated again until the hand has left the well.
+		if gun.settings.get("pull_magazine", false) and VrGrips.has_colliders(key) and gun.seated != null:
+			var well: Vector3 = VrGrips._vector((VrGrips.colliders(key, "well")[0] as Dictionary).p)
+			check(gun._region_at(well) == "well", "%s: the hand at the well does not reach the magazine" % key)
+			gun._update_outline(well, false)
+			check(gun.outlined_region == "well" and not gun.outlined.is_empty(), "%s: the seated magazine is not lit" % key)
+			gun._pull_magazine()
+			pulls += 1
+			check(gun.seated == null and gun.hand_magazine != null and gun.pulled_out, "%s: the magazine was not pulled out" % key)
 		gun._drop_gun()
+	check(pulls == 3, "Magazines pulled out by hand on %d guns, not FA-MAS, MP5 and PSG1" % pulls)
 	VrGuns.very_easy = false
 	gun.left_hand = null
 	glove.free()
