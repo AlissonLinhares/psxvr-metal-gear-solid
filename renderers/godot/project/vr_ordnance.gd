@@ -390,7 +390,7 @@ func _light_pin(on: bool) -> void:
 		pin_material = StandardMaterial3D.new()
 		pin_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		pin_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		pin_material.albedo_color = Color(1.0, 0.92, 0.45, 0.12)
+		pin_material.albedo_color = Color(1.0, 0.92, 0.45, 0.01)
 	var pin: Node3D = parts.get("Pin")
 	if pin is MeshInstance3D: pin_lit.append(pin)
 	for node in pin.find_children("*", "MeshInstance3D", true, false): pin_lit.append(node)

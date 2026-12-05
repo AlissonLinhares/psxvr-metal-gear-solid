@@ -149,8 +149,8 @@ var hands_posed := false
 ## goes, in front of the barrel (vr_inventory.gd fits it there).
 const SUPPRESSOR_FIT_COLOR := Color(1.0, 0.85, 0.1, 0.3)
 const SUPPRESSOR_TOUCH_COLOR := Color(1.0, 0.85, 0.1, 0.6)
-## Grab guides: a light yellow tint (88% transparent).
-const GUIDE_COLOR := Color(1.0, 0.92, 0.45, 0.12)
+## Grab guides: a faint yellow tint (99% transparent; blending is linear, so 5% still looked strong on dark guns).
+const GUIDE_COLOR := Color(1.0, 0.92, 0.45, 0.01)
 var suppressed := false
 var suppressor_part: MeshInstance3D
 var suppressor_ghost: MeshInstance3D
@@ -532,7 +532,10 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 		taking = false
 		if racking: _finish_rack()
 		pulled_out = false
-		if hand_magazine != null:
+		if hand_magazine != null and _near_pouch(hand):
+			# Let go at the pouch: the magazine (picked up, pulled out or unused) goes back in.
+			_stow_magazine()
+		elif hand_magazine != null:
 			# Let go of a magazine that is not in the gun: it falls.
 			_to_floor(hand_magazine, hand_rounds, now)
 			hand_magazine = null
@@ -932,6 +935,16 @@ func _pull_magazine() -> void:
 	pulled_out = true
 	left.trigger_haptic_pulse(&"haptic", 0.0, 0.4, 0.05, 0.0)
 	_sync()
+
+## The magazine in the free hand goes back into the pouch: its rounds return to the reserve
+## (_reserve counts the hand's rounds out), so the next one taken from the pouch carries them.
+func _stow_magazine() -> void:
+	hand_magazine.queue_free()
+	hand_magazine = null
+	hand_rounds = 0
+	pulled_out = false
+	_show_ghost_magazine(false)
+	left.trigger_haptic_pulse(&"haptic", 0.0, 0.3, 0.04, 0.0)
 
 func drop_seated(now: float) -> void:
 	var dropped := seated

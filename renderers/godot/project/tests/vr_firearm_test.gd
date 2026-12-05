@@ -160,6 +160,13 @@ func _grabs(gun) -> void:
 			gun._pull_magazine()
 			pulls += 1
 			check(gun.seated == null and gun.hand_magazine != null and gun.pulled_out, "%s: the magazine was not pulled out" % key)
+			# Let go at the pouch: the magazine goes back in and its rounds return to the reserve.
+			var reserve: int = gun._reserve()
+			var rounds: int = gun.hand_rounds
+			var floor: int = gun.floor_magazines.size()
+			check(gun._near_pouch(gun._pouch_transform() * gun._hold_point()), "%s: the pouch is out of reach" % key)
+			gun._stow_magazine()
+			check(gun.hand_magazine == null and gun._reserve() == reserve + rounds and gun.floor_magazines.size() == floor, "%s: the magazine did not go back into the pouch" % key)
 		gun._drop_gun()
 	check(pulls == 3, "Magazines pulled out by hand on %d guns, not FA-MAS, MP5 and PSG1" % pulls)
 	VrGuns.very_easy = false

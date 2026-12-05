@@ -472,8 +472,15 @@ func _tablet_gap(position: Vector3, held: String = "") -> float:
 	var high: Vector3 = (box[1] as Vector3) + Vector3(margin, margin, 0)
 	return _box_gap(_zone_metres(position, true), low, high)
 
-## The same for the backpack's zone.
+## Bending over to the floor puts the hands behind and far below the eyes, inside the backpack's
+## box: no backpack while the head looks steeply down or for a hand near the floor.
+const BACKPACK_FLOOR_CLEAR := 0.5
+const BACKPACK_MAX_LOOK_DOWN := 45.0
+
+## The same for the backpack's zone (INF while bent over or at the floor).
 func _backpack_gap(position: Vector3, held: String = "") -> float:
+	if position.y / maxf(world_scale, 1e-3) < BACKPACK_FLOOR_CLEAR: return INF
+	if -head.transform.basis.z.normalized().y > sin(deg_to_rad(BACKPACK_MAX_LOOK_DOWN)): return INF
 	var box := _zone_box("backpack")
 	var margin := ZONE_HYSTERESIS if held == "backpack" else 0.0
 	var low: Vector3 = (box[0] as Vector3) - Vector3.ONE * margin

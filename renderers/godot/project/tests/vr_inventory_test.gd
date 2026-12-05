@@ -278,6 +278,14 @@ func run() -> void:
 	for spot in [Vector3(0, -0.28, 0.2), Vector3(-0.24, -0.4, 0.15), Vector3(0, -0.9, 0.2)]:
 		check(inventory._zone(head.position + spot) == "backpack", "Back point %s is in zone '%s'" % [spot, inventory._zone(head.position + spot)])
 	check(inventory._zone(head.position + Vector3(0, -1.15, 0.2)) == "", "The backpack reaches below the seat")
+	# Bent over to the floor (eyes low and forward, looking down): hands by the feet are behind
+	# and below the eyes, yet never the backpack; nor is a hand at the floor.
+	var standing := head.transform
+	head.transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-60)), Vector3(0, 1.0, -0.3))
+	check(inventory._zone(Vector3(0, 0.3, 0.0)) != "backpack", "Bent over, a hand by the feet takes the backpack")
+	head.transform = Transform3D(Basis.IDENTITY, Vector3(0, 0.9, 0))
+	check(inventory._zone(Vector3(0, 0.3, 0.2)) != "backpack", "A hand at the floor takes the backpack")
+	head.transform = standing
 	# With something worn the face is its own zone and wins; only the face (not the crown).
 	inventory.worn = {5: true}
 	inventory.native_item = 5
