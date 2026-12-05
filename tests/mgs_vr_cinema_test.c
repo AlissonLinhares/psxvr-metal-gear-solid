@@ -30,6 +30,9 @@ static DG_OBJS objs;
 int MgsFirstPersonEnabled(void) { return first_person; }
 static int missile;
 static int MissileFromHands(void) { return missile; }
+/* camera.c: set by takabe/rasen.c to the stairwell camera callback. */
+static TGMCameraFunc MgsRasenCamera;
+static void RasenCamera(void) {}
 
 #include "vr_cinema_helpers.inc"
 
@@ -137,6 +140,17 @@ int main(void)
     GM_PlayerStatus = PLAYER_PAD_OFF;
     assert(!FirstPersonGameplayActive());
     GM_CameraList[2].trg.pad = 0;
+    /* Communications tower stairwell: its spiral camera is flagged like an event camera, but is played. */
+    Reset();
+    MgsRasenCamera = RasenCamera;
+    GM_Camera.callback[1] = RasenCamera;
+    GM_Camera.flag = 0x2;
+    assert(FirstPersonGameplayActive());
+    GM_Camera.flag = 0x202;
+    assert(!FirstPersonGameplayActive());
+    GM_Camera.callback[1] = NULL;
+    GM_Camera.flag = 0x2;
+    assert(!FirstPersonGameplayActive());
     puts("VR first person gives way to the cinema screen in every cinematic");
     return 0;
 }

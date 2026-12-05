@@ -1,0 +1,43 @@
+diff --git a/source/game/camera.c b/source/game/camera.c
+--- a/source/game/camera.c
++++ b/source/game/camera.c
+@@ -1267,6 +1267,9 @@ static int HidingPlaceCamera(void)
+     return 0;
+ }
+ 
++/* Set by takabe/rasen.c to its stairwell camera callback. */
++TGMCameraFunc MgsRasenCamera;
++
+ static int FirstPersonGameplayActive(void)
+ {
+     if (!MgsFirstPersonEnabled())
+@@ -1298,6 +1301,12 @@ static int FirstPersonGameplayActive(void)
+     /* Native subjective views (Triangle view, Nikita, binoculars, scopes) are already first person. */
+     if (GM_Camera.first_person != 0)
+         return 0;
++    /*
++     * The communications tower stairwell (takabe/rasen.c) climbs under its own spiral camera,
++     * flagged like an event camera for the whole stage. It is plain gameplay: first person.
++     */
++    if (MgsRasenCamera && GM_Camera.callback[1] == MgsRasenCamera && !(GM_Camera.flag & 0x200))
++        return 1;
+     /* Scripted event cameras (alert cut-aways, elevators, panels, vehicles) keep the original camera. */
+     if (GM_Camera.flag & 0x202)
+         return 0;
+diff --git a/source/takabe/rasen.c b/source/takabe/rasen.c
+--- a/source/takabe/rasen.c
++++ b/source/takabe/rasen.c
+@@ -481,6 +481,13 @@ int Rasen2GetResources_800CAC64(Rasen2Work *work, int name, int where)
+     }
+ 
+     GM_SetCameraCallbackFunc(1, Rasen_800CB34C);
++#ifdef MGS_NATIVE
++    {
++        /* First person plays the stairwell instead of treating its camera as an event camera. */
++        extern TGMCameraFunc MgsRasenCamera;
++        MgsRasenCamera = Rasen_800CB34C;
++    }
++#endif
+ 
+     GM_Camera.flag |= 2;
+ 
