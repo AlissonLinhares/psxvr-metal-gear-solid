@@ -44,6 +44,11 @@ func run() -> void:
 	# The native side still reports the old count for a frame: no phantom shots.
 	gun.set_native(1, 23, 26, 117)
 	check(gun.chambered and gun.floor_magazines.size() == 1, "Stale magazine count was read as shots")
+	# The dropped magazine's rounds are back in the reserve at once, and it disappears on the floor.
+	check(gun._reserve() == 116, "The dropped magazine's rounds were not given back (%d)" % gun._reserve())
+	for step in 120: gun._update_floor(float(step) / 60.0, 1.0 / 60.0)
+	check(gun.floor_magazines.is_empty(), "The dropped magazine did not disappear")
+	check(gun._reserve() == 116, "Rounds lost after the magazine disappeared")
 	gun.set_native(1, 1, 26, 117)
 	check(gun.chambered and gun.awaiting == gun.KEEP, "Confirmed magazine count not accepted")
 	# New magazine, no rack needed (a round is chambered).
@@ -98,9 +103,18 @@ func run() -> void:
 	gun._eject(0.0)
 	check(gun.launcher.unloading and not gun.chambered, "Stinger missile did not start sliding out")
 	for step in 60: gun.launcher.update(0.0, 1.0 / 60.0)
-	check(not gun.chambered and gun._desired() == 0 and gun.floor_magazines.back().rounds == 1, "Stinger still loaded without its missile")
-	# The belt missile stands nose up.
-	check((gun._pouch_transform().basis * Vector3.FORWARD).y > 0.99, "Belt missile not upright")
+	check(not gun.chambered and gun._desired() == 0 and gun._reserve() == gun.ammo, "Stinger still loaded without its missile, or the missile was lost")
+	# The belt missile stands nose up, shrunk to fit the pouch.
+	check((gun._pouch_transform().basis * Vector3.FORWARD).normalized().y > 0.99, "Belt missile not upright")
+	check(gun.pouch_fit < 1.0, "The Stinger missile is not shrunk in the pouch")
+	var belt: Transform3D = gun._pouch_transform()
+	gun.pouch.global_transform = belt
+	var longest := 0.0
+	for mesh in gun.pouch.find_children("*", "MeshInstance3D", true, false):
+		var box: AABB = (mesh as MeshInstance3D).global_transform * (mesh as MeshInstance3D).get_aabb()
+		longest = maxf(longest, box.get_longest_axis_size())
+	check(longest <= gun.POUCH_SIZE + 0.01, "The belt missile is bigger than the pouch (%f m)" % longest)
+	check((belt * gun._hold_point()).distance_to(gun._pouch_transform() * gun._hold_point()) < 1e-4 and gun._near_pouch(belt * gun._hold_point()), "The shrunk missile is out of the pouch's reach")
 	_grabs(gun)
 	_both_rifles(gun)
 	_launchers(gun)

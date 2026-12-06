@@ -220,7 +220,7 @@ func run() -> void:
 			check(posed.size.x < posed.size.z, "%s sticks out of the %s hip instead of lying along the leg (%s)" %
 				[inventory._name(pair[0], pair[1]), "left" if index == 0 else "right", posed.size])
 			if pair[1] == inventory.CLAYMORE and pair[0] == inventory.WEAPON:
-				var front: Vector3 = inventory._slot_pose(thing, pair[0], pair[1], index).basis * Vector3.FORWARD
+				var front: Vector3 = (inventory._slot_pose(thing, pair[0], pair[1], index).basis * Vector3.FORWARD).normalized()
 				check(front.x * (-1.0 if index == 0 else 1.0) > 0.9, "The claymore on the %s hip faces the leg" % ("left" if index == 0 else "right"))
 				check(absf(posed.get_center().length()) < 0.01, "The claymore is not centred in its slot")
 			thing.free()

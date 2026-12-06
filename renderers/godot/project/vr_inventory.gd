@@ -793,7 +793,7 @@ static func _fit(view: Node3D, size: float) -> void:
 
 ## How an object sits in a slot (slot frame: x right, y up, z back; index 0 is the left hip).
 ## Weapons hang barrel (-Z) down and grip (-Y) back, held at their grip; items are centred and
-## shrunk to fit inside, standing flat against the leg.
+## shrunk to fit inside, standing flat against the leg. Weapons too big for it shrink to fit too.
 static func _slot_pose(view: Node3D, object_side: int, id: int, index := 1) -> Transform3D:
 	if view.has_meta("slot_pose"): return view.get_meta("slot_pose")
 	var bounds := _bounds(view)
@@ -826,8 +826,22 @@ static func _slot_pose(view: Node3D, object_side: int, id: int, index := 1) -> T
 		for axis in 3:
 			if turned.size[axis] > 1e-4: fill = minf(fill, SLOT_SIZE[axis] * ITEM_FILL / turned.size[axis])
 		pose = Transform3D(turn.scaled(Vector3.ONE * fill), -turned.get_center() * fill)
+	if object_side == WEAPON:
+		pose = _shrink_into_slot(pose, bounds)
 	view.set_meta("slot_pose", pose)
 	return pose
+
+## A weapon bigger than its slot (rifles, launchers, the claymore...) is shrunk, keeping its pose,
+## until it fits inside like the items do, and centred there; one that already fits is unchanged.
+## Only the hip view: the gun in the hand keeps its real size.
+static func _shrink_into_slot(pose: Transform3D, bounds: AABB) -> Transform3D:
+	var posed: AABB = pose * bounds
+	var fill := 1.0
+	for axis in 3:
+		if posed.size[axis] > 1e-4: fill = minf(fill, SLOT_SIZE[axis] * ITEM_FILL / posed.size[axis])
+	if fill >= 1.0: return pose
+	var shrunk := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * fill), Vector3.ZERO) * pose
+	return Transform3D(shrunk.basis, shrunk.origin - (shrunk * bounds).get_center())
 
 ## The detector's control box, display and knobs in the model frame (items.py mine_detector():
 ## Control and Knob around box_c, above the shaft and the cable coil).

@@ -310,9 +310,23 @@ func run() -> void:
 	for weapon in [0, 1, 9]:
 		var gun: Node3D = inventory._make_view(1, weapon)
 		var pose: Transform3D = inventory._slot_pose(gun, 1, weapon)
-		check((pose.basis * Vector3(0, 0, -1)).dot(Vector3.DOWN) > 0.99 and (pose.basis * Vector3(0, -1, 0)).dot(Vector3.BACK) > 0.99,
+		check((pose.basis * Vector3(0, 0, -1)).normalized().dot(Vector3.DOWN) > 0.99 and (pose.basis * Vector3(0, -1, 0)).normalized().dot(Vector3.BACK) > 0.99,
 			"%s is not barrel down, grip back in its slot" % inventory._name(1, weapon))
 		gun.free()
+	# Weapons bigger than the slot shrink until they fit inside it, like the items.
+	for weapon in inventory.WEAPON_NAMES.size():
+		var view: Node3D = inventory._make_view(1, weapon)
+		if view.get_child(0) is MeshInstance3D and (view.get_child(0) as MeshInstance3D).mesh is BoxMesh:
+			view.free()  # no VR model: the plain case
+			continue
+		var real: AABB = inventory._bounds(view)
+		var held: AABB = inventory._slot_pose(view, 1, weapon) * real
+		var room: Vector3 = inventory.SLOT_SIZE * inventory.ITEM_FILL + Vector3.ONE * 0.002
+		check(held.size.x <= room.x and held.size.y <= room.y and held.size.z <= room.z, "%s is bigger than its slot (%s)" % [inventory._name(1, weapon), held.size])
+		# Shrunk ones sit centred in the slot.
+		if held.get_longest_axis_size() < real.get_longest_axis_size() - 0.001:
+			check(held.get_center().length() < 0.005, "%s is not centred in its slot" % inventory._name(1, weapon))
+		view.free()
 	for item in [8, 13, 14, 19, 23]:
 		var thing: Node3D = inventory._make_view(0, item)
 		thing.transform = inventory._slot_pose(thing, 0, item)

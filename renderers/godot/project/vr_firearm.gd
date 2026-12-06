@@ -20,7 +20,13 @@ const SEAT_DISTANCE := 0.08
 const SUPPORT_REACH := 0.12
 const SLIDE_PRIORITY := 0.7
 const RACK_THRESHOLD := 0.8
-const FLOOR_LIFETIME := 45.0
+## A magazine (or missile) that leaves the gun and is not put back in the pouch falls and
+## disappears: its rounds go straight back to the reserve, nothing is lost on the floor. It is
+## gone when it reaches the floor, at the latest after FLOOR_LIFETIME seconds.
+const FLOOR_LIFETIME := 1.5
+## The magazine shown in the pouch is shrunk, when bigger, to this longest side (m): the long
+## missiles no longer cover the chest. The one taken out of it is full size.
+const POUCH_SIZE := 0.2
 const TRACER_SPEED := 300.0
 const TRACER_LIFE := 0.35
 const TRACER_LENGTH := 1.2
@@ -128,6 +134,7 @@ var hand_magazine: Node3D
 var hand_rounds := 0
 var floor_magazines: Array = []
 var pouch: Node3D
+var pouch_fit := 1.0
 var recoil := 0.0
 var request := KEEP
 var awaiting := KEEP
@@ -150,8 +157,8 @@ var hands_posed := false
 ## Highlights use the radar's wall green (radar_map_ui.gd wall_color, Color8(0, 160, 72)).
 const SUPPRESSOR_FIT_COLOR := Color(0.0, 0.627, 0.282, 0.3)
 const SUPPRESSOR_TOUCH_COLOR := Color(0.0, 0.627, 0.282, 0.6)
-## Grab guides: a faint radar-green tint (99% transparent; blending is linear, so 5% still looked strong on dark guns).
-const GUIDE_COLOR := Color(0.0, 0.627, 0.282, 0.01)
+## Grab guides: a faint radar-green tint, 95% transparent.
+const GUIDE_COLOR := Color(0.0, 0.627, 0.282, 0.05)
 var suppressed := false
 var suppressor_part: MeshInstance3D
 var suppressor_ghost: MeshInstance3D
@@ -421,7 +428,7 @@ func claims(side: String) -> bool:
 	if side != off_side() or not held or gun == null: return false
 	if hand_magazine != null or racking or support or taking: return true
 	var hand := _left_palm()
-	return _near_grip(hand) or _near_support(hand) or _near_slide(hand) or _near_pouch(hand) or _floor_magazine_at(hand) >= 0
+	return _near_grip(hand) or _near_support(hand) or _near_slide(hand) or _near_pouch(hand)
 
 ## Whether the free hand `side` holds the gun so that it takes it when the gun hand lets go:
 ## at the grip region when the gun has one (grip editor), else at the support (built-in).
@@ -436,10 +443,9 @@ func fires() -> bool:
 func _capacity() -> int:
 	return maxi(magazine_max - 1, 1)
 
+## Rounds not in the gun or the hand: a dropped magazine's are back here (_to_floor).
 func _reserve() -> int:
-	var on_floor := 0
-	for item in floor_magazines: on_floor += int(item.rounds)
-	return maxi(ammo - (1 if chambered else 0) - (seated_rounds if seated != null else 0) - hand_rounds - on_floor, 0)
+	return maxi(ammo - (1 if chambered else 0) - (seated_rounds if seated != null else 0) - hand_rounds, 0)
 
 ## What the native gun may fire: nothing until a round is chambered (rack the slide), then
 ## the chambered round plus the seated magazine.
@@ -521,13 +527,6 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 			hand_magazine = guns.magazine(parts, layer)
 			add_child(hand_magazine)
 			left.trigger_haptic_pulse(&"haptic", 0.0, 0.3, 0.04, 0.0)
-		elif hand_magazine == null:
-			var index := _floor_magazine_at(hand)
-			if index >= 0:
-				var item: Dictionary = floor_magazines[index]
-				floor_magazines.remove_at(index)
-				hand_magazine = item.node
-				hand_rounds = item.rounds
 	if released:
 		support = false
 		taking = false
@@ -640,6 +639,7 @@ func _build_gun() -> void:
 		gun.add_child(seated)
 	pouch = guns.magazine(parts, layer)
 	add_child(pouch)
+	pouch_fit = _fit_scale(pouch, POUCH_SIZE)
 	if settings.has("laser"):
 		laser = VrLaser.new()
 		gun.add_child(laser)
@@ -710,6 +710,7 @@ func _drop_gun() -> void:
 	gun = null
 	swap_left = 0.0
 	pouch = null
+	pouch_fit = 1.0
 	hand_magazine = null
 	hand_rounds = 0
 	seated = null
@@ -961,16 +962,17 @@ func drop_seated(now: float) -> void:
 	right.trigger_haptic_pulse(&"haptic", 0.0, 0.4, 0.05, 0.0)
 	_sync()
 
-## A dropped magazine belongs to the game world (it stays where it fell while you walk on)
-## and falls onto the floor plane under Snake at the moment it was dropped.
-func _to_floor(node: Node3D, rounds: int, now: float) -> void:
+## A dropped magazine belongs to the game world (it falls where it was let go while you walk on)
+## towards the floor plane under Snake at the moment it was dropped, and disappears there. Its
+## rounds are not kept on it: they are back in the reserve at once (_reserve).
+func _to_floor(node: Node3D, _rounds: int, now: float) -> void:
 	var origin_xform := (get_parent() as Node3D).global_transform
 	if world_parent != null:
 		var at := node.global_transform
 		node.get_parent().remove_child(node)
 		world_parent.add_child(node)
 		node.global_transform = at
-	floor_magazines.append({"node": node, "rounds": rounds, "born": now, "velocity": 0.0,
+	floor_magazines.append({"node": node, "born": now, "velocity": 0.0,
 		"floor": origin_xform.origin, "up": origin_xform.basis.y.normalized()})
 
 func _update_floor(now: float, delta: float) -> void:
@@ -982,16 +984,29 @@ func _update_floor(now: float, delta: float) -> void:
 			continue
 		var up: Vector3 = item.up
 		var height: float = (node.global_transform.origin - (item.floor as Vector3)).dot(up)
-		if height > 0.03:
-			item.velocity = float(item.velocity) + 9.8 * delta
-			node.global_position -= up * minf(float(item.velocity) * delta, height - 0.03)
+		if height <= 0.03:
+			# On the floor: gone (its rounds are already back in the reserve).
+			floor_magazines.erase(item)
+			node.queue_free()
+			continue
+		item.velocity = float(item.velocity) + 9.8 * delta
+		node.global_position -= up * minf(float(item.velocity) * delta, height - 0.03)
 
-func _floor_magazine_at(hand: Vector3) -> int:
-	for index in floor_magazines.size():
-		var node: Node3D = floor_magazines[index].node
-		var point: Vector3 = node.global_transform * _hold_point()
-		if point.distance_to(hand) < REACH * 1.5: return index
-	return -1
+## The share (<= 1) that brings a node's longest side down to `size`: 1 when it already fits.
+static func _fit_scale(node: Node3D, size: float) -> float:
+	var box := AABB()
+	var first := true
+	for mesh in node.find_children("*", "MeshInstance3D", true, false):
+		var chain := Transform3D.IDENTITY
+		var current: Node = mesh
+		while current != null and current != node:
+			chain = (current as Node3D).transform * chain
+			current = current.get_parent()
+		var aabb: AABB = chain * (mesh as MeshInstance3D).get_aabb()
+		box = aabb if first else box.merge(aabb)
+		first = false
+	var longest := box.get_longest_axis_size()
+	return minf(size / longest, 1.0) if longest > 1e-4 else 1.0
 
 ## Distance from the palm to where a grip pose (vr_grips.json) puts it, and to the gun's own
 ## grab point: the closest counts.
@@ -1213,17 +1228,19 @@ func _pouch_transform() -> Transform3D:
 	var position := Vector3(local.origin.x, maxf(local.origin.y * 0.55, 0.3), local.origin.z) + forward * 0.1
 	var parent := get_parent_node_3d()
 	var facing := Basis.looking_at(forward, Vector3.UP)
-	var pose := Transform3D(facing, position) * Transform3D(Basis.IDENTITY, -_hold_point() + Vector3(0, 0.12, 0))
+	# A magazine bigger than the pouch shows shrunk around its hold point (pouch_fit).
+	var fit := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * pouch_fit), Vector3.ZERO)
+	var pose := Transform3D(facing, position) * Transform3D(Basis.IDENTITY, Vector3(0, 0.12, 0)) * fit * Transform3D(Basis.IDENTITY, -_hold_point())
 	if zone_point.is_valid():
 		# The grip editor's "pouch" zone: the magazine's hold point at its centre.
 		var centre: Vector3 = zone_point.call("pouch")
-		pose = Transform3D(facing, centre) * Transform3D(Basis.IDENTITY, -_hold_point() * world_scale)
+		pose = Transform3D(facing, centre) * fit * Transform3D(Basis.IDENTITY, -_hold_point() * world_scale)
 		if settings.get("pouch_upright", false):
-			pose = Transform3D(facing, centre) * Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3.ZERO) * Transform3D(Basis.IDENTITY, -_hold_point() * world_scale)
+			pose = Transform3D(facing, centre) * Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3.ZERO) * fit * Transform3D(Basis.IDENTITY, -_hold_point() * world_scale)
 		return parent.global_transform * pose if parent != null else pose
 	# Long missiles hang upright at the belt, nose up.
 	if settings.get("pouch_upright", false):
-		pose = Transform3D(facing, position + Vector3(0, 0.12, 0)) * Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3.ZERO) * Transform3D(Basis.IDENTITY, -_hold_point())
+		pose = Transform3D(facing, position + Vector3(0, 0.12, 0)) * Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3.ZERO) * fit * Transform3D(Basis.IDENTITY, -_hold_point())
 	return parent.global_transform * pose if parent != null else pose
 
 ## Visible shot: burning gas at the muzzle and a faint, quick streak along the barrel.

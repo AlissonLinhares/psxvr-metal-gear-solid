@@ -66,6 +66,7 @@ const PUNCH_FACE_TIME := 0.5
 const VrHand = preload("res://vr_hand.gd")
 const VrWeapon = preload("res://vr_firearm.gd")
 const VrEffects = preload("res://vr_effects.gd")
+const VrOverlays = preload("res://vr_overlays.gd")
 const VrOrdnance = preload("res://vr_ordnance.gd")
 const VrInventory = preload("res://vr_inventory.gd")
 const VrVision = preload("res://vr_vision.gd")
@@ -75,6 +76,7 @@ const VrWatch = preload("res://vr_watch.gd")
 const VrRecorder = preload("res://vr_recorder.gd")
 const VrPerf = preload("res://vr_perf.gd")
 const VrTorture = preload("res://vr_torture.gd")
+const VrMenuNav = preload("res://vr_menu_nav.gd")
 const DEAD_ZONE := 0.15
 # Cinema screen only: how far the head may lean from its centre before the centre follows.
 const MAX_HEAD_OFFSET := 0.45
@@ -106,6 +108,12 @@ const PAD_CROSS := 1 << 6
 const PAD_SQUARE := 1 << 7
 const PAD_SELECT := 1 << 8
 const PAD_START := 1 << 11
+const PAD_UP := 1 << 12
+const PAD_RIGHT := 1 << 13
+const PAD_DOWN := 1 << 14
+const PAD_LEFT := 1 << 15
+# A menu step reaches the native game as a D-pad press this long: at least one native frame.
+const MENU_PULSE := 0.06
 
 var interface: XRInterface
 var viewport := SubViewport.new()
@@ -117,6 +125,8 @@ var screen := MeshInstance3D.new()
 var theater_environment := Environment.new()
 var scene_view: Node3D
 var effects := VrEffects.new()
+## Stun flash and item texts the game draws only on the flat window (vr_overlays.gd).
+var overlays := VrOverlays.new()
 
 var move_reference := OS.get_environment("MGS_VR_MOVE").to_lower()
 var snap_turn := OS.get_environment("MGS_VR_TURN").to_lower() == "snap"
@@ -138,6 +148,14 @@ var center := Vector3.ZERO
 var needs_recenter := true
 var snap_ready := true
 var menu_active := false
+# A Godot menu (title, options, save, Codec) takes the input: it moves its own cursor, so the
+# native game must not get the same step as a D-pad press (runtime.gd sets it).
+var menu_capture := false
+# Left stick in menus: a virtual D-pad (vr_menu_nav.gd), one step per tilt.
+var menu_nav := VrMenuNav.new()
+var menu_pulse_bits := 0
+var menu_pulse_until := 0.0
+var menu_input_before := false
 # The native photo is being taken or saved: its flat picture and dialog, like a menu.
 var photo_active := false
 var flat_screen: Texture2D
@@ -284,6 +302,9 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 	weapon_handler.setup(VR_LAYER, head, left, right, left_hand, right_hand)
 	effects.name = "Effects"
 	viewport.add_child(effects)
+	overlays.name = "Overlays"
+	viewport.add_child(overlays)
+	overlays.setup(VR_LAYER, head)
 	effects.setup(VR_LAYER)
 	viewport.add_child(torture)
 	torture.setup(VR_LAYER, head)
@@ -360,6 +381,8 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		weapon_handler.set_suppressed(VrGuns.suppressed)
 		inventory.underwater = (native_flags & VIEW_UNDERWATER) != 0
 		torture_active = (native_flags & VIEW_GAMEPLAY) != 0 and (native_flags & VIEW_TORTURE) != 0
+		# Whole-screen flash and texts beside objects, read in any view (shown in gameplay only).
+		overlays.read_state(payload, 404)
 		if torture_active and payload.size() >= 404:
 			torture.set_values(payload.decode_s32(388), payload.decode_s32(392), payload.decode_s32(396), payload.decode_s32(400))
 		if native_flags & VIEW_GAMEPLAY and payload.size() >= 40:
@@ -444,7 +467,8 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		move = -left.global_transform.basis.z
 	if interface != null and interface.is_initialized() and forward.length_squared() > 0.5:
 		flags |= POSE_VALID
-	var stick := _left_stick()
+	# In menus the stick is the virtual D-pad only: the raw stick to the game moved its cursor too.
+	var stick := Vector2.ZERO if _menu_input() else _left_stick()
 	var native_shift := Vector3.ZERO
 	if stick == Vector2.ZERO and native_flags & VIEW_GAMEPLAY and body_shift != Vector3.ZERO:
 		# One-shot: the jump is sent once; _update_follow waits for Snake to land.
@@ -590,6 +614,10 @@ func _left_stick() -> Vector2:
 func _flat_menu() -> bool:
 	return menu_active or photo_active
 
+## The stick navigates a menu instead of walking Snake.
+func _menu_input() -> bool:
+	return _flat_menu() or title_active or menu_capture
+
 ## A photo is taken and saved on the display of the camera in the hand, not on the cinema screen.
 func _photo_on_camera() -> bool:
 	return photo_active and not inventory.camera_hand().is_empty()
@@ -700,6 +728,7 @@ func _process_rig(delta: float) -> void:
 	t = Time.get_ticks_usec()
 	head.cull_mask = VR_LAYER if theater else (world_mask | VR_LAYER | vision.extra_layers())
 	torture.update(gameplay and torture_active and not theater, head.global_transform, facing, up, origin.world_scale)
+	overlays.update(gameplay and not theater, up)
 	VrPerf.add("torture", t)
 	var show_screen := theater
 	if show_screen and not screen.visible:
@@ -926,8 +955,17 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 	var recenter_button := _pressed(right, &"primary_click")
 	if recenter_button and not ui_state.get("recenter", false): recenter()
 	ui_state["recenter"] = recenter_button
+	# A stick still held from walking when a menu opens moves nothing until it is let go.
+	if _menu_input() and not menu_input_before: menu_nav.wait_for_release()
+	menu_input_before = _menu_input()
+	var step := menu_nav.update(left.get_vector2(&"primary"), now)
+	# Menus the native game draws itself read the step as a short D-pad press.
+	if step != VrMenuNav.NONE and _menu_input() and not menu_capture:
+		menu_pulse_bits = MENU_PAD[step]
+		menu_pulse_until = now + MENU_PULSE
+	if now < menu_pulse_until and _menu_input() and not menu_capture: bits |= menu_pulse_bits
 	pad_bits = bits
-	_emit_ui_actions(bits)
+	_emit_ui_actions(bits, step)
 
 ## Gloves on or off. Everything the controllers carry goes with them (gloves, a glove snapped
 ## onto a held object, held items), and the watch on the left glove.
@@ -936,27 +974,35 @@ func _show_hands(on: bool) -> void:
 		if (node as Node3D).visible != on: (node as Node3D).visible = on
 	if watch != null and (watch as Node3D).visible != on: (watch as Node3D).visible = on
 
+const MENU_PAD := {VrMenuNav.UP: PAD_UP, VrMenuNav.DOWN: PAD_DOWN, VrMenuNav.LEFT: PAD_LEFT, VrMenuNav.RIGHT: PAD_RIGHT}
+const MENU_ACTIONS := {VrMenuNav.UP: "ui_up", VrMenuNav.DOWN: "ui_down", VrMenuNav.LEFT: "ui_left", VrMenuNav.RIGHT: "ui_right"}
+
 ## Godot-owned menus (title, options, save, Codec, inventory actions) read Godot input actions.
-func _emit_ui_actions(bits: int) -> void:
-	var stick := left.get_vector2(&"primary")
+## Each menu step is one press (released the next frame), so a held stick repeats at the
+## virtual D-pad's pace and never faster.
+func _emit_ui_actions(bits: int, step: int) -> void:
 	var states := {
 		"ui_accept": bits & PAD_CIRCLE != 0,
 		"ui_cancel": bits & PAD_CROSS != 0,
 		"mgs_start": bits & PAD_START != 0,
-		"ui_up": _axis_held("ui_up", stick.y),
-		"ui_down": _axis_held("ui_down", -stick.y),
-		"ui_left": _axis_held("ui_left", -stick.x),
-		"ui_right": _axis_held("ui_right", stick.x),
 	}
+	for direction in MENU_ACTIONS:
+		var action: String = MENU_ACTIONS[direction]
+		# A repeat lands while the last press is still down: release it first.
+		if direction == step and ui_state.get(action, false): _send_action(action, false)
+		states[action] = direction == step
 	for action in states:
 		var held: bool = states[action]
 		if held == ui_state.get(action, false): continue
-		ui_state[action] = held
-		var event := InputEventAction.new()
-		event.action = action
-		event.pressed = held
-		event.strength = 1.0 if held else 0.0
-		Input.parse_input_event(event)
+		_send_action(action, held)
+
+func _send_action(action: String, held: bool) -> void:
+	ui_state[action] = held
+	var event := InputEventAction.new()
+	event.action = action
+	event.pressed = held
+	event.strength = 1.0 if held else 0.0
+	Input.parse_input_event(event)
 
 func _detect_punch(controller: XRController3D, side: String, delta: float, now: float) -> bool:
 	var position := controller.transform.origin
@@ -979,9 +1025,6 @@ func _detect_punch(controller: XRController3D, side: String, delta: float, now: 
 	punch_ready_at[side] = now + PUNCH_COOLDOWN
 	controller.trigger_haptic_pulse(&"haptic", 0.0, 0.6, 0.08, 0.0)
 	return true
-
-func _axis_held(action: String, value: float) -> bool:
-	return value > (0.4 if ui_state.get(action, false) else 0.7)
 
 func buttons() -> int:
 	return pad_bits

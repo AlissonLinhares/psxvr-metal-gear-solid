@@ -859,6 +859,8 @@ func completed(operation: int, payload: PackedByteArray, result: PackedByteArray
 			vr.menu_active = (display_enabled and not hud_enabled) or paused
 			vr.inventory_open = hud_enabled and inventory.state.current.get("active", false)
 			vr.title_active = display_enabled and title.state.current.get("active", false)
+			# A Godot menu moves its own cursor: the stick step must not reach the game as a D-pad too.
+			vr.menu_capture = display_menu.captured or save_actions.captures_input() or options_actions.captures_input() or title_actions.captures_input() or codec_actions.captures_input()
 		goggles.present(native_context.current.get("epoch", -1), hud_enabled)
 		bars.present(native_context.current.get("epoch", -1), hud_enabled)
 		if vr != null: vr.set_status_bars(bars.state.current, hud_enabled)
