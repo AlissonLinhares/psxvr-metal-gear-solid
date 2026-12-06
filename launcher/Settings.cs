@@ -30,7 +30,7 @@ namespace ReIntegral
         public string TextPack = "";
         public string VoicePack = "";
         public string Resolution = "1280x720";
-        public bool Widescreen = true;
+        public bool Widescreen;  // original 4:3 by default: fewer graphic glitches
         public bool Fullscreen;
         public bool TextureCorrection;
         public bool GeometryPrecision;

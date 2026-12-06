@@ -45,6 +45,10 @@ typedef struct {
     int live_textures;
     uint64_t deformation_version;
     struct { uint32_t kind; float amount; uint32_t tint; } appearance;
+    unsigned char hidden_why[PART_LIMIT];
+    /* Last colours and blend of each face from a frame that shaded it (see LastShaded). */
+    unsigned char *shaded;
+    uint32_t shaded_faces;
 } Instance;
 
 static Instance *FindInstance(const DG_OBJS *objects);
@@ -158,6 +162,9 @@ void MgsGodotRemoveInstance(DG_OBJS *objects) {
             MgsGodotRetirePalette(&instances[i].packets, instances[i].identity, 2);
             MgsGodotRetirePalette(&instances[i].deformation, instances[i].identity, 3);
             MgsGodotRetirePalette(&instances[i].textures, instances[i].identity, 4);
+            free(instances[i].shaded);
+            instances[i].shaded = NULL;
+            instances[i].shaded_faces = 0;
             instances[i].objects = NULL;
             return;
         }
@@ -350,6 +357,28 @@ void MgsGodotClearCamouflage(DG_OBJS *objects) {
         }
 }
 
+/* MGS_TRACE_PARTS=1: one log line each time a part's Godot visibility changes, with every
+   reason that hides it (bit 1 no owner, 2 invisible flag, 4 first-person body, 8 first-person
+   part, 16 other group, 32 drawn natively). Diagnoses bodies that vanish only in the headset. */
+static unsigned trace_capture;
+static void TracePart(Instance *instance, const Model *model, DG_OBJS *objects, unsigned part,
+                      unsigned owner, int buffer_index) {
+    static int trace = -1;
+    if (trace < 0) trace = getenv("MGS_TRACE_PARTS") != NULL;
+    if (!trace || part >= PART_LIMIT) return;
+    unsigned why = 0;
+    if (owner >= (unsigned)objects->n_models) why |= 1;
+    if (objects->flag & DG_FLAG_INVISIBLE) why |= 2;
+    if (HiddenInFirstPerson(objects)) why |= 4;
+    if (MgsFirstPersonHidesPart(objects, (int)owner)) why |= 8;
+    if (objects->group_id && !(objects->group_id & DG_CurrentGroupID)) why |= 16;
+    if (!MgsGodotOwnsPart(objects, (int)part, buffer_index)) why |= 32;
+    if (why == instance->hidden_why[part]) return;
+    instance->hidden_why[part] = (unsigned char)why;
+    printf("MGS_TRACE_PART capture=%u instance=%u model=%08x part=%u why=%u\n", trace_capture,
+           instance->identity, model->identity, part, why);
+}
+
 static void AppendScene(uint32_t *bytes, const void *data, uint32_t size) {
     if (size > sizeof(scene_data) - *bytes) SceneFailure("scene snapshot capacity exceeded");
     memcpy(scene_data + *bytes, data, size);
@@ -369,35 +398,98 @@ static POLY_GT4 *PartPackets(DG_OBJS *objects, const Model *model, int part, int
     return pack;
 }
 
-static void AppendColors(uint32_t *bytes, DG_OBJS *objects, const Model *model, int buffer_index) {
+/*
+ * A face's colour words are only this frame's lighting when libdg shaded it: DG_TransChanl
+ * leaves a culled face (back-facing or outside the PS1 frame) at tag 0 and shade.c skips it,
+ * and on linked parts (arms, legs, heads) those words then still hold the pointers into the
+ * parent's packets. The original look (VR) lights every face with these colours, so such
+ * faces turned black or random and changed every frame: the headset showed soldiers without
+ * head and torso and Snake blinking, while the flat picture, which never shows those faces,
+ * was right. Such a face keeps the colours and blend of the last frame that shaded it
+ * (record = 18 bytes: colours, blend, known).
+ */
+enum { SHADED_RECORD = 18 };
+static unsigned char *LastShaded(Instance *instance, uint32_t faces) {
+    if (instance->shaded_faces != faces) {
+        free(instance->shaded);
+        instance->shaded = calloc(faces ? faces : 1, SHADED_RECORD);
+        if (!instance->shaded) SceneFailure("face colour memory exhausted");
+        instance->shaded_faces = faces;
+    }
+    return instance->shaded;
+}
+
+static int FaceShaded(const POLY_GT4 *pack) {
+    return (pack->tag & 0xffffu) && (pack->code & ~3u) == 0x3c;
+}
+
+static void AppendColors(uint32_t *bytes, Instance *instance, const Model *model, int buffer_index) {
+    DG_OBJS *objects = instance->objects;
+    uint32_t faces = 0;
+    for (int part = 0; part < objects->def->n_x_models; ++part) faces += objects->def->models[part].n_faces;
+    unsigned char *record = LastShaded(instance, faces);
+    /* A face libdg never shaded takes the model's mean lighting of this frame, so a part that
+       appears looks lit like the rest of the body instead of black or full bright. */
+    unsigned sum[3] = {0}, shaded = 0;
+    for (int part = 0; part < objects->def->n_x_models; ++part) {
+        const POLY_GT4 *pack = PartPackets(objects, model, part, buffer_index);
+        for (int face = 0; pack && face < objects->def->models[part].n_faces; ++face, ++pack) {
+            if (!FaceShaded(pack) || (pack->code & 1)) continue;
+            const unsigned char *corners[] = {&pack->r0, &pack->r1, &pack->r2, &pack->r3};
+            for (int corner = 0; corner < 4; ++corner)
+                for (int channel = 0; channel < 3; ++channel) sum[channel] += corners[corner][channel];
+            shaded += 4;
+        }
+    }
+    unsigned char mean[3] = {128, 128, 128};
+    if (shaded)
+        for (int channel = 0; channel < 3; ++channel) mean[channel] = (unsigned char)(sum[channel] / shaded);
     for (int part = 0; part < objects->def->n_x_models; ++part) {
         POLY_GT4 *pack = PartPackets(objects, model, part, buffer_index);
         const int projected = objects->bound_mode && objects->objs[model->owner[part]].bound_mode;
-        for (int face = 0; face < objects->def->models[part].n_faces; ++face) {
+        for (int face = 0; face < objects->def->models[part].n_faces; ++face, record += SHADED_RECORD) {
             unsigned char colors[16] = {0};
             if (pack) {
-                memcpy(colors, &pack->r0, 3);
-                memcpy(colors + 4, &pack->r1, 3);
-                memcpy(colors + 8, &pack->r3, 3);
-                memcpy(colors + 12, &pack->r2, 3);
+                if (FaceShaded(pack)) {
+                    memcpy(colors, &pack->r0, 3);
+                    memcpy(colors + 4, &pack->r1, 3);
+                    memcpy(colors + 8, &pack->r3, 3);
+                    memcpy(colors + 12, &pack->r2, 3);
+                    if (pack->code & 1)
+                        for (int corner = 0; corner < 4; ++corner)
+                            memset(colors + corner * 4, 128, 3);
+                    memcpy(record, colors, 16);
+                    record[16] = (pack->code & 2) ? 1 + ((pack->tpage >> 5) & 3) : 0;
+                    record[17] = 1;
+                } else if (record[17]) {
+                    memcpy(colors, record, 16);
+                } else {
+                    for (int corner = 0; corner < 4; ++corner) memcpy(colors + corner * 4, mean, 3);
+                }
                 for (int corner = 0; corner < 4; ++corner)
                     colors[corner * 4 + 3] = projected && (pack->tag & 0xffffu) ? 255 : 127;
-                if (pack->code & 1)
-                    for (int corner = 0; corner < 4; ++corner)
-                        memset(colors + corner * 4, 128, 3);
                 ++pack;
+            } else {
+                /* No packets for this part in this buffer (alpha 0: the mesh keeps its own UVs).
+                   The original look used to discard such faces and the colours were 0: whole
+                   heads, chests and arms vanished in the Hind cutscene, Snake blinked. */
+                if (record[17]) memcpy(colors, record, 16);
+                else for (int corner = 0; corner < 4; ++corner) memcpy(colors + corner * 4, mean, 3);
+                for (int corner = 0; corner < 4; ++corner) colors[corner * 4 + 3] = 0;
             }
             AppendScene(bytes, colors, sizeof(colors));
         }
     }
 }
 
-static void AppendPackets(uint32_t *bytes, DG_OBJS *objects, const Model *model, int buffer_index) {
+static void AppendPackets(uint32_t *bytes, Instance *instance, const Model *model, int buffer_index) {
+    DG_OBJS *objects = instance->objects;
+    const unsigned char *record = instance->shaded;  /* filled by AppendColors this frame */
     for (int part = 0; part < objects->def->n_x_models; ++part) {
         const DG_MDL *definition = &objects->def->models[part];
         const POLY_GT4 *pack = PartPackets(objects, model, part, buffer_index);
         const int raise = objects->objs[model->owner[part]].raise;
-        for (int face = 0; face < definition->n_faces; ++face) {
+        for (int face = 0; face < definition->n_faces; ++face, record += SHADED_RECORD) {
             float packet[4][4] = {{0}};
             if (pack && definition->texids[face]) {
                 const DG_TEX *texture = DG_GetTexture(definition->texids[face]);
@@ -407,7 +499,7 @@ static void AppendPackets(uint32_t *bytes, DG_OBJS *objects, const Model *model,
                     packet[corner][0] = ((unsigned char)(u[corner] - texture->off_x) + 0.5f) / (texture->w + 1);
                     packet[corner][1] = ((unsigned char)(v[corner] - texture->off_y) + 0.5f) / (texture->h + 1);
                     packet[corner][2] = (unsigned short)((pack->tag & 0xffffu) - raise);
-                    packet[corner][3] = (pack->code & 2) ? 1 + ((pack->tpage >> 5) & 3) : 0;
+                    packet[corner][3] = FaceShaded(pack) ? ((pack->code & 2) ? 1 + ((pack->tpage >> 5) & 3) : 0) : record[16];
                 }
             }
             AppendScene(bytes, packet, sizeof(packet));
@@ -456,8 +548,8 @@ static uint32_t PublishLiveTextures(uint32_t *bytes, Instance *instance, const M
 static void AppendPalettes(uint32_t *bytes, Instance *instance, const Model *model, uint32_t count, int buffer_index) {
     if (!count) return;
     uint32_t start = *bytes;
-    AppendColors(bytes, instance->objects, model, buffer_index);
-    AppendPackets(bytes, instance->objects, model, buffer_index);
+    AppendColors(bytes, instance, model, buffer_index);
+    AppendPackets(bytes, instance, model, buffer_index);
     uint32_t revisions[] = {
         MgsGodotPublishPalette(&instance->colors, instance->identity, 1, scene_data + start, count * 4),
         MgsGodotPublishPalette(&instance->packets, instance->identity, 2, scene_data + start + count * 4, count * 16)};
@@ -506,6 +598,7 @@ void MgsGodotCaptureScene(DG_CHANL *channel, int buffer_index) {
     header.projection = channel->screen;
     header.horizontal_scale = MgsVideoHorizontalScale();
     uint32_t bytes = sizeof(header);
+    ++trace_capture;
     for (int index = 0; index < channel->objs_index; ++index) {
         DG_OBJS *objects = channel->queue[index];
         Instance *instance = FindInstance(objects);
@@ -537,6 +630,7 @@ void MgsGodotCaptureScene(DG_CHANL *channel, int buffer_index) {
                 (!objects->group_id || (objects->group_id & DG_CurrentGroupID)) &&
                 MgsGodotOwnsPart(objects, part, buffer_index);
             state.flags = active ? MGS_GODOT_PART_SHADOW | MGS_GODOT_PART_VISIBLE : 0;
+            TracePart(instance, model, objects, part, owner, buffer_index);
             if (active && PartTransparent(objects, model, part, buffer_index))
                 state.flags |= MGS_GODOT_PART_TRANSPARENT;
             if (MgsGodotSelectedMinor() >= 35)

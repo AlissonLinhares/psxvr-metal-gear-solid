@@ -16,7 +16,7 @@ void vertex() {
 }
 
 void fragment() {
-    if ((original_lighting && face_visible == 0.0) || reference_texel(UV).a < 0.5) discard;
+    if (reference_texel(UV).a < 0.5) discard;
     ALBEDO = vec3(0.0);
     ALPHA = 0.0;
     PREMUL_ALPHA_FACTOR = 0.0;

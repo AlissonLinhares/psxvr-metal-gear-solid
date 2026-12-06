@@ -20,7 +20,9 @@ void vertex() {
 
 void fragment() {
     vec4 texel = reference_texel(UV);
-    if ((!IN_SHADOW_PASS && face_visible == 0.0) || texel.a < 0.5) discard;
+    // A face without packets this frame (face_visible 0) is drawn with its mesh UVs, as in
+    // the lit look; discarding it erased heads, chests and arms in cutscenes.
+    if (texel.a < 0.5) discard;
     vec3 shade = affine_shade.rgb / affine_shade.a;
     vec3 encoded = clamp(texel.rgb * shade, 0.0, 1.0);
     if (quantize_color) {
