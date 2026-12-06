@@ -98,6 +98,16 @@ func run() -> void:
 	gun._update_scope(0.016)
 	check(gun.scoped and gun.lens.active, "Scope not on with the eye behind it")
 	check(absf(gun.lens.camera.fov - VrLens.fov_of(3600.0)) < 0.01, "Scope is not at 3600 zoom")
+	check(gun.lens.zoom_label != null and gun.lens.zoom_label.visible and gun.lens.zoom_label.text == "ZOOM 3x", "Scope zoom step not shown")
+	# The front hand's trigger (on the support) steps 3x -> 1x -> 2x -> 3x: a quarter, half, all of 3600.
+	gun.support = true
+	gun.held = true
+	check(gun.zoom_hand(gun.off_side()) and not gun.zoom_hand(gun.main_side), "Zoom not on the front hand only")
+	for wanted in [[900.0, "ZOOM 1x"], [1800.0, "ZOOM 2x"], [3600.0, "ZOOM 3x"]]:
+		gun.lens.next_scope_zoom()
+		gun._update_scope(0.016)
+		check(absf(gun.lens.camera.fov - VrLens.fov_of(wanted[0])) < 0.01 and gun.lens.zoom_label.text == wanted[1], "Scope zoom step %s wrong" % wanted[1])
+	gun.support = false
 	var line: Transform3D = gun.sight_line()
 	check(line.origin.distance_to(gun.lens.camera.global_transform.origin) < 0.03, "Shot does not leave along the scope")
 	var start := Transform3D(Basis.IDENTITY, Vector3(0.2, 1.4, -0.3))

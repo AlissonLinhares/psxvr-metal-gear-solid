@@ -36,7 +36,8 @@ extends Node3D
 ##    armour is worn on the chest. Neither is in the backpack then. Grip at the chest takes the
 ##    armour off again.
 ##  - Empty hand: grip while reaching forward grabs (Square held, Snake turns to the hand);
-##    a fast fling while holding throws; shaking chokes harder and snaps the neck.
+##    grabbing while walking (stick held) throws him (the original judo); pumping the held
+##    guard back and forth (hand far from the head, then near) snaps the neck.
 ## Equip and use go through the native inventory actions, as the original menu would.
 
 const ITEM := 0
@@ -54,9 +55,20 @@ const MOUTH_REACH := 0.11
 const FACE_REACH := 0.16
 # Physical lens (MGS_VR_LENS): leaves the eye a little further out than it comes on.
 const LENS_RELEASE := 0.21
-const SWING_SPEED := 1.4
-const SHAKE_SPEED := 1.0
-const TAPS_PER_SHAKE := 3
+# Neck snap: pump the held guard back and forth. The hand's distance from the head (metres,
+# level) is measured against the arm's range, PUMP_MIN up to the reach (at least PUMP_REACH,
+# more if the grab or the arm went further): out past 75% of the range and back in below 25%
+# is one squeeze. PUMPS_TO_SNAP squeezes snap the neck. Dragging him moves head and hands
+# together and slight arm moves stay inside the band, so neither counts.
+const PUMP_MIN := 0.15
+const PUMP_REACH := 0.5
+const PUMP_BAND := 0.25
+const PUMPS_TO_SNAP := 3
+# The game snaps the neck at the tenth Square press after the grab (sna_init.c choke_count).
+const SNAP_PRESSES := 10
+# Grabbing while walking or running (left stick) is the original judo throw: the game turns
+# the Square press into a throw (sna_init.c chokethrow_begin1); the hand then lets go of him.
+const JUDO_PRESS := 0.2
 const TAP_UP := 0.05
 const TAP_DOWN := 0.05
 # Each half of a tap also lasts TAP_TICKS native game frames (VR states received, see
@@ -65,10 +77,6 @@ const TAP_DOWN := 0.05
 # 50 ms tap could fall between two reads and the press was lost. Lost presses leave the
 # guard's faint above 0, he wakes when let go and raises the alarm.
 const TAP_TICKS := 3
-const THROW_WINDOW := 0.35
-# Holding a guard with both hands and letting go of both together (this close in time) throws
-# him, the judo throw of the original.
-const BOTH_RELEASE := 0.35
 # Holding a guard still chokes him by itself: a Square press every AUTO_SQUEEZE_EVERY, up to
 # AUTO_SQUEEZES after the grab. With the grab press that is 9: his faint (10) reaches 0, so a
 # guard let go (or breaking free) lies knocked out instead of turning round and raising the
@@ -209,6 +217,8 @@ var face_direction := Vector3.ZERO
 var gameplay := false
 # XROrigin world scale: tablet, holsters and views keep their real size.
 var world_scale := 1.0
+## The left stick walks Snake (vr_rig.gd): a grab now is the judo throw.
+var moving := false
 var guns := VrGuns.new()
 var items := VrItems.new()
 var adopted := false
@@ -1142,8 +1152,10 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 				# Keep holding with the other hand.
 				hands[other].state = "grab"
 				hands[other]["grab_since"] = hand.grab_since
-				hands[other]["taps"] = 0
-				hands[other]["swing_at"] = hand.get("swing_at", -10.0)
+				hands[other]["taps"] = hand.get("taps", 0)
+				for key in ["judo", "pumps", "pump_out", "reach_max"]:
+					if hand.has(key): hands[other][key] = hand[key]
+					else: hands[other].erase(key)
 				hands[other]["auto_squeezes"] = hand.get("auto_squeezes", AUTO_SQUEEZES)
 				hands[other]["next_squeeze"] = hand.get("next_squeeze", 0.0)
 				hands[other]["assist_left_at"] = now
@@ -1330,6 +1342,7 @@ func _reach_grab(side: String, position: Vector3, now: float) -> void:
 		hand["gap_until"] = 0.0
 		hand.erase("assist_left_at")
 		hand["throw_at"] = -1.0
+		for key in ["judo", "pumps", "pump_out", "reach_max", "taps"]: hand.erase(key)
 		hand["auto_squeezes"] = 0
 		hand["next_squeeze"] = now + 0.1 + AUTO_SQUEEZE_EVERY
 
@@ -1572,8 +1585,8 @@ static func _sorted(owned: Array) -> Array:
 		return int(a.side) > int(b.side) if int(a.side) != int(b.side) else int(a.id) < int(b.id))
 	return sorted
 
-## Holding a guard: Square stays pressed. Swinging him (either hand) adds quick Square taps,
-## so three or four swings snap his neck; letting go right after a swing throws him.
+## Holding a guard: Square stays pressed (the choke). Pumping him back and forth snaps his
+## neck; walking into him with the stick held throws him instead (judo, as in the original).
 func _update_grab(side: String, hand: Dictionary, now: float) -> int:
 	var controller: XRController3D = controllers[side]
 	var held_for: float = now - float(hand.grab_since)
@@ -1583,17 +1596,19 @@ func _update_grab(side: String, hand: Dictionary, now: float) -> int:
 		face_direction.y = 0
 	if held_for < 0.1: return 0
 	var other := "left" if side == "right" else "right"
-	var velocity: Vector3 = hand.velocity
-	if hands[other].state == "assist" and (hands[other].velocity as Vector3).length() > velocity.length():
-		velocity = hands[other].velocity
-	var previous: Vector3 = hand.get("swing_velocity", Vector3.ZERO)
-	hand["swing_velocity"] = velocity
-	if velocity.length() > SWING_SPEED: hand["swing_at"] = now
-	# A swing changing direction counts as one shake: queue taps.
-	if velocity.length() > SHAKE_SPEED and previous.length() > SHAKE_SPEED and velocity.dot(previous) < 0.0 and now >= float(hand.get("next_shake", 0.0)):
-		hand["taps"] = int(hand.get("taps", 0)) + TAPS_PER_SHAKE
-		hand["next_shake"] = now + 0.1
-		controller.trigger_haptic_pulse(&"haptic", 0.0, 0.5, 0.05, 0.0)
+	# The Square press decides it: still = choke, walking = judo throw. A throw is one press;
+	# then the hands let go of him (no squeezes, nothing to snap).
+	if not hand.has("judo"):
+		hand["judo"] = moving
+		if moving: print("MGS_VR grab while walking: judo throw")
+	if bool(hand.judo):
+		if held_for < 0.1 + JUDO_PRESS: return PadBits.SQUARE
+		hand.state = "empty"
+		hand["taps"] = 0
+		if hands[other].state == "assist": hands[other].state = "empty"
+		controller.trigger_haptic_pulse(&"haptic", 0.0, 0.9, 0.12, 0.0)
+		return 0
+	_count_pumps(side, hand)
 	if int(hand.get("auto_squeezes", AUTO_SQUEEZES)) < AUTO_SQUEEZES and now >= float(hand.get("next_squeeze", 0.0)):
 		hand["taps"] = int(hand.get("taps", 0)) + 1
 		hand["auto_squeezes"] = int(hand.auto_squeezes) + 1
@@ -1614,18 +1629,48 @@ func _update_grab(side: String, hand: Dictionary, now: float) -> int:
 	hand["tap_up"] = false
 	return PadBits.SQUARE
 
-func _end_grab(side: String, hand: Dictionary, now: float) -> int:
+## Letting go just lets go: he drops (knocked out once the hold has choked him out). The judo
+## throw is the original one now: grab while walking (_update_grab).
+func _end_grab(side: String, hand: Dictionary, _now: float) -> int:
 	hand.state = "empty"
 	hand["taps"] = 0
 	var other := "left" if side == "right" else "right"
 	if hands[other].state == "assist": hands[other].state = "empty"
-	# Let go right after swinging him, or of both hands together: throw.
-	var both := now - float(hand.get("assist_left_at", -10.0)) < BOTH_RELEASE
 	hand.erase("assist_left_at")
-	if both or now - float(hand.get("swing_at", -10.0)) < THROW_WINDOW:
-		(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.9, 0.12, 0.0)
-		return PadBits.THROW
 	return 0
+
+## Level distance (metres) from the head to the hands holding the guard (both: their middle).
+func _grab_reach(side: String, hand: Dictionary) -> float:
+	var at: Vector3 = hand.get("position", _hand_position(side))
+	var other := "left" if side == "right" else "right"
+	if hands[other].state == "assist": at = (at + (hands[other].get("position", at) as Vector3)) / 2.0
+	var offset := at - head.transform.origin
+	return Vector2(offset.x, offset.z).length() / maxf(world_scale, 1e-3)
+
+## Pumps of the held guard (see PUMP_MIN): out past the far line, back in past the near one.
+## The last one queues the presses still missing for the snap.
+func _count_pumps(side: String, hand: Dictionary) -> void:
+	var controller: XRController3D = controllers[side]
+	var reach := _grab_reach(side, hand)
+	var longest := maxf(maxf(float(hand.get("reach_max", PUMP_REACH)), reach), PUMP_REACH)
+	hand["reach_max"] = longest
+	var span := longest - PUMP_MIN
+	var near := PUMP_MIN + span * PUMP_BAND
+	var far := longest - span * PUMP_BAND
+	if not hand.has("pump_out"): hand["pump_out"] = reach > (near + far) / 2.0
+	if bool(hand.pump_out) and reach < near:
+		hand["pump_out"] = false
+		hand["pumps"] = int(hand.get("pumps", 0)) + 1
+		controller.trigger_haptic_pulse(&"haptic", 0.0, 0.6, 0.06, 0.0)
+		print("MGS_VR neck squeeze %d of %d (reach %.2f m, near %.2f far %.2f)" % [hand.pumps, PUMPS_TO_SNAP, reach, near, far])
+		if int(hand.pumps) == PUMPS_TO_SNAP:
+			# Presses after the grab so far: the automatic squeezes (pumps add none before this).
+			var done := int(hand.get("auto_squeezes", AUTO_SQUEEZES))
+			hand["auto_squeezes"] = AUTO_SQUEEZES
+			hand["taps"] = int(hand.get("taps", 0)) + maxi(SNAP_PRESSES - done, 1) + 1
+	elif not bool(hand.pump_out) and reach > far:
+		hand["pump_out"] = true
+		controller.trigger_haptic_pulse(&"haptic", 0.0, 0.25, 0.03, 0.0)
 
 ## ---------------------------------------------------------------- mine detector
 

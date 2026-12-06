@@ -17,8 +17,11 @@ const STEADY_TIME := 0.06
 ## Optics in the item's frame (metres, barrel along -Z): eyepiece centres and radius, the point
 ## the camera looks from.
 const OPTICS := {
-	# PSG1: 20% past the game's maximum (3000), asked for in the headset.
-	"psg1": {"eyes": [Vector3(0.0, 0.0, -0.0062)], "radius": 0.0155, "objective": Vector3(0.0, 0.0, -0.392), "zoom": 3600.0, "reticle": true},
+	# PSG1: 20% past the game's maximum (3000), asked for in the headset, is "3x"; "1x" and "2x"
+	# are a quarter and half of that distance. The front hand's trigger steps through them
+	# (vr_firearm.gd); the eyepiece shows the step at the bottom.
+	"psg1": {"eyes": [Vector3(0.0, 0.0, -0.0062)], "radius": 0.0155, "objective": Vector3(0.0, 0.0, -0.392), "zoom": 3600.0, "reticle": true,
+		"zoom_steps": [900.0, 1800.0, 3600.0], "zoom_names": ["ZOOM 1x", "ZOOM 2x", "ZOOM 3x"]},
 	# Photo camera: a display on its back shows the photo's own frame (288 x 176 pixels of the
 	# native 320 x 224 picture); continuous zoom with the right stick. "frames" = housing boxes.
 	12: {"eyes": [Vector3(0.0, 0.0305, 0.0219)], "size": Vector2(0.0712, 0.0435), "frames": [[Vector3(0.0, 0.0305, 0.0206), Vector3(0.0770, 0.0492, 0.0022)]], "objective": Vector3(0.0, 0.032, -0.056), "half_width": 144.0, "resolution": Vector2i(864, 528), "free_zoom": true},
@@ -37,6 +40,9 @@ var free_zoom := BASE_ZOOM
 var active := false
 var shown_id: Variant = null
 var aim := Basis.IDENTITY
+## Scope zoom step (OPTICS "zoom_steps"); starts at the strongest.
+var scope_step := -1
+var zoom_label: Label3D
 
 static func requested() -> bool:
 	return OS.get_environment("MGS_VR_LENS") == "1"
@@ -95,6 +101,27 @@ func hide_lens() -> void:
 func next_level() -> void:
 	level = (level + 1) % LEVELS.size()
 
+## Next scope zoom step (PSG1): 1x, 2x, 3x, then 1x again.
+func next_scope_zoom() -> void:
+	var steps: Array = OPTICS.psg1.zoom_steps
+	scope_step = (_scope_step(steps) + 1) % steps.size()
+	_show_zoom_label()
+
+func _scope_step(steps: Array) -> int:
+	return scope_step if scope_step >= 0 and scope_step < steps.size() else steps.size() - 1
+
+## Projection distance of an optic with a fixed zoom or zoom steps.
+func optic_zoom(id: Variant) -> float:
+	var optic: Dictionary = OPTICS.get(id, {})
+	if optic.has("zoom_steps"): return float(optic.zoom_steps[_scope_step(optic.zoom_steps)])
+	return float(optic.get("zoom", zoom()))
+
+func _show_zoom_label() -> void:
+	if zoom_label == null: return
+	var optic: Dictionary = OPTICS.get(shown_id, {})
+	zoom_label.visible = optic.has("zoom_names")
+	if zoom_label.visible: zoom_label.text = optic.zoom_names[_scope_step(optic.zoom_steps)]
+
 func zoom() -> float:
 	return free_zoom if takes_photos(shown_id) else LEVELS[level]
 
@@ -126,7 +153,7 @@ func show_lens(id: Variant, item: Transform3D, world_camera: Camera3D, delta: fl
 	if world_camera != null:
 		camera.cull_mask = world_camera.cull_mask & ~layer & ~INTERNAL_LAYERS
 		camera.environment = world_camera.environment
-	var distance := float(OPTICS[id].get("zoom", zoom()))
+	var distance := optic_zoom(id)
 	camera.keep_aspect = Camera3D.KEEP_WIDTH
 	camera.fov = rad_to_deg(2.0 * atan(float(OPTICS[id].get("half_width", HALF_WIDTH)) / distance))
 	camera.near = 0.02 * scale_now
@@ -170,6 +197,27 @@ func _build(id: Variant) -> void:
 		body.position = housing[0]
 		add_child(body)
 		discs.append(body)
+	if zoom_label == null:
+		zoom_label = Label3D.new()
+		zoom_label.name = "ZoomStep"
+		zoom_label.layers = layer
+		zoom_label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		zoom_label.shaded = false
+		zoom_label.double_sided = false
+		zoom_label.font_size = 48
+		zoom_label.outline_size = 10
+		zoom_label.modulate = Color(0.55, 1.0, 0.55)
+		zoom_label.outline_modulate = Color(0.0, 0.0, 0.0, 0.85)
+		zoom_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		zoom_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		add_child(zoom_label)
+	zoom_label.visible = false
+	if optic.has("zoom_names"):
+		# Inside the bottom of the eyepiece, just in front of the picture; about 2.5 mm tall.
+		var eye: Vector3 = optic.eyes[0]
+		zoom_label.pixel_size = float(optic.radius) * 0.16 / zoom_label.font_size
+		zoom_label.position = eye + Vector3(0.0, -float(optic.radius) * 0.62, 0.0004)
+		_show_zoom_label()
 	for at in optic.eyes:
 		var quad := QuadMesh.new()
 		quad.size = optic.size if optic.has("size") else Vector2.ONE * float(optic.radius) * 2.0

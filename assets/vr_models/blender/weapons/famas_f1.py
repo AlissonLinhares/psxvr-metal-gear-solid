@@ -132,6 +132,9 @@ body_parts.append(kit.tube("TriggerGuard", [V(x, y) for x, y in guard], 0.0026, 
 # Side of the bolt housing: long moulded panel and its seam (no bipod, the player asked for the bare rifle).
 for side in SIDES:
     body_parts.append(slab("HousingPanel", [(286, 223), (690, 223), (690, 240), (286, 240)], 0.0010, bevel=0.0006, x=side * 0.0182))
+# Black rail the cocking lever slides on, along the handle window (the real one has a spring
+# there; a plain rail is enough). Narrower than the lever block, which rides over it.
+body_parts.append(slab("LeverRail", [(286, 211.5), (696, 211.5), (696, 217), (286, 217)], 0.0045, "bore", bevel=0.0006))
 body = kit.join("Body", *body_parts)
 
 # ---------------------------------------------------------------- handguard

@@ -267,15 +267,18 @@ func _action(gun) -> void:
 		var rest := moved.position.z
 		var farthest := 0.0
 		gun.set_native(entry[0], entry[1] - 1, entry[1], 119)
-		for step in 24:
+		var handle_farthest := 0.0
+		for step in 40:
 			gun._update_cycle(0.005)
+			handle_farthest = maxf(handle_farthest, gun.slide_back)
 			gun._place_gun(0.005)
 			gun._place_action(0.0)
 			farthest = maxf(farthest, moved.position.z - rest)
 		var travel: float = gun.settings.get("bolt_travel", gun.settings.slide_travel)
 		check(farthest > travel * 0.95, "Gun %s action moved %f of %f" % [name, farthest, travel])
 		check(absf(moved.position.z - rest) < 0.0005 and gun.rounds.flying.size() == 1, "Gun %s did not close or eject one case" % name)
-		check(gun.settings.has("bolt") == is_equal_approx(gun.slide_back, 0.0) or not gun.settings.has("bolt"), "Gun %s charging handle moved while firing" % name)
+		# The charging handle (or the slide) rides back with every shot and is home again after.
+		check(handle_farthest > minf(gun.settings.slide_travel, travel) * 0.95 and is_equal_approx(gun.slide_back, 0.0), "Gun %s charging handle did not cycle with the shot (%f)" % [name, handle_farthest])
 		# By hand: the chambered round is thrown out, the next one is fed, none is lost.
 		var before: int = gun.seated_rounds
 		gun.racking = true

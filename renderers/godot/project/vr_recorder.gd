@@ -27,6 +27,10 @@ const FAR := 250.0
 const AUDIO_PREFIX := ".mgs-vr-audio-"
 # Raw frames waiting for the encoder; beyond this new frames are dropped (repeated later).
 const MAX_QUEUE := 6
+# A gap in the frames (a load, a hitch) is filled with the last frame up to this long, so the
+# video keeps the audio's wall clock. It used to stop at 2 s: every longer hitch cut the video
+# short and the sound fell behind the picture for the rest of the file.
+const MAX_GAP_SECONDS := 30
 
 var enabled := OS.get_environment("MGS_VR_RECORD") == "1"
 var viewport := SubViewport.new()
@@ -87,7 +91,7 @@ class Part extends RefCounted:
 				var index: int = item[0]
 				if index > last_index:
 					if last_index >= 0:
-						for repeat in mini(index - last_index - 1, FPS * 2): pipe.store_buffer(last_data)
+						for repeat in mini(index - last_index - 1, FPS * MAX_GAP_SECONDS): pipe.store_buffer(last_data)
 					last_data = item[1]
 					pipe.store_buffer(last_data)
 					frames_written += 1

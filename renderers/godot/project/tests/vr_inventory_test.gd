@@ -29,34 +29,61 @@ func run() -> void:
 	var inventory = load("res://vr_inventory.gd").new()
 	origin.add_child(inventory)
 	inventory.setup(1 << 16, null, null, ImageTexture.create_from_image(Image.create(8, 8, false, Image.FORMAT_RGBA8)), head, left, right)
-	# Shaking a held guard: 3-4 swings must give about ten Square presses.
+	# Neck snap: pumping the held guard (hand 55 cm out, then 20 cm from the head) three times
+	# gives the presses the game needs (10 after the grab); small arm moves around the grab
+	# point, or dragging him (head and hand together), give none beyond the automatic ones.
 	var hand: Dictionary = inventory.hands.right
+	var eye := head.transform.origin
+	var pump := func(reaches: Array, frames_each: int) -> int:
+		hand.state = "grab"
+		hand.grab_since = 0.0
+		for key in ["judo", "pumps", "pump_out", "reach_max", "taps", "tap_until", "tap_ticks_until", "tap_up"]: hand.erase(key)
+		# Automatic squeezes done already (the hold has choked him out).
+		hand.auto_squeezes = inventory.AUTO_SQUEEZES
+		var count := 0
+		var before := 0
+		var at := 0.2
+		for reach in reaches:
+			for frame in frames_each:
+				at += 1.0 / 90.0
+				hand.position = eye + Vector3(0, -0.3, -float(reach))
+				var bits: int = inventory._update_grab("right", hand, at) & (1 << 7)
+				if bits and not before: count += 1
+				before = bits
+		for frame in 120:
+			at += 1.0 / 90.0
+			var bits: int = inventory._update_grab("right", hand, at) & (1 << 7)
+			if bits and not before: count += 1
+			before = bits
+		return count
+	# The first press is the grab's own hold; the snap needs 2 more after 8 automatic ones.
+	var presses: int = pump.call([0.45, 0.55, 0.2, 0.55, 0.2, 0.55, 0.2], 20)
+	check(presses >= 3, "Three pumps gave only %d Square presses (snap needs 2 more)" % presses)
+	presses = pump.call([0.45, 0.55, 0.2, 0.55, 0.2], 20)
+	check(presses == 1, "Two pumps already pressed Square %d times" % presses)
+	presses = pump.call([0.45, 0.5, 0.38, 0.5, 0.38, 0.5, 0.38, 0.5, 0.38], 6)
+	check(presses == 1, "Small arm moves pressed Square %d times" % presses)
+	# Grabbing while walking: one press (the game throws him), then the hand lets go.
 	hand.state = "grab"
 	hand.grab_since = 0.0
-	hand.velocity = Vector3.ZERO
-	var presses := 0
+	for key in ["judo", "taps"]: hand.erase(key)
+	inventory.moving = true
+	var judo_presses := 0
+	var judo_last := 0
+	var t := 0.0
+	for frame in 90:
+		t += 1.0 / 90.0
+		var bits: int = inventory._update_grab("right", hand, t) & (1 << 7) if hand.state == "grab" else 0
+		if bits and not judo_last: judo_presses += 1
+		judo_last = bits
+	check(judo_presses == 1 and hand.state == "empty", "Grab while walking: %d presses, hand %s" % [judo_presses, hand.state])
+	inventory.moving = false
+	for key in ["judo", "pumps", "pump_out", "reach_max"]: hand.erase(key)
+	# Letting go never throws any more (the judo throw is the walking grab).
+	hand.state = "grab"
+	check(inventory._end_grab("right", hand, 1.0) == 0, "Letting go threw the guard")
 	var last := 0
 	var now := 0.2
-	for frame in 180:
-		now += 1.0 / 90.0
-		# Four swings in 0.66 s, then hold still while the queued taps play out.
-		hand.velocity = Vector3(1.8 if int(frame / 12) % 2 == 0 else -1.8, 0, 0) if frame < 60 else Vector3.ZERO
-		var square: int = inventory._update_grab("right", hand, now) & (1 << 7)
-		if square and not last: presses += 1
-		last = square
-	check(presses >= 9, "Four swings gave only %d Square presses" % presses)
-	hand.swing_at = now - 0.1
-	check(inventory._end_grab("right", hand, now) == (1 << 20), "Letting go right after a swing did not throw")
-	hand.state = "grab"
-	hand.swing_at = now - 2.0
-	check(inventory._end_grab("right", hand, now) == 0, "Letting go without a swing threw")
-	# Both hands on the guard let go together: the judo throw.
-	hand.state = "grab"
-	hand.assist_left_at = now - 0.05
-	check(inventory._end_grab("right", hand, now) == (1 << 20), "Letting go of both hands together did not throw")
-	hand.state = "grab"
-	hand.assist_left_at = now - 1.0
-	check(inventory._end_grab("right", hand, now) == 0, "Letting go a second after the other hand threw")
 	# Ketchup held lying down: switched on, then one Circle press after lying still.
 	var ketchup := {"state": "object", "side": 0, "id": 9}
 	inventory.stance = inventory.PRONE

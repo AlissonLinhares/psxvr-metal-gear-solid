@@ -469,6 +469,8 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		flags |= POSE_VALID
 	# In menus the stick is the virtual D-pad only: the raw stick to the game moved its cursor too.
 	var stick := Vector2.ZERO if _menu_input() else _left_stick()
+	# Walking: a grab now is the original judo throw (vr_inventory.gd).
+	inventory.moving = stick != Vector2.ZERO
 	var native_shift := Vector3.ZERO
 	if stick == Vector2.ZERO and native_flags & VIEW_GAMEPLAY and body_shift != Vector3.ZERO:
 		# One-shot: the jump is sent once; _update_follow waits for Snake to land.
@@ -906,7 +908,7 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 		# The trigger of an empty hand is the "use" button: an elevator call button answers it.
 		var use_key: String = str(pair[1]) + "_use"
 		var trigger_down := (pair[0] as XRController3D).get_float(&"trigger") > 0.6
-		if trigger_down and not ui_state.get(use_key, false) and gameplay and not torture_active and inventory.hand_empty(pair[1]) and not inventory.grabbing():
+		if trigger_down and not ui_state.get(use_key, false) and gameplay and not torture_active and inventory.hand_empty(pair[1]) and not inventory.grabbing() and not weapon_handler.zoom_hand(str(pair[1])):
 			use_pressed = true
 		ui_state[use_key] = trigger_down
 	if now >= punch_press_until and punch_queue > 0 and now >= punch_next_at:

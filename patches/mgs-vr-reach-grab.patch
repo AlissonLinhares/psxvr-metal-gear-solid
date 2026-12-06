@@ -8,11 +8,11 @@ index a5c43a2..cb8ed16 100644
      work->field_9CC_anim_update_fn_1p = sna_fn_nothing_80053B80;
 +#ifdef MGS_NATIVE
 +    /*
-+     * VR: a hand grab always chokes. With the stick held (walking up to the guard) the
-+     * original turns Square into a throw: the guard lands awake, gets up facing Snake and
-+     * raises the alarm. VR throws by flinging the held guard (MgsVrTakeThrow) instead.
++     * VR: a hand grab follows the original: walking or running into the guard (stick
++     * held) throws him (judo), standing still chokes. The hand only presses Square; the
++     * rig no longer sends the VR throw event (MgsVrTakeThrow) for a grab.
 +     */
-+    if (MgsVrEnabled())
++    if (MgsVrEnabled() && gSnaMoveDir_800ABBA4 < 0)
 +    {
 +        pFn = sna_anim_chokethrow_begin2_80058C80;
 +    }

@@ -32,9 +32,10 @@ const TRACER_LIFE := 0.35
 const TRACER_LENGTH := 1.2
 ## The streak starts well ahead of the muzzle: never a glowing dot at the gun.
 const TRACER_FROM := 3.0
-## One automatic cycle of the action (s): bolt or slide back, then forward again.
-const CYCLE_BACK := 0.03
-const CYCLE_FORWARD := 0.06
+## One automatic cycle of the action (s): bolt or slide back, then forward again. It starts
+## with the shot (the round leaving the muzzle) and is slow enough to be seen in the headset.
+const CYCLE_BACK := 0.045
+const CYCLE_FORWARD := 0.075
 ## How far back (part of the travel) the action throws the cartridge out.
 const EJECT_AT := RACK_THRESHOLD
 ## The native game fires past this trigger pull (vr_inventory.gd); the hammer falls there.
@@ -99,6 +100,7 @@ const TWO_HAND_FAST_SPEED := 3.0
 var two_hand_rotation: Variant = null
 var lens: VrLens
 var scoped := false
+var off_trigger_was := false
 var calm := false
 var world_camera: Camera3D
 var calm_weight := 0.0
@@ -215,6 +217,7 @@ func set_main(side: String) -> void:
 	right_hand = glove
 	# A grip already held by the new free hand is not a new press.
 	left_grip_was = left.get_float(&"grip") > 0.6
+	off_trigger_was = left.get_float(&"trigger") > 0.6
 
 ## A vr_grips.json pose of the gun for the hand that does it now (mirrored in the other hand).
 func grip_pose(pose_name: String) -> Dictionary:
@@ -437,6 +440,10 @@ func takes_over(side: String) -> bool:
 	if VrGrips.has_colliders(settings.get("grips", "")): return taking
 	return support
 
+## Whether the trigger of hand `side` steps the PSG1 scope zoom: the front hand on the rifle.
+func zoom_hand(side: String) -> bool:
+	return held and gun != null and lens != null and weapon == SNIPER and side == off_side() and (support or taking)
+
 func fires() -> bool:
 	return held and chambered and not slide_locked
 
@@ -468,7 +475,8 @@ func _shot() -> void:
 	if not settings.has("rail"): _fire_tracer()
 	cocked = true
 	if settings.has("calibre"): cases_due += 1
-	cycle = 0.0
+	# Automatic fire: a shot during the return goes back from where the action is now.
+	cycle = action * CYCLE_BACK if cycle >= 0.0 else 0.0
 	if seated != null and seated_rounds > 0:
 		seated_rounds -= 1
 		chambered = true
@@ -540,6 +548,12 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 			_to_floor(hand_magazine, hand_rounds, now)
 			hand_magazine = null
 			hand_rounds = 0
+	# PSG1: the front hand's trigger steps the scope zoom (1x, 2x, 3x).
+	var off_trigger := left.get_float(&"trigger") > 0.6
+	if off_trigger and not off_trigger_was and zoom_hand(off_side()):
+		lens.next_scope_zoom()
+		left.trigger_haptic_pulse(&"haptic", 0.0, 0.25, 0.03, 0.0)
+	off_trigger_was = off_trigger
 	if racking: _update_rack(hand, now)
 	elif not slide_locked and cycle < 0.0: slide_back = move_toward(slide_back, 0.0, delta * 1.2)
 	_update_trigger()
@@ -807,8 +821,8 @@ func _update_cycle(delta: float) -> void:
 		if cycle >= CYCLE_BACK + CYCLE_FORWARD:
 			cycle = -1.0
 			action = 0.0
-		# Charging handles stay still while firing; a slide is the action itself.
-		if not settings.has("bolt"): slide_back = action * travel
+		# The charging handle rides with the bolt on every shot; a slide is the action itself.
+		slide_back = action * minf(travel, float(settings.get("bolt_travel", travel)))
 	elif travel > 0.0:
 		action = clampf(slide_back / travel, 0.0, 1.0)
 	else:
