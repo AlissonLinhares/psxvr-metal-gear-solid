@@ -1556,7 +1556,7 @@ def watch():
 def _watch_preview_screen(out_dir):
     """Preview renders only: show a capture of the live display on the screen."""
     for path in (os.path.join(out_dir, "vr_item_watch_display.png"),
-                 os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "previews", "vr_item_watch_display.png")):
+                 os.path.join(os.path.dirname(os.path.abspath(__file__)), "vr_item_watch_display.png")):
         if not os.path.exists(path):
             continue
         screen = bpy.data.objects.get("Screen")

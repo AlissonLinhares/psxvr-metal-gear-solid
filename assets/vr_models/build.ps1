@@ -7,9 +7,9 @@ param(
     [string]$Blender = 'C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe'
 )
 # Builds the scripted VR models with Blender (blender/weapons/*.py, blender/items/items.py).
-# -Install copies the .glb + palette .png files into the Godot project
-# (renderers/godot/project/vr_models/weapons and .../items), the .blend sources into blend/
-# and, with -Preview, the preview renders into previews/.
+# Everything Blender writes (.glb, palette .png, .blend, preview renders, logs) goes to
+# build/ (ignored by git). -Install copies only what the game loads, the .glb + palette .png
+# files, into the Godot project (renderers/godot/project/vr_models/weapons and .../items).
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $project = Join-Path $PSScriptRoot '..\..\renderers\godot\project\vr_models'
@@ -36,7 +36,5 @@ if ($Install) {
         $target = if ($file.Name -like 'vr_item_*') { $items } else { $weapons }
         Copy-Item $file.FullName -Destination $target -Force
     }
-    Get-ChildItem $OutDir -Filter '*.blend' | Copy-Item -Destination (Join-Path $PSScriptRoot 'blend') -Force
-    Get-ChildItem $OutDir -Filter '*_preview_*.png' | Copy-Item -Destination (Join-Path $PSScriptRoot 'previews') -Force
     Write-Host "installed into $project"
 }

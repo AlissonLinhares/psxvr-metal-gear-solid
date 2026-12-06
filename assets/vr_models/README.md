@@ -7,15 +7,20 @@ game or other games; the Nikita is an original design) and exported as glTF for 
 ```
 assets/vr_models/
   build.ps1                 build all (or some) models, optionally install them into Godot
-  blender/
+  blender/                  the source: edit these scripts to change a model
     vr_model_kit.py         shared helpers: shapes, palette texture, export, preview renders
     weapons/                one script per weapon
       socom_mk23.py famas_f1.py mp5sd.py psg1.py nikita.py stinger.py
       grenades.py c4.py claymore.py
     items/items.py          all inventory items + tablet + backpack + wrist watch (one function each)
-  blend/                    the generated .blend files (open them in Blender to look or edit)
-  previews/                 preview renders of each model
+    items/vr_item_watch_display.png   capture of the live watch display, used by its preview renders
+    hands/                  glove mesh/texture scripts (see hands/README.md)
+  build/                    output, ignored by git: .glb, palette .png, .blend, previews, logs
 ```
+
+Only the scripts are kept in git. The `.blend` files and preview renders are rebuilt into
+`build/` on every run (open `build/<model>.blend` in Blender to look at a model); the files the
+game uses are the `.glb` + palette `.png` copies in the Godot project.
 
 In the game the models live in `renderers/godot/project/vr_models/weapons` and
 `renderers/godot/project/vr_models/items`, loaded by `vr_guns.gd`, `vr_ordnance.gd` and
@@ -30,8 +35,7 @@ powershell -File assets/vr_models/build.ps1 -Install -Preview
 ```
 
 `-Models famas_f1,items` builds only some scripts. Output goes to `assets/vr_models/build`
-(ignored); `-Install` copies the `.glb` + palette `.png` files into the Godot project, the
-`.blend` files into `blend/` and the previews into `previews/`.
+(ignored); `-Install` copies the `.glb` + palette `.png` files into the Godot project.
 
 ## Conventions
 
@@ -50,7 +54,7 @@ powershell -File assets/vr_models/build.ps1 -Install -Preview
 - The wrist watch keeps vr_watch.gd's frame instead (face up, 12 o'clock forward, case bottom at
   the origin). Its `Screen` mesh has real UVs (0..1 over the display, v = 0 at 12 o'clock) for the
   live display; its preview renders show a capture of that display
-  (`previews/vr_item_watch_display.png`). Build it alone with
+  (`blender/items/vr_item_watch_display.png`). Build it alone with
   `blender -b --factory-startup --python blender/items/items.py -- build watch --preview`.
 - Guns keep their trigger and grip where the godot-nxr hand poses expect them (pistol:
   Glock grip; rifles and launchers: M4A1 trigger), so the existing hand poses fit.

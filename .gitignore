@@ -17,3 +17,12 @@ renderers/godot/project/mods/
 
 # VR grip editor backup (tools/vr-grip-editor)
 renderers/godot/project/vr_grips.json.bak
+
+# VR models (assets/vr_models): only the Blender scripts are source; .blend files,
+# Blender backups and preview renders are build output (assets/vr_models/build/).
+assets/vr_models/**/*.blend
+*.blend1
+assets/vr_models/**/*_preview_*.png
+
+# Local texture folder (Desktop\MGS\texture), never committed
+texture/
