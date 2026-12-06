@@ -224,10 +224,9 @@ static func pose_animation(weapon: int, name: String) -> Animation:
 func build(weapon: int, layer: int) -> Dictionary:
 	if not has_model(weapon): return {}
 	var settings: Dictionary = config(weapon)
-	var document := GLTFDocument.new()
-	var state := GLTFState.new()
-	if document.append_from_file(settings.file, state) != OK: return {}
-	var model := document.generate_scene(state) as Node3D
+	var template := _parsed(settings.file)
+	if template == null: return {}
+	var model := template.duplicate() as Node3D
 	if model == null: return {}
 	var material := _material(weapon)
 	var slide: Node3D = null
@@ -344,7 +343,50 @@ func _material(weapon: int) -> StandardMaterial3D:
 	return material
 
 static func _texture(path: String) -> Texture2D:
+	_cache_lock.lock()
+	var cached: Texture2D = _textures.get(path)
+	_cache_lock.unlock()
+	if cached != null: return cached
 	var image := Image.load_from_file(ProjectSettings.globalize_path(path))
 	if image == null: return null
 	image.generate_mipmaps()
-	return ImageTexture.create_from_image(image)
+	var texture := ImageTexture.create_from_image(image)
+	_cache_lock.lock()
+	_textures[path] = texture
+	_cache_lock.unlock()
+	return texture
+
+# Parsed glTF files and loaded textures, shared by every copy (hand, holsters, backpack).
+# Parsing a gun the first time it is drawn stalled the headset for ~340 ms; warm_up() parses
+# them all on a worker thread when VR starts. Each build duplicates the parsed scene (a second
+# generate_scene on one GLTFState renames the nodes), sharing its meshes.
+static var _parsed_files: Dictionary = {}
+static var _textures: Dictionary = {}
+static var _cache_lock := Mutex.new()
+
+static func _parsed(file: String) -> Node3D:
+	_cache_lock.lock()
+	var cached: Node3D = _parsed_files.get(file)
+	_cache_lock.unlock()
+	if cached != null: return cached
+	var document := GLTFDocument.new()
+	var state := GLTFState.new()
+	if document.append_from_file(file, state) != OK: return null
+	var scene := document.generate_scene(state) as Node3D
+	if scene == null: return null
+	_cache_lock.lock()
+	if _parsed_files.has(file): scene.free()
+	else: _parsed_files[file] = scene
+	var result: Node3D = _parsed_files[file]
+	_cache_lock.unlock()
+	return result
+
+## Parses every gun model and its textures on a worker thread (call once when VR starts).
+static func warm_up() -> void:
+	var settings_list: Array = MODELS.values() + VERY_EASY_MODELS.values()
+	WorkerThreadPool.add_task(func() -> void:
+		for settings: Dictionary in settings_list:
+			_parsed(settings.file)
+			for key in ["albedo", "roughness", "metallic"]:
+				if settings.has(key): _texture(settings[key])
+	, false, "VR gun warm-up")

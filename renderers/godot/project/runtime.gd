@@ -668,17 +668,22 @@ func submit_commands(batch: Array, operation: int, payload: PackedByteArray) -> 
 		if cut:
 			camera_history.begin(scene_view.camera)
 			print("MGS_CAMERA_CUT clip=%s source_frame=%d" % [scene_view.cinematic_camera.previous_clip, scene_view.cinematic_context.get("frame", -1)])
-		background_viewport.render(scene_view.camera, world_viewport.size)
+		var world_key := [scene_view.scene_stage, world_viewport.size, world_viewport.scaling_3d_scale]
+		# VR gameplay: the headset draws the shared world itself and nobody looks at the flat one
+		# (the cinema screen is hidden), so its passes are skipped once a usable render exists;
+		# native composition reuses the last world and depth targets.
+		var flat_idle := vr != null and vr_flat_cheap == 1 and not cut and world_key == vr_world_key and gpu.world_inputs_ready()
 		var thermal_active := vision.thermal_enabled and vision.mode == 2
 		scene_view.effects.set_thermal_active(thermal_active)
 		scene_view.thermal_sources.synchronize(scene_view.instances, thermal_active, scene_view.materials.empty_surface, scene_view.camera.cull_mask)
-		thermal_viewport.render(scene_view.camera, Vector2i(Vector2(world_viewport.size) * world_viewport.scaling_3d_scale), thermal_active)
-		world_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-		metadata_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+		if not flat_idle:
+			background_viewport.render(scene_view.camera, world_viewport.size)
+			thermal_viewport.render(scene_view.camera, Vector2i(Vector2(world_viewport.size) * world_viewport.scaling_3d_scale), thermal_active)
+			world_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+			metadata_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		# VR: waiting for a whole OpenXR frame per native frame halves the game rate (60 -> 30).
 		# Wait only when no usable world render exists yet: first frame after a stage load,
 		# a camera cut, a resized/rescaled world viewport or missing depth targets.
-		var world_key := [scene_view.scene_stage, world_viewport.size, world_viewport.scaling_3d_scale]
 		if vr == null or cut or world_key != vr_world_key or not gpu.world_inputs_ready():
 			await render_schedule.world()
 			vr_world_key = world_key
@@ -935,9 +940,11 @@ func send_reply(operation: int, result: PackedByteArray) -> void:
 
 # In VR the headset renders the shared world through the XR viewport; the flat world only
 # reaches the player on the cinema screen (menus, Codec, cutscenes, event cameras). During
-# VR gameplay the flat world keeps rendering (its depth feeds world composition) but without
-# positional shadows and at half internal scale. VR uses a cheaper soft shadow filter
-# (stereo Ultra is expensive). The headset resolution is not scaled: resizing the XR
+# VR gameplay the flat world is not rendered at all (submit_commands: native composition
+# reuses its last world and depth; one render is still made after a cut, a stage change or
+# a rescale). Its gameplay profile (no positional shadows, half internal scale) stays for
+# those single renders. VR uses a cheaper soft shadow filter (stereo Ultra is expensive).
+# The headset resolution is fixed once before the XR viewport enters the tree (vr_rig.gd, MGS_VR_RENDER_SCALE): resizing the XR
 # viewport's 3D buffers at runtime corrupts its draw lists in Godot 4.8 beta (seen on the
 # Quest 3 at 2064x2208 per eye). The log gets one MGS_VR_PERF line every ~7 s (VR_PERF_FRAMES): the
 # frame times, late frames (missed the headset budget), each viewport's render time, and
@@ -1032,29 +1039,64 @@ func _apply_vr_eye_profile() -> void:
 	# FXAA instead: one cheap full-screen pass per eye smooths the edges MSAA did.
 	vr.viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 	vr.viewport.positional_shadow_atlas_size = mini(vr.viewport.positional_shadow_atlas_size, VR_EYE_SHADOW_ATLAS)
-	print("MGS_VR eye profile: msaa off, fxaa, shadow atlas %d" % vr.viewport.positional_shadow_atlas_size)
+	print("MGS_VR eye profile: msaa off, fxaa, shadow atlas %d, render scale %.2f" % [vr.viewport.positional_shadow_atlas_size, vr.viewport.scaling_3d_scale])
 
 # Original stages declare dozens of shadowed omni lights (the tank hangar has 62). Each one
 # renders a cube shadow map for the headset, which alone exceeds the frame on a Quest 3.
 # In VR only the VR_OMNI_SHADOWS omni lights nearest to the player's head keep shadows;
-# spot and directional lights are unchanged. The set is re-checked twice a second and a
-# light's shadow is switched only when it enters or leaves it (an ordinary light property,
-# no buffer is resized). Each light's authored setting is kept in metadata.
+# spot and directional lights are unchanged. The set is re-checked twice a second; a light
+# already in it counts as VR_SHADOW_STAY times closer, so lights at similar distances do not
+# swap back and forth. A light entering or leaving the set fades its shadow over
+# VR_SHADOW_FADE seconds (shadow_opacity) instead of popping, which read as flickering
+# lights. Only ordinary light properties change, no buffer is resized. Each light's
+# authored setting is kept in metadata. (Two dual-paraboloid shadows were tried on
+# 2026-12-05: unshadowed lights then lit walls through the geometry, in strong colours.)
 const VR_OMNI_SHADOWS := 4
+const VR_SHADOW_STAY := 0.7
+const VR_SHADOW_FADE := 0.4
 var vr_shadow_clock := 0.0
+## Light -> target shadow opacity (0 = shadow being switched off), while it fades.
+var vr_shadow_fades: Dictionary = {}
 
 func _update_vr_shadows(delta: float) -> void:
+	# Original look: no Godot light casts a shadow at all (scene_view.gd).
+	if preload("res://reference_materials.gd").force_original: return
+	_fade_vr_shadows(delta)
 	vr_shadow_clock -= delta
 	if vr_shadow_clock > 0.0: return
 	vr_shadow_clock = 0.5
 	var eye: Vector3 = vr.head.global_position
 	var candidates: Array = []
 	for light: OmniLight3D in scene_view.find_children("*", "OmniLight3D", true, false):
-		if not light.has_meta("mgs_vr_shadow"): light.set_meta("mgs_vr_shadow", light.shadow_enabled)
+		if not light.has_meta("mgs_vr_shadow"):
+			light.set_meta("mgs_vr_shadow", light.shadow_enabled)
+			light.set_meta("mgs_vr_shadow_opacity", light.shadow_opacity)
 		if light.get_meta("mgs_vr_shadow") and light.is_visible_in_tree():
-			candidates.append([light.global_position.distance_squared_to(eye), light])
+			var distance := light.global_position.distance_to(eye)
+			var shown := light.shadow_enabled and float(vr_shadow_fades.get(light, 1.0)) > 0.0
+			candidates.append([distance * (VR_SHADOW_STAY if shown else 1.0), light])
 	candidates.sort_custom(func(a, b): return a[0] < b[0])
 	for index in candidates.size():
 		var keep: bool = index < VR_OMNI_SHADOWS
 		var light: OmniLight3D = candidates[index][1]
-		if light.shadow_enabled != keep: light.shadow_enabled = keep
+		var authored: float = light.get_meta("mgs_vr_shadow_opacity", 1.0)
+		if keep and (not light.shadow_enabled or vr_shadow_fades.get(light, authored) == 0.0):
+			if not light.shadow_enabled: light.shadow_opacity = 0.0
+			light.shadow_enabled = true
+			vr_shadow_fades[light] = authored
+		elif not keep and light.shadow_enabled and vr_shadow_fades.get(light, authored) != 0.0:
+			vr_shadow_fades[light] = 0.0
+
+func _fade_vr_shadows(delta: float) -> void:
+	for light: OmniLight3D in vr_shadow_fades.keys():
+		if not is_instance_valid(light):
+			vr_shadow_fades.erase(light)
+			continue
+		var target: float = vr_shadow_fades[light]
+		var step := delta / VR_SHADOW_FADE * float(light.get_meta("mgs_vr_shadow_opacity", 1.0))
+		light.shadow_opacity = move_toward(light.shadow_opacity, target, step)
+		if not is_equal_approx(light.shadow_opacity, target): continue
+		vr_shadow_fades.erase(light)
+		if target == 0.0:
+			light.shadow_enabled = false
+			light.shadow_opacity = light.get_meta("mgs_vr_shadow_opacity", 1.0)

@@ -229,6 +229,8 @@ var vision_tick := 0
 static func requested() -> bool:
 	return OS.get_environment("MGS_GODOT_VR") == "1"
 
+const RENDER_SCALE := 1.0
+
 static func _number(name: String, fallback: float) -> float:
 	var value := OS.get_environment(name)
 	return value.to_float() if value.is_valid_float() else fallback
@@ -242,11 +244,17 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 	if move_reference != "controller": move_reference = "head"
 	name = "VR"
 	viewport.name = "XRViewport"
+	VrGuns.warm_up()
 	viewport.use_xr = true
 	viewport.world_3d = world_viewport.find_world_3d()
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	viewport.msaa_3d = Viewport.MSAA_2X
 	viewport.positional_shadow_atlas_size = world_viewport.positional_shadow_atlas_size
+	# Headset 3D resolution: full by default (the player wants no reduction); MGS_VR_RENDER_SCALE
+	# below 1 renders fewer pixels, upscaled bilinearly to the eye size. Set only here, before the viewport enters the tree: changing
+	# it later resizes the XR buffers, which corrupts draw lists in Godot 4.8 beta.
+	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	viewport.scaling_3d_scale = clampf(_number("MGS_VR_RENDER_SCALE", RENDER_SCALE), 0.5, 1.0)
 	add_child(viewport)
 	viewport.add_child(origin)
 	head.near = 0.02
