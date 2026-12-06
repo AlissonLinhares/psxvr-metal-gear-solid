@@ -30,8 +30,8 @@ extends Node3D
 ##    only, as the original's item use; vr_ordnance.gd aim_item), leaving the hand empty. Releasing the grip sends a
 ##    holstered object back to its hip and leaves the hand empty (weapon/item unequipped).
 ##  - Fitted items: with the SOCOM in one hand and the suppressor in the other, a see-through
-##    yellow suppressor shows in front of the barrel; the body armour shows one around the chest
-##    while held. Letting go of the grip, or pulling the trigger, with the item inside its yellow
+##    green suppressor shows in front of the barrel; the body armour shows one around the chest
+##    while held. Letting go of the grip, or pulling the trigger, with the item inside its green
 ##    copy fits it: the suppressor goes on the gun (the game's own fitting, vr_firearm.gd), the
 ##    armour is worn on the chest. Neither is in the backpack then. Grip at the chest takes the
 ##    armour off again.
@@ -120,7 +120,7 @@ const METER_COLORS := [Color(0.2, 1.0, 0.35), Color(0.2, 1.0, 0.35), Color(0.2, 
 		Color(1.0, 0.85, 0.1), Color(1.0, 0.85, 0.1), Color(1.0, 0.18, 0.12), Color(1.0, 0.18, 0.12)]
 const BODY_ARMOR := 8
 const SUPPRESSOR := 23
-# Fitted where their yellow copy shows: the suppressor on the SOCOM, the armour on the chest.
+# Fitted where their green copy shows: the suppressor on the SOCOM, the armour on the chest.
 const FITTED := [BODY_ARMOR, SUPPRESSOR]
 const FIT_REACH := 0.08
 # The worn vest (vr_item_body_armor.glb: origin at its bottom edge, front -Z, plates up to
@@ -214,7 +214,7 @@ var items := VrItems.new()
 var adopted := false
 # Grabbable guard centres (origin-local), from the native targets.
 var targets: Array = []
-# Set by the rig: the SOCOM's yellow suppressor guide (vr_firearm.gd suppressor_fit /
+# Set by the rig: the SOCOM's green suppressor guide (vr_firearm.gd suppressor_fit /
 # show_suppressor_fit). suppressor_fit returns its global transform, or null when the gun in
 # the hand takes none.
 var suppressor_fit := Callable()
@@ -306,7 +306,7 @@ func setup(vr_layer: int, view: Node3D, inventory_actions: Node, texture: Textur
 		var material := StandardMaterial3D.new()
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		material.albedo_color = Color(0.25, 1.0, 0.35, 0.9)
+		material.albedo_color = Color(0.0, 0.627, 0.282, 0.9)  # radar wall green
 		_build_edges(edges, material)
 		slot.add_child(edges)
 		add_child(slot)
@@ -1142,7 +1142,7 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 			hand.erase("by_trigger")
 			if not _hand_over(side, now) and not _fit_held(side): _release(side, position)
 	elif grip_released and hand.state != "empty":
-		# Held by the other hand too: it passes over. Let go inside its yellow copy, a fitted
+		# Held by the other hand too: it passes over. Let go inside its green copy, a fitted
 		# item goes on; anything else is let go.
 		if not _hand_over(side, now) and not _fit_held(side): _release(side, position)
 	var bits := 0
@@ -1181,7 +1181,7 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 						lens.next_level()
 						controller.trigger_haptic_pulse(&"haptic", 0.0, 0.2, 0.03, 0.0)
 				elif FITTED.has(hand.id):
-					# Never switched on in the hand: the trigger fits it when inside its yellow copy.
+					# Never switched on in the hand: the trigger fits it when inside its green copy.
 					if trigger_pressed: _fit_held(side)
 				elif HELD_ON.has(hand.id):
 					# On while held (the trigger does nothing): asked again if the game dropped it.
@@ -1439,7 +1439,7 @@ func _fit_spot(side: String, id: int) -> Variant:
 	var spot = suppressor_fit.call()
 	return _local_of_point((spot as Transform3D).origin) if spot is Transform3D else null
 
-## The item held in this hand is inside its yellow copy.
+## The item held in this hand is inside its green copy.
 func _fit_touching(side: String, id: int) -> bool:
 	var spot = _fit_spot(side, id)
 	if spot == null: return false
@@ -1448,7 +1448,7 @@ func _fit_touching(side: String, id: int) -> bool:
 		return _held_centre(side).distance_to(spot) < _zone_radius("chest") * world_scale or _at_chest(_hand_position(side))
 	return _held_centre(side).distance_to(spot) < FIT_REACH * world_scale
 
-## Fits the item this hand holds when it is inside its yellow copy; true when it did.
+## Fits the item this hand holds when it is inside its green copy; true when it did.
 func _fit_held(side: String) -> bool:
 	var hand: Dictionary = hands[side]
 	if hand.state != "object" or int(hand.side) != ITEM or not FITTED.has(int(hand.id)): return false
@@ -1472,7 +1472,7 @@ func _fit_held(side: String) -> bool:
 	(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.6, 0.08, 0.0)
 	return true
 
-## The yellow copies: the suppressor's on the gun (vr_firearm.gd), the vest's around the chest.
+## The green copies: the suppressor's on the gun (vr_firearm.gd), the vest's around the chest.
 func _update_fit_guides() -> void:
 	var suppressor_state := 0
 	var armor_state := 0
@@ -1498,7 +1498,7 @@ func _show_armor_guide(state: int) -> void:
 		add_child(armor_guide)
 	if armor_guide == null: return
 	armor_guide.visible = state > 0
-	armor_guide_material.albedo_color = Color(1.0, 0.85, 0.1, 0.6 if state > 1 else 0.3)
+	armor_guide_material.albedo_color = Color(0.0, 0.627, 0.282, 0.6 if state > 1 else 0.3)
 	if state > 0: armor_guide.transform = _vest_frame()
 
 func _local_of(node: Node3D) -> Vector3:
@@ -1929,7 +1929,7 @@ func _place_static(now: float) -> void:
 			if _slot_near(_hand_position(side)) == index: inside = true
 		(box.get_node("Edges") as Node3D).visible = picking
 		var edge_material: StandardMaterial3D = slot_materials[index]
-		edge_material.albedo_color = Color(0.25, 1.0, 0.35, 1.0 if inside else blink)
+		edge_material.albedo_color = Color(0.0, 0.627, 0.282, 1.0 if inside else blink)
 		var slot: Dictionary = holster[index]
 		var shown := not slot.is_empty() and not in_hand.has(slot) and _allowed(int(slot.side), int(slot.id))
 		holster_views[index] = _set_view(box, holster_views[index], int(slot.side) if shown else ITEM, int(slot.id) if shown else -1)

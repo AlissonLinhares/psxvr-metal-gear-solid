@@ -313,7 +313,7 @@ func _update_grenade(now: float) -> void:
 	var right_trigger := right.get_float(&"trigger") > 0.6
 	var pin: Node3D = parts.get("Pin")
 	var hand := _palm(left, left_hand)
-	# The free hand at the ring, not pinching yet: the pin turns yellow (the guns' guide style).
+	# The free hand at the ring, not pinching yet: the pin turns green (the guns' guide style).
 	_light_pin(state == "safe" and not left_pinch and pin != null and _ring_near())
 	if state == "safe" and pressed and pin != null and _ring_near():
 		state = "pulling"
@@ -390,7 +390,7 @@ func _light_pin(on: bool) -> void:
 		pin_material = StandardMaterial3D.new()
 		pin_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		pin_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		pin_material.albedo_color = Color(1.0, 0.92, 0.45, 0.01)
+		pin_material.albedo_color = Color(0.0, 0.627, 0.282, 0.01)  # radar green, as the gun guides
 	var pin: Node3D = parts.get("Pin")
 	if pin is MeshInstance3D: pin_lit.append(pin)
 	for node in pin.find_children("*", "MeshInstance3D", true, false): pin_lit.append(node)

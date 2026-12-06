@@ -145,12 +145,13 @@ var left_hand: Node3D
 var right_hand: Node3D
 var hands_posed := false
 ## Suppressor (SOCOM): the native game says whether it is fitted (vr_rig.gd VIEW_SUPPRESSED).
-## While the other hand holds the suppressor item, a see-through yellow copy shows where it
+## While the other hand holds the suppressor item, a see-through green copy shows where it
 ## goes, in front of the barrel (vr_inventory.gd fits it there).
-const SUPPRESSOR_FIT_COLOR := Color(1.0, 0.85, 0.1, 0.3)
-const SUPPRESSOR_TOUCH_COLOR := Color(1.0, 0.85, 0.1, 0.6)
-## Grab guides: a faint yellow tint (99% transparent; blending is linear, so 5% still looked strong on dark guns).
-const GUIDE_COLOR := Color(1.0, 0.92, 0.45, 0.01)
+## Highlights use the radar's wall green (radar_map_ui.gd wall_color, Color8(0, 160, 72)).
+const SUPPRESSOR_FIT_COLOR := Color(0.0, 0.627, 0.282, 0.3)
+const SUPPRESSOR_TOUCH_COLOR := Color(0.0, 0.627, 0.282, 0.6)
+## Grab guides: a faint radar-green tint (99% transparent; blending is linear, so 5% still looked strong on dark guns).
+const GUIDE_COLOR := Color(0.0, 0.627, 0.282, 0.01)
 var suppressed := false
 var suppressor_part: MeshInstance3D
 var suppressor_ghost: MeshInstance3D
@@ -162,7 +163,7 @@ var main_side := "right"
 ## the hand must come (origin units). Unset: the built-in spot in front of the belt.
 var zone_point: Callable
 var zone_reach: Callable
-## Yellow guides, in the suppressor guide's style (translucent yellow): the moving part of the
+## Green guides, in the suppressor guide's style (translucent green): the moving part of the
 ## region the free hand touches (grip not pressed), the support hand where it will sit, and the
 ## magazine's place while a magazine is in the hand.
 var outline_material: StandardMaterial3D
@@ -173,7 +174,7 @@ var ghost_hand: Node3D
 var ghost_magazine: Node3D
 ## A magazine just pulled out by hand is not seated again until the hand has left the well.
 var pulled_out := false
-## The handguard cut out of a body mesh (vr_guns "support_cut"), shown yellow over it.
+## The handguard cut out of a body mesh (vr_guns "support_cut"), shown green over it.
 var support_view: MeshInstance3D
 ## Changing hands (set_main): the gun glides from where it was to the new hand's grip.
 const SWAP_TIME := 0.12
@@ -651,7 +652,7 @@ func _build_gun() -> void:
 	_sync()
 	_build_suppressor()
 
-## The model's own Suppressor part (hidden by vr_guns.gd) and its yellow fitting guide.
+## The model's own Suppressor part (hidden by vr_guns.gd) and its green fitting guide.
 func _build_suppressor() -> void:
 	# Only a gun whose suppressor is a separate item (SOCOM: "hidden"); the MP5 SD's is part of it.
 	if not "Suppressor" in settings.get("hidden", []): return
@@ -684,14 +685,14 @@ func set_suppressed(fitted: bool) -> void:
 		native_magazine = -1
 		_sync()
 
-## Where the suppressor goes (global, centre of the yellow guide), or null when the gun in the
+## Where the suppressor goes (global, centre of the green guide), or null when the gun in the
 ## hand takes none or already has it.
 func suppressor_fit() -> Variant:
 	if not held or gun == null or suppressed or suppressor_ghost == null: return null
 	var centre := suppressor_ghost.get_aabb().get_center()
 	return suppressor_ghost.global_transform * Transform3D(Basis.IDENTITY, centre)
 
-## The yellow guide: 0 hidden, 1 shown (the other hand holds the suppressor), 2 touching.
+## The green guide: 0 hidden, 1 shown (the other hand holds the suppressor), 2 touching.
 func show_suppressor_fit(state: int) -> void:
 	if suppressor_ghost == null: return
 	suppressor_ghost.visible = state > 0 and not suppressed
@@ -1057,13 +1058,13 @@ func _near_slide(hand: Vector3) -> bool:
 	var support_at := _grab_distance(hand, "secondary", settings.support)
 	return support_at >= SUPPORT_REACH or handle < support_at * SLIDE_PRIORITY
 
-## The free hand touches a grab region without gripping: its parts get a yellow outline.
+## The free hand touches a grab region without gripping: its parts get a green outline.
 func _update_outline(hand: Vector3, gripping: bool) -> void:
 	var region := ""
 	if not gripping and hand_magazine == null and not racking and not support and not taking and _has_regions():
 		region = _region_at(hand)
 	var cupped: bool = region == "grip" and not settings.get("two_handed", false)
-	# One-handed gun (SOCOM): a yellow hand where the cupping hand sits; others light the part.
+	# One-handed gun (SOCOM): a green hand where the cupping hand sits; others light the part.
 	_show_ghost_hand(cupped)
 	_show_ghost_magazine(hand_magazine != null and seated == null and not settings.has("rail"))
 	if region == outlined_region: return
@@ -1072,7 +1073,7 @@ func _update_outline(hand: Vector3, gripping: bool) -> void:
 	if region.is_empty(): return
 	outlined = _region_meshes(region)
 	for mesh in outlined:
-		# A cut-out guide is its own yellow mesh: shown; a part gets the yellow drawn over it.
+		# A cut-out guide is its own green mesh: shown; a part gets the green drawn over it.
 		if mesh == support_view: support_view.visible = true
 		else: (mesh as MeshInstance3D).material_overlay = _outline_material()
 
@@ -1086,18 +1087,18 @@ func _clear_outline() -> void:
 
 func _outline_material() -> StandardMaterial3D:
 	if outline_material == null:
-		# Drawn over the part: it turns translucent yellow, like the suppressor guide when touched.
-		outline_material = _yellow(GUIDE_COLOR)
+		# Drawn over the part: it turns translucent green, like the suppressor guide when touched.
+		outline_material = _guide_tint(GUIDE_COLOR)
 	return outline_material
 
-static func _yellow(color: Color) -> StandardMaterial3D:
+static func _guide_tint(color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.albedo_color = color
 	return material
 
-## A yellow glove where the free hand will sit (support pose) while it touches the support.
+## A green glove where the free hand will sit (support pose) while it touches the support.
 func _show_ghost_hand(on: bool) -> void:
 	var pose: Dictionary = grip_pose("secondary") if on else {}
 	if pose.is_empty():
@@ -1112,7 +1113,7 @@ func _show_ghost_hand(on: bool) -> void:
 			ghost_hand.free()
 			ghost_hand = null
 			return
-		if guide_material == null: guide_material = _yellow(GUIDE_COLOR)
+		if guide_material == null: guide_material = _guide_tint(GUIDE_COLOR)
 		for mesh in ghost_hand.find_children("*", "MeshInstance3D", true, false):
 			(mesh as MeshInstance3D).material_override = guide_material
 			(mesh as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1120,14 +1121,14 @@ func _show_ghost_hand(on: bool) -> void:
 	ghost_hand.visible = true
 	ghost_hand.hold_fingers(gun.global_transform * VrGrips.hand(pose), VrGrips.fingers(pose, off_side()))
 
-## A yellow magazine in the well while the hand holds one (like the suppressor guide).
+## A green magazine in the well while the hand holds one (like the suppressor guide).
 func _show_ghost_magazine(on: bool) -> void:
 	if not on:
 		if ghost_magazine != null: ghost_magazine.visible = false
 		return
 	if ghost_magazine == null:
 		ghost_magazine = guns.magazine(parts, layer)
-		if guide_material == null: guide_material = _yellow(GUIDE_COLOR)
+		if guide_material == null: guide_material = _guide_tint(GUIDE_COLOR)
 		for mesh in ghost_magazine.find_children("*", "MeshInstance3D", true, false):
 			(mesh as MeshInstance3D).material_override = guide_material
 		gun.add_child(ghost_magazine)
@@ -1135,7 +1136,7 @@ func _show_ghost_magazine(on: bool) -> void:
 	ghost_magazine.visible = true
 
 ## The support_cut triangles of the body mesh (centre inside [min, max], model frame) as a
-## yellow mesh over it, built once per gun.
+## green mesh over it, built once per gun.
 func _support_view() -> MeshInstance3D:
 	if support_view != null: return support_view
 	var cut: Dictionary = settings.support_cut
@@ -1163,7 +1164,7 @@ func _support_view() -> MeshInstance3D:
 	support_view = MeshInstance3D.new()
 	support_view.name = "SupportGuide"
 	support_view.mesh = mesh
-	var material := _yellow(GUIDE_COLOR)
+	var material := _guide_tint(GUIDE_COLOR)
 	# Just over the body's own faces (no flicker where they coincide).
 	material.grow = true
 	material.grow_amount = 0.0006
