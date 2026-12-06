@@ -9,6 +9,7 @@ const INITIAL_CAPACITY = 1024
 const SNOW_ID = 0x10000
 const SNOW = "mgs/effects/snow"
 const SUBTRACT_SUFFIX = "#subtract"
+const VR_SPRITE = 1024
 var batches: Dictionary = {}
 var quad_count := 0
 var thermal_active := false
@@ -123,8 +124,10 @@ func update_effects(payload: PackedByteArray, offset: int, stage: String, materi
 		var texture: String = SNOW if resource == SNOW_ID else materials.texture_identity(legacy, stage, stage, materials.current_disc)
 		if texture.is_empty():
 			# Original look also sends the blob shadows and halos the 3D path used to drop;
-			# a stage without their texture just leaves them out.
+			# a stage without their texture just leaves them out. So do the sprites VR finds
+			# from their packets (blend flag 1024, mgs_godot_effects.c AppendVrSprites).
 			if preload("res://reference_materials.gd").force_original: continue
+			if int(payload.decode_float(start + 40)) & VR_SPRITE: continue
 			return "Missing world effect texture " + legacy
 		var blend := int(payload.decode_float(start + 40))
 		# Subtractive packets (PSX mode 2) need the subtractive shader, even when the

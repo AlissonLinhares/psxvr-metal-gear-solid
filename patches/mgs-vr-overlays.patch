@@ -1,0 +1,53 @@
+diff --git a/source/game/item.c b/source/game/item.c
+--- a/source/game/item.c
++++ b/source/game/item.c
+@@ -261,6 +261,14 @@
+ 
+     if (work->message_full)
+     {
++#ifdef MGS_NATIVE
++        /* VR: the headset never sees this flat-window text; show it beside the item. */
++        MgsVrNoteLabel(work, &work->control.mov.vx,
++                       work->text_counter < 45 ? work->message : work->message_full,
++                       work->message_full != work->message ? 255 : 200,
++                       work->message_full != work->message ? 48 : 200,
++                       work->message_full != work->message ? 48 : 200, 0, GV_Time);
++#endif
+         if (world_to_screen(&screen_pos, &work->control.mov))
+         {
+             if (work->text_counter < 45)
+@@ -505,6 +513,9 @@
+         return;
+     }
+ 
++#ifdef MGS_NATIVE
++    MgsVrNoteLabel(work, &control->mov.vx, work->message, 200, 200, 200, 1, GV_Time);
++#endif
+     ot = DG_ChanlOTag(1);
+     line = &work->text_line[GV_Clock];
+ 
+diff --git a/source/okajima/stgfd_io.c b/source/okajima/stgfd_io.c
+--- a/source/okajima/stgfd_io.c
++++ b/source/okajima/stgfd_io.c
+@@ -7,6 +7,9 @@
+ #include "mgstype.h"
+ #include "libgv/libgv.h"
+ #include "libdg/libdg.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ /*---------------------------------------------------------------------------*/
+ 
+@@ -67,6 +70,11 @@
+     addPrim(ot, &work->prims->tpage[GV_Clock]);
+ 
+     UpdateStunFlash(work);
++#ifdef MGS_NATIVE
++    /* VR: the headset lays the same additive flash over the eyes. */
++    MgsVrNoteTint(work->prims->tile[GV_Clock].r0, work->prims->tile[GV_Clock].g0,
++                  work->prims->tile[GV_Clock].b0, 1, GV_Time);
++#endif
+ 
+     if (work->field_28 == work->field_24)
+     {

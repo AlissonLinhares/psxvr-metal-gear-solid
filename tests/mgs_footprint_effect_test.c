@@ -20,6 +20,11 @@ DG_TEX *DG_GetTexture(int id) { assert(id == PCX_ASIATO); return &texture; }
 int GV_StrCode(const char *name) { assert(strcmp(name, "ripple") == 0); return 900; }
 /* Original look stays off here (mgs_godot_effects_test checks it). */
 int MgsGodotOriginalLook(void) { return 0; }
+/* VR sprites (mgs_godot_effects.c AppendVrSprites): VR off here. */
+DG_TEX TexSets[DG_MAX_TEXTURES];
+int MgsVrEnabled(void) { return 0; }
+void MgsVrGetView(unsigned *flags, int eye[3], int facing[2]) { (void)eye; (void)facing; *flags = 0; }
+int MgsFirstPersonHidesMatrix(const void *root) { (void)root; return 0; }
 int MgsGodotRetainObjects(const DG_OBJS *objects) { (void)objects; return 1; }
 int MgsGodotShadowModelPart(DG_OBJS *objects, int part) { (void)objects; (void)part; return 0; }
 int MgsGodotLegacyShadowPacket(const void *packet, int type) { (void)packet; (void)type; return 0; }

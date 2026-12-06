@@ -21,6 +21,8 @@ void MgsFirstPersonSetHiddenObjects(const void *objects);
 void MgsFirstPersonSetHiddenBody(const void *objects, unsigned bytes);
 /* objects: a DG_OBJS; root: its root matrix (held weapons point into the body). */
 int MgsFirstPersonHidesObjects(const void *objects, const void *root);
+/* 1 when a root matrix (of a prim or an object set) lies inside the hidden body. */
+int MgsFirstPersonHidesMatrix(const void *root);
 /* 1 only for the player's own body (not for weapons or items attached to it). */
 int MgsFirstPersonIsBody(const void *objects);
 /*

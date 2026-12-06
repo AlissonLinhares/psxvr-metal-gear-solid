@@ -144,5 +144,23 @@ int main(void)
             assert(MgsVrTakeEffects(fx) == 6);
         assert(MgsVrTakeEffects(fx) == 0);
     }
+    {
+        /* Stun flash and item texts: kept for the tick they were noted and the next only. */
+        unsigned tint = 0;
+        short item[3] = {100, -200, 300};
+        MgsVrLabel labels[MGS_VR_LABELS];
+        int key, other;
+
+        MgsVrNoteTint(250, 260, -5, 1, 10);
+        assert(MgsVrGetTint(&tint, 11) && tint == (250u | 255u << 8 | 0u << 16 | 1u << 24));
+        assert(!MgsVrGetTint(&tint, 12) && !MgsVrGetTint(&tint, 9));
+        MgsVrNoteLabel(&key, item, "RATION", 200, 200, 200, 0, 20);
+        MgsVrNoteLabel(&key, item, "FULL", 255, 48, 48, 0, 21);
+        MgsVrNoteLabel(&other, item, "A VERY LONG ITEM MESSAGE TEXT", 1, 2, 3, 1, 21);
+        assert(MgsVrGetLabels(labels, 21) == 2);
+        assert(labels[0].text[0] == 'F' && labels[0].color == (255u | 48u << 8 | 48u << 16) && labels[0].position[1] == -200);
+        assert(labels[1].style == 1 && labels[1].text[MGS_VR_LABEL_TEXT - 1] == 0);
+        assert(MgsVrGetLabels(labels, 23) == 0);
+    }
     return 0;
 }

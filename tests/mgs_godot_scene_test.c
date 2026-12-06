@@ -1,5 +1,6 @@
 #include "mgs_native.h"
 #include "mgs_godot_scene.h"
+#include "mgs_vr.h"
 #include "mgs_godot_palettes.h"
 #include "mgs_godot_deformation.h"
 #include "libdg/libdg.h"
@@ -88,6 +89,7 @@ static void CheckMixedNullFace(DG_OBJS *objects)
     faces[0].code = 0xff;
     faces[0].tpage = 0x100;
     faces[1].code = 0x3c;
+    faces[1].tag = 0x1234;
     model->n_faces = 2;
     model->texids = textures;
     objects->objs[0].packs[0] = faces;
@@ -95,9 +97,24 @@ static void CheckMixedNullFace(DG_OBJS *objects)
     faces[1].code = 0x3e;
     faces[1].tpage = 2 << 5;
     assert(!MgsGodotOwnsPart(objects, 0, 0));
+    /* In VR the headset has only the Godot scene: subtraction is drawn there. */
+    MgsVrConfigure(1);
+    assert(MgsGodotOwnsPart(objects, 0, 0));
+    MgsVrConfigure(0);
     faces[1].code = 0x3c;
     faces[1].tpage = 0x100;
     assert(!MgsGodotOwnsPart(objects, 0, 0));
+    /* A face culled this frame (tag 0) is not shaded: a linked part's colour words still hold
+     * pointers, so its code byte is part of an address and must not decide anything. */
+    faces[1].tag = 0;
+    faces[1].code = 0x3e;
+    faces[1].tpage = 2 << 5;
+    assert(MgsGodotOwnsPart(objects, 0, 0));
+    faces[1].tag = 0x1234;
+    faces[1].code = 0x01;
+    assert(MgsGodotOwnsPart(objects, 0, 0));
+    faces[1].code = 0x3c;
+    faces[1].tpage = 0;
 }
 
 static void CheckCamouflage(DG_OBJS *objects, DG_CHANL *channel)
@@ -165,6 +182,7 @@ int main(void)
     actor.part.screen.m[0][0] = actor.part.screen.m[1][1] = actor.part.screen.m[2][2] = 4096;
     POLY_GT4 packet = {0};
     packet.code = 0x3c;
+    packet.tag = 0x1234;
     packet.u0 = 32;
     actor.part.packs[0] = &packet;
     DG_OBJS *queue[] = {&actor.group};

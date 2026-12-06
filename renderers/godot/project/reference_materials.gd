@@ -22,6 +22,7 @@ var mods: RefCounted
 var asset_root: String
 var current_disc := 1
 var transparent_shaders: Dictionary = {}
+var subtractive_shaders: Dictionary = {}
 var empty_surface := ShaderMaterial.new()
 var live_vram: Texture2D
 ## Original look: every original mesh keeps the native per-face lighting (the PS1 colour
@@ -55,6 +56,7 @@ func initialize(assets: Dictionary, registry: RefCounted, root: String) -> Strin
 	if not error.is_empty(): return error
 	for shader in [COLOR_SHADER, color_two_sided, pbr.SHADER, pbr.two_sided]:
 		transparent_shaders[shader] = ReferenceShader.transparent(shader)
+		subtractive_shaders[shader] = ReferenceShader.subtractive(shader)
 	return ""
 
 func prepare_stage(stage: String) -> String:
@@ -132,14 +134,20 @@ func packet_material(entry: Dictionary, original: StandardMaterial3D, identity: 
 		material.set_shader_parameter("mask_texture", texture_for(identity, true))
 	return material
 
-## Copy of a colour shader that samples albedo_texture with nearest texels (mipmaps kept,
-## also nearest, so distant surfaces do not shimmer in the headset).
+## Copy of a colour shader for the original look in the headset:
+##  - albedo_texture is sampled with nearest texels like the PS1 (mipmaps kept, also
+##    nearest, so distant surfaces do not shimmer);
+##  - the native shade is interpolated in perspective instead of linearly on the screen. The
+##    flat view keeps the PS1's screen-linear (affine) shade, but in VR a large polygon close
+##    to the eyes then gets its light smeared differently in each eye and swimming with the
+##    head: the PS1 itself split near polygons into small ones, which this mesh is not.
 var nearest_shaders: Dictionary = {}
 func nearest_shader(source: Shader) -> Shader:
 	if nearest_shaders.has(source): return nearest_shaders[source]
 	var shader := Shader.new()
 	shader.code = ReferenceShader.expanded(source).replace(
-		"uniform sampler2D albedo_texture : filter_linear_mipmap_anisotropic", "uniform sampler2D albedo_texture : filter_nearest_mipmap")
+		"uniform sampler2D albedo_texture : filter_linear_mipmap_anisotropic", "uniform sampler2D albedo_texture : filter_nearest_mipmap").replace(
+		"affine_shade = vec4(shade.rgb * (255.0 / 128.0), 1.0) * clip_w;", "affine_shade = vec4(shade.rgb * (255.0 / 128.0), 1.0);")
 	nearest_shaders[source] = shader
 	return shader
 
@@ -158,9 +166,15 @@ func surface_materials(entry: Dictionary, original: StandardMaterial3D, identity
 		pbr.apply(color, identity, original.cull_mode == BaseMaterial3D.CULL_DISABLED)
 	if transparent:
 		if not transparent_shaders.has(color.shader): transparent_shaders[color.shader] = ReferenceShader.transparent(color.shader)
+		if not subtractive_shaders.has(color.shader): subtractive_shaders[color.shader] = ReferenceShader.subtractive(color.shader)
+		var subtract := color.duplicate() as ShaderMaterial
+		subtract.shader = subtractive_shaders[color.shader]
+		subtract.set_shader_parameter("mask_texture", texture_for(identity, true))
+		subtract.next_pass = transparent_depth(entry, original, identity, use_original)
 		color.shader = transparent_shaders[color.shader]
 		color.set_shader_parameter("mask_texture", texture_for(identity, true))
-		color.next_pass = transparent_depth(entry, original, identity, use_original)
+		# PSX subtraction is drawn by its own pass (ReferenceShader.subtractive).
+		color.next_pass = subtract
 	entry.surface_materials[key] = [color, metadata]
 	return entry.surface_materials[key]
 

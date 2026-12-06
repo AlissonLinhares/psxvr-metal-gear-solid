@@ -207,7 +207,9 @@
         "patches/mgs-vr-torture.patch",
         "patches/mgs-vr-rasen-stairs.patch",
         "patches/mgs-vr-handkerchief.patch",
-        "patches/mgs-vr-nikita-aim.patch"
+        "patches/mgs-vr-nikita-aim.patch",
+        "patches/mgs-vr-overlays.patch",
+        "patches/mgs-vr-walk-fire.patch"
       ]
     },
     {

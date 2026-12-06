@@ -68,6 +68,7 @@ static func prepare(scene: Node3D, source: Viewport) -> void:
 		materials.metadata_two_sided, materials.pbr.SHADER, materials.pbr.two_sided, materials.empty_surface.shader]
 	shaders.append_array([materials.TRANSPARENT_DEPTH_SHADER, materials.depth_two_sided])
 	shaders.append_array(materials.transparent_shaders.values())
+	shaders.append_array(materials.subtractive_shaders.values())
 	shaders.append(materials.object_appearance.template.shader)
 	var white := texture(Color.WHITE)
 	var packet := texture(Color(0.5, 0.5, 3000, 1))

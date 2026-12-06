@@ -1,5 +1,7 @@
 #include "mgs_native.h"
 #include "mgs_godot_scene.h"
+#include "mgs_first_person.h"
+#include "mgs_vr.h"
 #include "libdg/libdg.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,7 +10,9 @@
 
 enum { EFFECT_LIMIT = 1024, EFFECT_EMISSIVE = 8, EFFECT_ONE_SIDED = 16,
        EFFECT_BEAM = 32, EFFECT_RIPPLE = 64, EFFECT_FOOTPRINT = 128,
-       EFFECT_SUBTRACT = 256, EFFECT_GROUND = 512 };
+       EFFECT_SUBTRACT = 256, EFFECT_GROUND = 512,
+       /* VR-only sprite found from its packet: a texture Godot lacks is skipped, not fatal. */
+       EFFECT_VR = 1024 };
 typedef struct { DG_PRIM *prim; unsigned texture, flags; int first_face, face_count; } Effect;
 typedef struct { float position[4], uv_color[4], color_blend[4]; } EffectVertex;
 static Effect effects[EFFECT_LIMIT];
@@ -291,6 +295,86 @@ static uint32_t AppendOriginalLook(DG_CHANL *channel, int buffer_index, unsigned
         AppendLegacyPackets(channel, buffer_index, destination, capacity, bytes);
 }
 
+/* ---- VR: the game's own sprites in the headset.
+
+   The flat window composes every packet the Godot scene does not own on top of the world, so
+   a sprite nobody registered (the guards' "!" and "?", the dogs' hearts, sparks, chaff, ...) is
+   still seen there. The headset only draws the shared 3D world: during VR gameplay every such
+   textured world-space quad and every world-space tile is sent as a world effect too. The
+   texture is found from the packet itself (page, palette and UVs inside a loaded texture).
+   Quads hanging from Snake's hidden body are left out: the VR hands show their own models. */
+
+static const DG_TEX *PacketTexture(const unsigned char *packet, int kind) {
+    static unsigned cached_page = ~0u, cached_clut = ~0u, cached_u = ~0u, cached_v = ~0u;
+    static const DG_TEX *cached;
+    const unsigned page = kind == DG_PRIM_POLY_GT4 ? ((const POLY_GT4 *)packet)->tpage : ((const POLY_FT4 *)packet)->tpage;
+    const unsigned clut = kind == DG_PRIM_POLY_GT4 ? ((const POLY_GT4 *)packet)->clut : ((const POLY_FT4 *)packet)->clut;
+    const unsigned u = kind == DG_PRIM_POLY_GT4 ? ((const POLY_GT4 *)packet)->u0 : ((const POLY_FT4 *)packet)->u0;
+    const unsigned v = kind == DG_PRIM_POLY_GT4 ? ((const POLY_GT4 *)packet)->v0 : ((const POLY_FT4 *)packet)->v0;
+    /* The texture table is reloaded between stages: a cached entry must still match. */
+    if (page == cached_page && clut == cached_clut && u == cached_u && v == cached_v &&
+        (cached && (cached->id &&(cached->tpage & ~0x60u) == (page & ~0x60u) && cached->clut == clut)))
+        return cached;
+    extern DG_TEX TexSets[DG_MAX_TEXTURES];
+    const DG_TEX *found = NULL;
+    for (int index = 0; index < DG_MAX_TEXTURES; ++index) {
+        const DG_TEX *texture = &TexSets[index];
+        if (!texture->id || texture->id == 0xffff) continue;
+        if ((texture->tpage & ~0x60u) != (page & ~0x60u) || texture->clut != clut) continue;
+        if (u < texture->off_x || u > (unsigned)texture->off_x + texture->w ||
+            v < texture->off_y || v > (unsigned)texture->off_y + texture->h) continue;
+        found = texture;
+        break;
+    }
+    cached_page = page;
+    cached_clut = clut;
+    cached_u = u;
+    cached_v = v;
+    cached = found;
+    return found;
+}
+
+static uint32_t AppendVrSprites(DG_CHANL *channel, int buffer_index, unsigned char *destination,
+                                uint32_t capacity, uint32_t *bytes) {
+    unsigned flags = 0;
+    int eye[3], facing[2];
+    MgsVrGetView(&flags, eye, facing);
+    if (!(flags & MGS_VR_VIEW_GAMEPLAY) || (flags & MGS_VR_VIEW_PHOTO)) return 0;
+    uint32_t count = 0;
+    for (int index = channel->prim_index; index < channel->queue_size; ++index) {
+        DG_PRIM *prim = (DG_PRIM *)channel->queue[index];
+        if ((prim->type & (DG_PRIM_INVISIBLE | MGS_GODOT_LEGACY_GLOW)) ||
+            (prim->group_id && !(prim->group_id & DG_CurrentGroupID))) continue;
+        if (!prim->pos || (prim->type & (DG_PRIM_ON_CAMERA | DG_PRIM_SORTONLY | DG_PRIM_FREEPACKS))) continue;
+        if (MgsFirstPersonHidesMatrix(prim->root)) continue;
+        const int kind = prim->type & 31;
+        const int tile = kind == DG_PRIM_TILE && (prim->type & DG_PRIM_RECTANGLE);
+        if (!tile && kind != DG_PRIM_POLY_FT4 && kind != DG_PRIM_POLY_GT4) continue;
+        if ((prim->type & DG_PRIM_RECTANGLE) && !prim->rect && !tile) continue;
+        for (int face = 0; face < prim->prim_count; ++face) {
+            const unsigned char *packet = (unsigned char *)prim->packs[buffer_index] + face * prim->psize;
+            if (FindEffect(prim, face)) continue;
+            EffectVertex vertices[4];
+            if (tile) {
+                SnowQuad(vertices, channel, prim, face, (const TILE *)packet);
+                vertices[0].color_blend[1] = vertices[1].color_blend[1] =
+                    vertices[2].color_blend[1] = vertices[3].color_blend[1] = (float)EFFECT_VR;
+                PushQuad(destination, capacity, bytes, MGS_GODOT_EFFECT_SNOW, vertices);
+                ++count;
+                continue;
+            }
+            const unsigned code = ((const POLY_FT4 *)packet)->code;
+            if (!(code & 4) || MgsGodotLegacyShadowPacket(packet, prim->type)) continue;
+            const DG_TEX *texture = PacketTexture(packet, kind);
+            if (!texture) continue;
+            EffectQuad(vertices, channel, prim, face, packet, texture, EFFECT_VR);
+            PushQuad(destination, capacity, bytes, texture->id, vertices);
+            ++count;
+        }
+    }
+    return count;
+}
+
 uint32_t MgsGodotAppendEffects(DG_CHANL *channel, int buffer_index,
                               unsigned char *destination, uint32_t capacity) {
     uint32_t bytes = 4, count = 0;
@@ -317,6 +401,7 @@ uint32_t MgsGodotAppendEffects(DG_CHANL *channel, int buffer_index,
         }
     }
     if (MgsGodotOriginalLook()) count += AppendOriginalLook(channel, buffer_index, destination, capacity, &bytes);
+    if (MgsVrEnabled()) count += AppendVrSprites(channel, buffer_index, destination, capacity, &bytes);
     memcpy(destination, &count, 4);
     return bytes;
 }

@@ -1,0 +1,45 @@
+diff --git a/source/chara/snake/sna_init.c b/source/chara/snake/sna_init.c
+--- a/source/chara/snake/sna_init.c
++++ b/source/chara/snake/sna_init.c
+@@ -1161,6 +1161,13 @@ int sna_8005009C(SnaInitWork *work)
+             {
+                 pAnimFn = sna_anim_rungun_80056C3C;
+             }
++#ifdef MGS_NATIVE
++            /* VR: the hand aims, so the stick keeps walking him while he fires (no Cross needed). */
++            else if (MgsVrEnabled() && (work->field_9B0_pad_ptr->dir >= 0))
++            {
++                pAnimFn = sna_anim_rungun_80056C3C;
++            }
++#endif
+             else
+             {
+                 pAnimFn = sna_anim_shoot_weapon_80056B88;
+@@ -5937,7 +5944,12 @@ void sna_anim_shoot_weapon_helper_80057590(SnaInitWork *work, int time)
+         work->field_A54.prone_bool_thing = gSnaMoveDir_800ABBA4;
+         sna_start_anim_8004E1F4(work, &sub_80053FAC);
+     }
+-    else if ((status & PAD_CROSS) || (work->field_920_tbl & 8))
++    else if ((status & PAD_CROSS) || (work->field_920_tbl & 8)
++#ifdef MGS_NATIVE
++             /* VR: walking with the stick while the gun is up never needs Cross held. */
++             || MgsVrEnabled()
++#endif
++            )
+     {
+         if (work->field_A38_local_data > 0)
+         {
+@@ -6012,7 +6024,12 @@ void sna_anim_rungun_helper_80057844(SnaInitWork *work, int time)
+         return;
+     }
+ 
+-    if (gSnaMoveDir_800ABBA4 < 0 || (!(work->field_920_tbl & 8) && !(work->field_9B0_pad_ptr->status & PAD_CROSS)))
++    if (gSnaMoveDir_800ABBA4 < 0 || (!(work->field_920_tbl & 8) && !(work->field_9B0_pad_ptr->status & PAD_CROSS)
++#ifdef MGS_NATIVE
++        /* VR: the stick alone keeps him walking while he fires. */
++        && !MgsVrEnabled()
++#endif
++        ))
+     {
+         if (++work->field_A3A >= 5)
+         {

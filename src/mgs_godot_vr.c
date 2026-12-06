@@ -22,7 +22,9 @@
  *                   flying Nikita missile: alive, position (3), forward (3) * 4096,
  *                   effects started: count, then 6 x kind, position (3), back along the shot (3),
  *                   mines: count, then 4 x position (3), nearest to Snake first,
- *                   torture panel (MGS_VR_VIEW_TORTURE): life, life maximum, time left, round length
+ *                   torture panel (MGS_VR_VIEW_TORTURE): life, life maximum, time left, round length,
+ *                   whole-screen flash (rgb | mode << 24), labels: count, then 4 x position (3), colour,
+ *                   style, text (24 bytes, NUL-terminated)
  *   Godot -> native: schema, pose flags, head forward (3), move reference (2), stick (2),
  *                   room-scale body shift (2), right-hand aim (3) and muzzle (3), grab facing (2), punch fist (3),
  *                   requests: weapon, item, use item, magazine count (-2 = none),
@@ -49,6 +51,9 @@ typedef struct {
     int32_t mine_count;
     int32_t mines[MGS_VR_MINES * 3]; /* nearest mines to Snake (mine detector) */
     int32_t torture[4];              /* Ocelot's torture: life, life maximum, time left, round length */
+    uint32_t tint;                   /* whole-screen flash: r | g << 8 | b << 16 | mode << 24; 0 = none */
+    int32_t label_count;
+    MgsVrLabel labels[MGS_VR_LABELS]; /* texts printed beside objects (item names, "FULL") */
 } VrState;
 
 typedef struct {
@@ -67,7 +72,7 @@ typedef struct {
 } VrReply;
 
 /* The reply fills the transport's whole deferred result buffer (32 words). */
-_Static_assert(sizeof(VrState) == 404 && sizeof(VrReply) == 128, "VR wire layout");
+_Static_assert(sizeof(MgsVrLabel) == 44 && sizeof(VrState) == 588 && sizeof(VrReply) == 128, "VR wire layout");
 
 /* Scene captures can repeat before the next exchange (loading); keep one request in flight. */
 static int pending;
@@ -228,6 +233,9 @@ void MgsGodotPublishVr(void)
         flags |= MGS_VR_VIEW_UNDERWATER;
     if (flags & MGS_VR_VIEW_TORTURE)
         MgsVrGetTortureHud(state.torture);
+    if (!MgsVrGetTint(&state.tint, GV_Time))
+        state.tint = 0;
+    state.label_count = MgsVrGetLabels(state.labels, GV_Time);
     if (MgsVrTortureScene(GV_Time))
         flags |= MGS_VR_VIEW_TORTURE_SCENE;
     state.flags = flags;

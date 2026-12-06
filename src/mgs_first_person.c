@@ -56,6 +56,13 @@ int MgsFirstPersonHidesObjects(const void *objects, const void *root)
     return matrix && matrix >= hidden_first && matrix < hidden_last;
 }
 
+int MgsFirstPersonHidesMatrix(const void *root)
+{
+    const char *matrix = root;
+
+    return matrix && hidden_first && matrix >= hidden_first && matrix < hidden_last;
+}
+
 void MgsFirstPersonSetHiddenPart(const void *objects, int part)
 {
     hidden_part_objects = objects;

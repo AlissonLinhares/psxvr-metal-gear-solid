@@ -214,8 +214,19 @@ int MgsGodotOwnsPart(DG_OBJS *objects, int part, int buffer_index) {
             if (!definition->texids[face]) continue;
             if (packets) {
                 const unsigned code = packets[face].code, page = packets[face].tpage;
-                if ((code & ~3u) != 0x3c || (page & 0x180) == 0x100 ||
-                    ((code & 2) && ((page >> 5) & 3) == 2)) return 0;
+                /* Only a face shaded this frame says how it blends. DG_TransChanl leaves a
+                 * culled face's tag at 0, and shade.c then skips it: on a linked part (arms,
+                 * legs) its colour words still hold the pointers into the parent's packets,
+                 * so the "code" byte is the top byte of an address (0 when the heap is low,
+                 * anything when it is not). Judging by it handed soldiers' and Snake's parts
+                 * to the native flat-only drawing on some frames: missing or blinking bodies
+                 * in the headset. Models are always GT4 packets (opack.c InitPacks), so any
+                 * other code is such a leftover too. */
+                if (!(packets[face].tag & 0xffffu) || (code & ~3u) != 0x3c) continue;
+                if ((page & 0x180) == 0x100) return 0;
+                /* PSX subtraction (abr 2): the headset has only the Godot scene, whose
+                 * transparent material draws it in its own pass (reference_shader.gd). */
+                if ((code & 2) && ((page >> 5) & 3) == 2 && !MgsVrEnabled()) return 0;
             }
         }
         if (packets) packets += definition->n_faces;
@@ -410,7 +421,7 @@ static int PartTransparent(DG_OBJS *objects, const Model *model, int part, int b
     const DG_MDL *definition = &objects->def->models[part];
     if (!pack) return (definition->flag & DG_MODEL_TRANS) != 0;
     for (int face = 0; face < definition->n_faces; ++face)
-        if (pack[face].code & 2) return 1;
+        if ((pack[face].tag & 0xffffu) && (pack[face].code & ~3u) == 0x3c && (pack[face].code & 2)) return 1;
     return 0;
 }
 

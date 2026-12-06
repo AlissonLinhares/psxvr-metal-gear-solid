@@ -93,3 +93,7 @@ Source: the `MGS_VR_PERF` lines in `godot-20261205-053743-560.log`.
   `nearest_shader`, mipmaps also nearest) instead of linear anisotropic: linear filtering
   blurred them and speckled the cut-out edges. Launcher "Native dithering" only affects the
   native 2D image (flat screen, VR cinema screen); "High-quality text" only affects fonts.
+- Original look in VR interpolates the native shade in perspective (`nearest_shader`), not
+  screen-linear like the flat PS1 path: up close, large polygons had their light smeared
+  differently in each eye. (A "Smooth textures" launcher option was tried and removed on
+  2026-12-06: it did not help.)

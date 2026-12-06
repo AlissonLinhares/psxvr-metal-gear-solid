@@ -485,6 +485,74 @@ int MgsVrStickBytes(unsigned char *lx, unsigned char *ly)
     return 1;
 }
 
+/* Whole-screen tint noted by okajima/stgfd_io.c (stun flash). */
+static int tint_time = -1000;
+static unsigned tint_value;
+
+void MgsVrNoteTint(int r, int g, int b, int mode, int time)
+{
+    if (!enabled)
+        return;
+    r = r < 0 ? 0 : r > 255 ? 255 : r;
+    g = g < 0 ? 0 : g > 255 ? 255 : g;
+    b = b < 0 ? 0 : b > 255 ? 255 : b;
+    tint_value = (unsigned)r | ((unsigned)g << 8) | ((unsigned)b << 16) | ((unsigned)(mode & 255) << 24);
+    tint_time = time;
+}
+
+int MgsVrGetTint(unsigned *rgb_mode, int time)
+{
+    if (time - tint_time > 1 || time < tint_time)
+        return 0;
+    *rgb_mode = tint_value;
+    return 1;
+}
+
+/* Object labels noted by game/item.c; an entry not noted in the last tick is gone. */
+#define VR_LABEL_SLOTS 16
+static struct { const void *key; MgsVrLabel label; int time; } labels[VR_LABEL_SLOTS];
+
+void MgsVrNoteLabel(const void *key, const short position[3], const char *text, int r, int g, int b, int style, int time)
+{
+    int index, slot = -1;
+
+    if (!enabled || !key || !position || !text)
+        return;
+    for (index = 0; index < VR_LABEL_SLOTS; ++index)
+    {
+        if (labels[index].key == key && labels[index].label.style == (unsigned)style)
+        {
+            slot = index;
+            break;
+        }
+        if (slot < 0 && (!labels[index].key || time - labels[index].time > 1 || time < labels[index].time))
+            slot = index;
+    }
+    if (slot < 0)
+        return;
+    labels[slot].key = key;
+    labels[slot].time = time;
+    for (index = 0; index < 3; ++index)
+        labels[slot].label.position[index] = position[index];
+    labels[slot].label.color = (unsigned)(r & 255) | ((unsigned)(g & 255) << 8) | ((unsigned)(b & 255) << 16);
+    labels[slot].label.style = (unsigned)style;
+    memset(labels[slot].label.text, 0, sizeof(labels[slot].label.text));
+    strncpy(labels[slot].label.text, text, sizeof(labels[slot].label.text) - 1);
+}
+
+int MgsVrGetLabels(MgsVrLabel out[MGS_VR_LABELS], int time)
+{
+    int count = 0, index;
+
+    for (index = 0; index < VR_LABEL_SLOTS && count < MGS_VR_LABELS; ++index)
+    {
+        if (!labels[index].key || time - labels[index].time > 1 || time < labels[index].time)
+            continue;
+        out[count++] = labels[index].label;
+    }
+    return count;
+}
+
 /* Mines noted by bullet/jirai.c; an entry not noted for a few ticks is gone. */
 #define VR_MINE_SLOTS 32
 #define VR_MINE_STALE 3

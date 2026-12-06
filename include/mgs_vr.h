@@ -178,6 +178,24 @@ int MgsVrTakeShutter(void);
  */
 int MgsVrTakeUse(void);
 /*
+ * Whole-screen colour the game lays over the view this tick (okajima/stgfd_io.c: the stun
+ * grenade's white flash, an additive full-screen tile). The headset lays the same colour over
+ * the eyes. rgb is 0..255 each; mode is the PSX semi-transparency rate (1 = additive).
+ * MgsVrGetTint returns 0 when nothing was noted in the last ticks.
+ */
+void MgsVrNoteTint(int r, int g, int b, int mode, int time);
+int MgsVrGetTint(unsigned *rgb_mode, int time);
+/*
+ * Text the game prints next to an object in the world (game/item.c: an item's name, "FULL"),
+ * noted each tick with the object's world position; the headset shows it beside the object.
+ * style 0 = message rising after a pick-up, 1 = name tag with a leader line.
+ */
+#define MGS_VR_LABELS 4
+#define MGS_VR_LABEL_TEXT 24
+typedef struct { int position[3]; unsigned color, style; char text[MGS_VR_LABEL_TEXT]; } MgsVrLabel;
+void MgsVrNoteLabel(const void *key, const short position[3], const char *text, int r, int g, int b, int style, int time);
+int MgsVrGetLabels(MgsVrLabel out[MGS_VR_LABELS], int time);
+/*
  * Mines (bullet/jirai.c claymores, scenario mines included) note where they are each game tick
  * (time = GV_Time); the headset's mine detector beeps over them. MgsVrGetMines returns the ones
  * noted in the last ticks, nearest to near[3] first, at most MGS_VR_MINES.
