@@ -18,6 +18,11 @@ static int destroyed;
 
 DG_TEX *DG_GetTexture(int id) { assert(id == PCX_ASIATO); return &texture; }
 int GV_StrCode(const char *name) { assert(strcmp(name, "ripple") == 0); return 900; }
+/* Original look stays off here (mgs_godot_effects_test checks it). */
+int MgsGodotOriginalLook(void) { return 0; }
+int MgsGodotRetainObjects(const DG_OBJS *objects) { (void)objects; return 1; }
+int MgsGodotShadowModelPart(DG_OBJS *objects, int part) { (void)objects; (void)part; return 0; }
+int MgsGodotLegacyShadowPacket(const void *packet, int type) { (void)packet; (void)type; return 0; }
 void GV_DestroyActor(void *actor) { assert(actor); ++destroyed; }
 DG_PRIM *DG_MakePrim(int type, int count, int channel, SVECTOR *positions, RECT *rect)
 {

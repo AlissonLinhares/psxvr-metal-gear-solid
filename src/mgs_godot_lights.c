@@ -54,7 +54,9 @@ void MgsGodotRegisterAlarmLight(DG_OBJS *beam, int fill) {
         if (next_identity > UINT32_MAX - (fill ? 2u : 1u)) LightFailure("identity exhausted");
         alarms[i] = (AlarmLight){beam, ++next_identity, 0};
         if (fill) alarms[i].fill_identity = ++next_identity;
-        beam->flag |= MGS_GODOT_LEGACY_GLOW;
+        /* Original look keeps the beacon's own glow cone (the Godot spotlights then only
+           light the VR hands and guns). */
+        if (!MgsGodotOriginalLook()) beam->flag |= MGS_GODOT_LEGACY_GLOW;
         return;
     }
     LightFailure("alarm light capacity exceeded");

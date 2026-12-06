@@ -121,7 +121,11 @@ func update_effects(payload: PackedByteArray, offset: int, stage: String, materi
 		if resource == SNOW_ID and not snow_regions.is_empty() and snow_replaced(position, snow_regions): continue
 		var legacy := "%04x" % resource
 		var texture: String = SNOW if resource == SNOW_ID else materials.texture_identity(legacy, stage, stage, materials.current_disc)
-		if texture.is_empty(): return "Missing world effect texture " + legacy
+		if texture.is_empty():
+			# Original look also sends the blob shadows and halos the 3D path used to drop;
+			# a stage without their texture just leaves them out.
+			if preload("res://reference_materials.gd").force_original: continue
+			return "Missing world effect texture " + legacy
 		var blend := int(payload.decode_float(start + 40))
 		# Subtractive packets (PSX mode 2) need the subtractive shader, even when the
 		# same texture is also drawn with another mode in this frame.

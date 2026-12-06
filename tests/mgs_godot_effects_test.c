@@ -9,8 +9,16 @@
 
 int DG_CurrentGroupID = 1;
 static DG_TEX texture = {.id = 42, .w = 63, .h = 63};
-DG_TEX *DG_GetTexture(int id) { assert(id == 42 || id == 43); return &texture; }
+static DG_TEX shadow_texture = {.id = 900, .tpage = 2 << 5, .w = 63, .h = 31};
+DG_TEX *DG_GetTexture(int id) { assert(id == 42 || id == 43 || id == 900); return id == 900 ? &shadow_texture : &texture; }
 int GV_StrCode(const char *name) { (void)name; return 900; }
+/* Original look (scene side): off unless a check turns it on. */
+static int original_look;
+static DG_OBJS *shadow_objects;
+int MgsGodotOriginalLook(void) { return original_look; }
+int MgsGodotRetainObjects(const DG_OBJS *objects) { return !(objects->flag & DG_FLAG_INVISIBLE); }
+int MgsGodotShadowModelPart(DG_OBJS *objects, int part) { return objects == shadow_objects && part == 0; }
+int MgsGodotLegacyShadowPacket(const void *packet, int type) { (void)type; return ((const POLY_FT4 *)packet)->code == 0x2f; }
 
 static float ReadFloat(const unsigned char *data, unsigned offset)
 {
@@ -180,8 +188,84 @@ static void CheckBeam(void)
     assert(!MgsGodotOwnsEffect(&prim, 1, &packets[1]));
 }
 
+/* Original look: the kage blob shadow model and unregistered shadow packets become
+   subtractive floor quads with the shadow texture; registered effects are not doubled. */
+static void CheckOriginalLook(void)
+{
+    unsigned char data[2048];
+    SVECTOR verts[4] = {{-100, 0, -100}, {100, 0, -100}, {-100, 0, 100}, {100, 0, 100}};
+    u_char vindices[4] = {0, 1, 2, 3};
+    u_char uvs[8] = {0, 0, 255, 0, 0, 255, 255, 255};
+    u_short texids[1] = {900};
+    DG_MDL model = {0};
+    model.n_faces = 1;
+    model.n_verts = 4;
+    model.verts = verts;
+    model.vindices = vindices;
+    model.uvs = uvs;
+    model.texids = texids;
+    static union { DG_OBJS objects; unsigned char bytes[sizeof(DG_OBJS) + sizeof(DG_OBJ)]; } storage;
+    memset(&storage, 0, sizeof(storage));
+    DG_OBJS *objects = &storage.objects;
+    objects->n_models = 1;
+    objects->objs[0].model = &model;
+    objects->objs[0].world.m[0][0] = objects->objs[0].world.m[1][1] = objects->objs[0].world.m[2][2] = 4096;
+    objects->objs[0].world.t[1] = 500;
+    shadow_objects = objects;
+    POLY_FT4 packets[2] = {{0}};
+    packets[0].code = 0x2f;
+    packets[1].code = 0x2f;
+    SVECTOR points[8] = {{0}};
+    DG_PRIM prim = {0};
+    prim.type = DG_PRIM_POLY_FT4;
+    prim.prim_count = 2;
+    prim.pos = points;
+    prim.psize = sizeof(POLY_FT4);
+    prim.voffset = offsetof(POLY_FT4, x0);
+    prim.vstep = 8;
+    prim.packs[0] = packets;
+    prim.world.m[0][0] = prim.world.m[1][1] = prim.world.m[2][2] = 4096;
+    DG_OBJS *queue[] = {objects, (DG_OBJS *)&prim};
+    DG_CHANL channel = {0};
+    channel.queue = queue;
+    channel.objs_index = 1;
+    channel.prim_index = 1;
+    channel.queue_size = 2;
+    channel.eye_inv.m[0][0] = channel.eye_inv.m[1][1] = channel.eye_inv.m[2][2] = 4096;
+    /* Off: nothing extra. */
+    assert(MgsGodotAppendEffects(&channel, 0, data, sizeof(data)) == 4);
+    original_look = 1;
+    /* One model face + two packets. */
+    assert(MgsGodotAppendEffects(&channel, 0, data, sizeof(data)) == 4 + 3 * 196);
+    assert(data[0] == 3);
+    uint32_t identity;
+    memcpy(&identity, data + 4, 4);
+    assert(identity == 900);
+    /* Packet corners take model corners 0, 1, 3, 2 (opack.c): (-100,-100), (100,-100), (100,100), (-100,100). */
+    assert(ReadFloat(data, 8) == -0.1f && ReadFloat(data, 8 + 4) == -0.5f && ReadFloat(data, 8 + 8) == 0.1f);
+    assert(ReadFloat(data, 8 + 48 * 2) == 0.1f && ReadFloat(data, 8 + 48 * 2 + 8) == -0.1f);
+    assert(ReadFloat(data, 8 + 48 * 3) == -0.1f && ReadFloat(data, 8 + 48 * 3 + 8) == -0.1f);
+    /* Subtractive mode 2 (blend 3) plus the footprint flag, floor bias, grey shade. */
+    assert(ReadFloat(data, 8 + 12) == 0.002f);
+    assert(ReadFloat(data, 8 + 36) == 3 + 128);
+    assert(ReadFloat(data, 8 + 24) == 72.0f / 128.0f);
+    /* Packet corner 2 (model corner 3) samples the texture's far corner. */
+    assert(fabsf(ReadFloat(data, 8 + 48 * 2 + 16) - 63.5f / 64.0f) < 0.0001f);
+    assert(fabsf(ReadFloat(data, 8 + 48 * 2 + 20) - 31.5f / 32.0f) < 0.0001f);
+    /* A registered packet is drawn once, as its registered effect. */
+    MgsGodotRegisterEffect(&prim, 42, 0, 1);
+    packets[0].code = 0x2e;
+    assert(MgsGodotAppendEffects(&channel, 0, data, sizeof(data)) == 4 + 3 * 196);
+    MgsGodotRemoveEffect(&prim);
+    objects->flag |= DG_FLAG_INVISIBLE;
+    assert(MgsGodotAppendEffects(&channel, 0, data, sizeof(data)) == 4 + 1 * 196);
+    original_look = 0;
+    shadow_objects = NULL;
+}
+
 int main(void)
 {
+    CheckOriginalLook();
     unsigned char data[1024];
     POLY_FT4 packets[2] = {{0}};
     SVECTOR points[8] = {{1000, 2000, -3000}};

@@ -5,6 +5,7 @@
 #include <math.h>
 
 int DG_CurrentGroupID = 1;
+int MgsGodotOriginalLook(void) { return 0; }
 static DG_LIT temporary[8];
 static unsigned temporary_count;
 

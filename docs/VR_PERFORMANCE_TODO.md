@@ -50,3 +50,46 @@ Source: the `MGS_VR_PERF` lines in `godot-20261205-053743-560.log`.
    - find the 20–60 ms `inventory` spikes.
 6. **Compiler optimisation would not help** (GPU bound). The native build is already RelWithDebInfo, which is `-O2`, and Godot is an official optimised build.
    - A Godot release export template instead of the editor binary would only save some GDScript CPU.
+
+## Done on 2026-12-05 (not yet measured in the headset)
+
+- **Flat world off in VR gameplay** (`runtime.gd` `submit_commands`): the background, thermal,
+  world and metadata viewports are not rendered while `flat_cheap=1`. One render is still made
+  after a camera cut, a stage change or a rescale, and everything renders again for menus,
+  Codec, cutscenes and the photo. The flat monitor shows a frozen world during VR gameplay.
+- **Headset resolution stays full** (Alisson does not want it reduced). `vr_rig.gd` sets
+  `scaling_3d_scale` before the XR viewport enters the tree: 1.0 unless `MGS_VR_RENDER_SCALE`
+  (0.5 to 1.0) asks for less. The log line
+  `MGS_VR eye profile` prints the value.
+- **Omni shadows**: 2 dual-paraboloid shadows were tried and reverted (Alisson saw strong
+  green light painting walls, and lights flickering). Back to the 4 nearest omni lights with
+  cube shadows; a light already shadowed counts as 0.7x its distance (fewer swaps) and its
+  shadow fades in/out over 0.4 s (`shadow_opacity`) instead of popping.
+- **Gun hitch**: `vr_guns.gd` parses every gun glTF and its textures on a worker thread when
+  VR starts (`warm_up`), and each copy duplicates the parsed scene.
+- **Release template: not done.** The game is GPU bound and the template only saves GDScript
+  CPU; it would also need a project export and launcher changes.
+- Measured 2026-12-05 in s02a after these changes (recorder off): XRViewport GPU ~3.2 ms, no
+  late frames; Alisson: "much better".
+- Still to do: turn off "Record gameplay" in the launcher (~2.4 ms), the `inventory` spikes.
+
+## Original look (2026-12-06, Alisson wants the game identical to the PS1)
+
+- `reference_materials.gd` `force_original` (default on with `MGS_GODOT_VR=1`, or
+  `MGS_ORIGINAL_LIGHTING=1/0`): every original mesh uses the native per-face lighting
+  (`original_lighting`, unshaded PS1 colour math) instead of Godot PBR lights.
+- `scene_view.gd`: map and event lights keep lighting only the VR hands/guns/items and cast
+  no shadow; `runtime.gd` skips the VR shadow selection. Big GPU saving as a side effect.
+- Blob shadows and halos (native, `MgsGodotOriginalLook()` in `src/mgs_godot_scene.c`, same
+  env rule): `mgs_godot_effects.c` `AppendOriginalLook` sends the kage shadow model faces, the
+  unregistered shadow FT4 packets (subtractive, floor bias) and the emitter halo prims
+  (sfex0236, emissive) as world effects; native still skips drawing them in the flat image.
+  Alarm beacons keep their glow cone (`mgs_godot_lights.c` no longer sets the legacy-glow
+  flag). Godot skips an effect whose texture the stage lacks instead of failing.
+  Covered by `mgs_godot_effects_test` (CheckOriginalLook); not yet seen in the headset.
+- `alarm_glass_test` fails when run with `MGS_GODOT_VR=1` (it checks PBR emission); it passes
+  in the normal test environment.
+- Original look samples original textures with nearest texels (`reference_materials.gd`
+  `nearest_shader`, mipmaps also nearest) instead of linear anisotropic: linear filtering
+  blurred them and speckled the cut-out edges. Launcher "Native dithering" only affects the
+  native 2D image (flat screen, VR cinema screen); "High-quality text" only affects fonts.

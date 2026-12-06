@@ -31,6 +31,11 @@ DG_TEX *DG_GetTexture(int id) { assert(id == 42); return &texture; }
 char *GCL_GetOption(char option) { return option == 'p' ? "positions" : NULL; }
 char *GCL_NextStr(void) { return "positions"; }
 int GCL_StrToInt(char *value) { (void)value; return 0; }
+/* Original look stays off here (mgs_godot_effects_test checks it). */
+int MgsGodotOriginalLook(void) { return 0; }
+int MgsGodotRetainObjects(const DG_OBJS *objects) { (void)objects; return 1; }
+int MgsGodotShadowModelPart(DG_OBJS *objects, int part) { (void)objects; (void)part; return 0; }
+int MgsGodotLegacyShadowPacket(const void *packet, int type) { (void)packet; (void)type; return 0; }
 int GCL_StrToSV(char *value, short *out)
 {
     (void)value;

@@ -292,6 +292,12 @@ func configure_stage(stage: String) -> String:
 	add_child(original_lights)
 	var event_error := event_lights.configure(stage_override)
 	if not event_error.is_empty(): return event_error
+	# Original look (ReferenceMaterials.force_original): original meshes ignore Godot lights,
+	# so the map and event lights only light the VR hands, guns and items; none casts a
+	# shadow (the original game has none, and each shadow map costs a pass per light).
+	if ReferenceMaterials.force_original:
+		for light: Light3D in original_lights.find_children("*", "Light3D", true, false) + event_lights.find_children("*", "Light3D", true, false):
+			light.shadow_enabled = false
 	return removals.configure(stage_override, catalog, stage if ModRegistry.target_stage(mods.stage_source(stage, current_disc)) != stage else "")
 
 func stage_name(payload: PackedByteArray, offset: int) -> String:

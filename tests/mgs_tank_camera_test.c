@@ -58,6 +58,9 @@ int GV_StrCode(const char *text)
     return 0;
 }
 
+/* m1e1came.c (mgs-vr-boss-cameras.patch) calls this VR helper from s05a_800E1A68; the
+   extracted helpers do not copy it. The flat game has no VR, so it changes nothing. */
+static void VrPlayFirstPerson(void) {}
 #include "tank_camera_helpers.inc"
 
 _Static_assert(sizeof(Camera) == 0x90, "Retail Tank camera layout");

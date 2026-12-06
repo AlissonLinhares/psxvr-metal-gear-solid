@@ -234,6 +234,25 @@ int MgsGodotLegacyPart(DG_OBJS *objects, int part) {
     return 1;
 }
 
+/* Original look: the PS1 picture, without the renderer's Godot-only reinterpretations. The
+   blob shadows and emitter halos that the 3D path drops are sent as world effects instead
+   (mgs_godot_effects.c) and the alarm beacons keep their glow cones. On by default in VR;
+   MGS_ORIGINAL_LIGHTING=1 or 0 forces it (the Godot side reads the same variable). */
+int MgsGodotOriginalLook(void) {
+    static int look = -1;
+    if (look < 0) {
+        const char *value = getenv("MGS_ORIGINAL_LIGHTING");
+        if (value && (strcmp(value, "1") == 0 || strcmp(value, "0") == 0)) look = value[0] == '1';
+        else look = MgsVrEnabled() ? 1 : 0;
+    }
+    return look;
+}
+
+/* A part drawn only with the "shadow" texture (Snake's blob shadow, the kage model). */
+int MgsGodotShadowModelPart(struct _DG_OBJS *objects, int part) {
+    return !(objects->flag & MGS_GODOT_LEGACY_GLOW) && MgsGodotLegacyPart(objects, part);
+}
+
 int MgsGodotLegacyShadowPacket(const void *packet, int type) {
     if ((type & 31) != DG_PRIM_POLY_FT4) return 0;
     const DG_TEX *texture = DG_GetTexture(GV_StrCode("shadow"));

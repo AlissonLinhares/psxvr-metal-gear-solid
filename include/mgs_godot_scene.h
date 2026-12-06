@@ -29,6 +29,8 @@ int MgsGodotOwnsPart(struct _DG_OBJS *objects, int part, int buffer_index);
 unsigned MgsGodotModelIdentity(const struct _DG_OBJS *objects);
 int MgsGodotLegacyPart(struct _DG_OBJS *objects, int part);
 int MgsGodotLegacyShadowPacket(const void *packet, int type);
+int MgsGodotOriginalLook(void);
+int MgsGodotShadowModelPart(struct _DG_OBJS *objects, int part);
 void MgsGodotSortWorld(struct _DG_CHANL *channel, int buffer_index);
 void MgsGodotRegisterEffect(struct _DG_PRIM *prim, unsigned texture, int first_face, int face_count);
 void MgsGodotRegisterRipple(struct _DG_PRIM *prim, unsigned texture);

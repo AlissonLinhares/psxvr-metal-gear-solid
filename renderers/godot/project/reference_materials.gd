@@ -24,6 +24,16 @@ var current_disc := 1
 var transparent_shaders: Dictionary = {}
 var empty_surface := ShaderMaterial.new()
 var live_vram: Texture2D
+## Original look: every original mesh keeps the native per-face lighting (the PS1 colour
+## math, unshaded) instead of Godot PBR lights and shadows, on every stage; a mod's own
+## material still wins. On by default in VR (MGS_GODOT_VR=1), where the player wants the
+## game exactly as it was; MGS_ORIGINAL_LIGHTING=1 forces it on, =0 off.
+static var force_original := original_look_requested()
+
+static func original_look_requested() -> bool:
+	var setting := OS.get_environment("MGS_ORIGINAL_LIGHTING")
+	if setting in ["0", "1"]: return setting == "1"
+	return OS.get_environment("MGS_GODOT_VR") == "1"
 
 func initialize(assets: Dictionary, registry: RefCounted, root: String) -> String:
 	catalog = assets
@@ -107,6 +117,9 @@ func packet_material(entry: Dictionary, original: StandardMaterial3D, identity: 
 	var material := ShaderMaterial.new()
 	var two_sided := original.cull_mode == BaseMaterial3D.CULL_DISABLED
 	material.shader = (metadata_two_sided if two_sided else METADATA_SHADER) if metadata else (color_two_sided if two_sided else COLOR_SHADER)
+	# Original look: the PS1 samples textures without filtering. Linear filtering blurred
+	# them and, at the edges of cut-out texels (alpha test), left speckles.
+	if not metadata and quantize and force_original: material.shader = nearest_shader(material.shader)
 	material.set_shader_parameter("albedo_texture", texture_for(identity, false))
 	material.set_shader_parameter("shade_texture", entry.shade)
 	material.set_shader_parameter("packet_texture", entry.packets)
@@ -118,6 +131,17 @@ func packet_material(entry: Dictionary, original: StandardMaterial3D, identity: 
 	if metadata:
 		material.set_shader_parameter("mask_texture", texture_for(identity, true))
 	return material
+
+## Copy of a colour shader that samples albedo_texture with nearest texels (mipmaps kept,
+## also nearest, so distant surfaces do not shimmer in the headset).
+var nearest_shaders: Dictionary = {}
+func nearest_shader(source: Shader) -> Shader:
+	if nearest_shaders.has(source): return nearest_shaders[source]
+	var shader := Shader.new()
+	shader.code = ReferenceShader.expanded(source).replace(
+		"uniform sampler2D albedo_texture : filter_linear_mipmap_anisotropic", "uniform sampler2D albedo_texture : filter_nearest_mipmap")
+	nearest_shaders[source] = shader
+	return shader
 
 func replacement_material(source: Material, lighting: String) -> Material:
 	return MaterialLighting.copy(source, lighting == "lit")
@@ -155,7 +179,7 @@ func apply(entry: Dictionary, stage: String) -> String:
 		appearance_key = "%d:%s:%d:%d" % [current_disc, stage, entry.transparent_parts.hash(), visibility.hash()]
 	object_appearance.prepare(entry, appearance_key)
 	var replaced: bool = mods.replacements.has(entry.asset) and not entry.node.get_meta("mgs_reference_model", false)
-	var original_lighting: bool = mods.stage_definition(stage, current_disc).get("original_lighting", false)
+	var original_lighting: bool = force_original or mods.stage_definition(stage, current_disc).get("original_lighting", false)
 	for index in entry.meshes.size():
 		var mesh: MeshInstance3D = entry.meshes[index]
 		if not mesh.visible: continue

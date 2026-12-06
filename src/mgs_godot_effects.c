@@ -141,9 +141,8 @@ static void EffectPosition(float out[4], const DG_CHANL *channel, const DG_PRIM 
 }
 
 static void EffectQuad(EffectVertex out[4], const DG_CHANL *channel, const DG_PRIM *prim,
-                       int face, const unsigned char *packet, const DG_TEX *texture) {
+                       int face, const unsigned char *packet, const DG_TEX *texture, unsigned flags) {
     const unsigned code = ((const POLY_FT4 *)packet)->code;
-    const unsigned flags = FindEffect(prim, face)->flags;
     const unsigned blend = ((code & 2) ? 1 + ((PacketPage(prim, packet) >> 5) & 3) : 0) | flags;
     const int raw = (flags & EFFECT_EMISSIVE) && (code & 1);
     const int kind = prim->type & 31;
@@ -186,6 +185,112 @@ static void SnowQuad(EffectVertex out[4], const DG_CHANL *channel, const DG_PRIM
     }
 }
 
+/* ---- Original look (MgsGodotOriginalLook): what the 3D path otherwise drops. */
+
+static void PushQuad(unsigned char *destination, uint32_t capacity, uint32_t *bytes,
+                     unsigned texture, const EffectVertex vertices[4]) {
+    struct { uint32_t texture; EffectVertex vertices[4]; } quad = {0};
+    if (sizeof(quad) > capacity - *bytes) EffectFailure("scene capacity exceeded");
+    quad.texture = texture;
+    memcpy(quad.vertices, vertices, sizeof(quad.vertices));
+    memcpy(destination + *bytes, &quad, sizeof(quad));
+    *bytes += sizeof(quad);
+}
+
+/* Blob shadow models (Snake's "kage"): every face becomes a floor quad with the shadow
+   texture, the model's own UVs and the native semi-transparent mode. The native shade of
+   the shadow is a flat grey; 72 is the colour shadow.c configures. */
+static uint32_t AppendShadowModels(DG_CHANL *channel, unsigned char *destination,
+                                   uint32_t capacity, uint32_t *bytes) {
+    const DG_TEX *texture = DG_GetTexture(GV_StrCode("shadow"));
+    if (!texture || !texture->id) return 0;
+    const unsigned blend = 1 + ((texture->tpage >> 5) & 3) + EFFECT_FOOTPRINT;
+    const float shade = 72.0f / 128.0f;
+    /* Model corner order -> packet corner order (opack.c: u2 takes uv[6], u3 uv[4]). */
+    static const int corner_of[4] = {0, 1, 3, 2};
+    uint32_t count = 0;
+    for (int index = 0; index < channel->objs_index; ++index) {
+        DG_OBJS *objects = channel->queue[index];
+        if (!MgsGodotRetainObjects(objects)) continue;
+        for (int part = 0; part < objects->n_models; ++part) {
+            if (!MgsGodotShadowModelPart(objects, part)) continue;
+            const DG_OBJ *object = &objects->objs[part];
+            const DG_MDL *model = object->model;
+            if (!model || !model->verts || !model->vindices || !model->uvs) continue;
+            for (int face = 0; face < model->n_faces; ++face) {
+                EffectVertex vertices[4] = {0};
+                for (int corner = 0; corner < 4; ++corner) {
+                    const int source = corner_of[corner];
+                    const int vertex = model->vindices[face * 4 + source];
+                    if (vertex >= model->n_verts) EffectFailure("shadow model vertex out of range");
+                    const SVECTOR *point = &model->verts[vertex];
+                    const float local[] = {point->vx, point->vy, point->vz};
+                    float world[3], view[3];
+                    TransformPoint(world, &object->world, local);
+                    TransformPoint(view, &channel->eye_inv, world);
+                    vertices[corner].position[0] = view[0] / 1000.0f;
+                    vertices[corner].position[1] = -view[1] / 1000.0f;
+                    vertices[corner].position[2] = -view[2] / 1000.0f;
+                    vertices[corner].position[3] = 0.002f;
+                    const unsigned char *uv = model->uvs + face * 8 + source * 2;
+                    vertices[corner].uv_color[0] = (uv[0] * (texture->w + 1) / 256 + 0.5f) / (texture->w + 1);
+                    vertices[corner].uv_color[1] = (uv[1] * (texture->h + 1) / 256 + 0.5f) / (texture->h + 1);
+                    vertices[corner].uv_color[2] = vertices[corner].uv_color[3] = shade;
+                    vertices[corner].color_blend[0] = shade;
+                    vertices[corner].color_blend[1] = (float)blend;
+                }
+                PushQuad(destination, capacity, bytes, texture->id, vertices);
+                ++count;
+            }
+        }
+    }
+    return count;
+}
+
+/* Packets the 3D path drops: floor shadows under items and actors (POLY_FT4 with the
+   shadow texture) and emitter halos (MGS_GODOT_LEGACY_GLOW prims, texture sfex0236). */
+static uint32_t AppendLegacyPackets(DG_CHANL *channel, int buffer_index, unsigned char *destination,
+                                    uint32_t capacity, uint32_t *bytes) {
+    const DG_TEX *shadow = DG_GetTexture(GV_StrCode("shadow"));
+    const DG_TEX *halo = DG_GetTexture(GV_StrCode("sfex0236"));
+    uint32_t count = 0;
+    for (int index = channel->prim_index; index < channel->queue_size; ++index) {
+        DG_PRIM *prim = (DG_PRIM *)channel->queue[index];
+        if ((prim->type & DG_PRIM_INVISIBLE) ||
+            (prim->group_id && !(prim->group_id & DG_CurrentGroupID))) continue;
+        if (!prim->pos || (prim->type & (DG_PRIM_ON_CAMERA | DG_PRIM_SORTONLY | DG_PRIM_FREEPACKS))) continue;
+        const int kind = prim->type & 31;
+        const int glow = (prim->type & MGS_GODOT_LEGACY_GLOW) != 0;
+        if (kind != DG_PRIM_POLY_FT4 && kind != DG_PRIM_POLY_GT4) continue;
+        if ((prim->type & DG_PRIM_RECTANGLE) && !prim->rect) continue;
+        for (int face = 0; face < prim->prim_count; ++face) {
+            const unsigned char *packet = (unsigned char *)prim->packs[buffer_index] + face * prim->psize;
+            if (FindEffect(prim, face)) continue;
+            const DG_TEX *texture = NULL;
+            unsigned flags = 0;
+            if (glow) {
+                texture = halo;
+                flags = EFFECT_EMISSIVE;
+            } else if (MgsGodotLegacyShadowPacket(packet, prim->type)) {
+                texture = shadow;
+                flags = EFFECT_FOOTPRINT;
+            }
+            if (!texture || !texture->id) continue;
+            EffectVertex vertices[4];
+            EffectQuad(vertices, channel, prim, face, packet, texture, flags);
+            PushQuad(destination, capacity, bytes, texture->id, vertices);
+            ++count;
+        }
+    }
+    return count;
+}
+
+static uint32_t AppendOriginalLook(DG_CHANL *channel, int buffer_index, unsigned char *destination,
+                                   uint32_t capacity, uint32_t *bytes) {
+    return AppendShadowModels(channel, destination, capacity, bytes) +
+        AppendLegacyPackets(channel, buffer_index, destination, capacity, bytes);
+}
+
 uint32_t MgsGodotAppendEffects(DG_CHANL *channel, int buffer_index,
                               unsigned char *destination, uint32_t capacity) {
     uint32_t bytes = 4, count = 0;
@@ -205,12 +310,13 @@ uint32_t MgsGodotAppendEffects(DG_CHANL *channel, int buffer_index,
             if (identity == MGS_GODOT_EFFECT_SNOW)
                 SnowQuad(quad.vertices, channel, prim, face, (const TILE *)packet);
             else
-                EffectQuad(quad.vertices, channel, prim, face, packet, DG_GetTexture(identity));
+                EffectQuad(quad.vertices, channel, prim, face, packet, DG_GetTexture(identity), FindEffect(prim, face)->flags);
             memcpy(destination + bytes, &quad, sizeof(quad));
             bytes += sizeof(quad);
             ++count;
         }
     }
+    if (MgsGodotOriginalLook()) count += AppendOriginalLook(channel, buffer_index, destination, capacity, &bytes);
     memcpy(destination, &count, 4);
     return bytes;
 }
