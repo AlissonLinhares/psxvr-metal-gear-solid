@@ -16,10 +16,17 @@ static func transparent(source: Shader) -> Shader:
 	var code := expanded(source)
 	code = code.replace("render_mode ", "render_mode blend_premul_alpha, depth_draw_never, ")
 	code = code.replace("void vertex() {", "uniform sampler2D mask_texture : filter_nearest, repeat_disable;\nvarying flat int blend_mode;\nvoid vertex() {\n    blend_mode = int(texture(packet_texture, UV2).w);")
+	code = code.replace("void vertex() {", "uniform bool gamma_blend = false;\nvoid vertex() {")
 	code = code.replace("void fragment() {", """void fragment() {
     bool semi = blend_mode != 0 && reference_stp(mask_texture, UV) > 0.5;
-    ALPHA = !semi ? 1.0 : (blend_mode == 1 ? 0.5 : 0.0);
-    PREMUL_ALPHA_FACTOR = !semi ? 1.0 : (blend_mode == 1 ? 0.5 : (blend_mode == 4 ? 0.25 : (blend_mode == 3 ? 0.0 : 1.0)));""")
+    float gamma_scale = gamma_blend && semi ? (blend_mode == 1 ? 0.5 : (blend_mode == 4 ? 0.25 : 1.0)) : 1.0;
+    ALPHA = !semi ? 1.0 : (blend_mode == 1 ? (gamma_blend ? 0.78 : 0.5) : 0.0);
+    PREMUL_ALPHA_FACTOR = !semi ? 1.0 : (blend_mode == 3 ? 0.0 : (gamma_blend ? 1.0 : (blend_mode == 1 ? 0.5 : (blend_mode == 4 ? 0.25 : 1.0))));""")
+	# gamma_blend (original look): the PS1 blends display values, Godot blends linear light.
+	# The texel is halved or quartered before the decode, and a half blend keeps about 0.22
+	# of the background's linear light (0.5 of its display value), so semi-transparent
+	# faces are as dark as on the console instead of up to five times brighter.
+	code = code.replace("ALBEDO = decode_display_color(encoded);", "ALBEDO = decode_display_color(encoded * gamma_scale);")
 	shader.code = code
 	return shader
 

@@ -84,6 +84,7 @@ func create_batch(capacity: int, albedo: Texture2D, mask: Texture2D, overrides: 
 	if overrides.is_empty(): material.shader = SHADER
 	material.set_shader_parameter("geometry_data", data)
 	material.set_shader_parameter("albedo_texture", albedo)
+	material.set_shader_parameter("albedo_smooth", albedo)
 	material.set_shader_parameter("mask_texture", mask)
 	node.material_override = material
 	var depth := MeshInstance3D.new()
@@ -165,7 +166,8 @@ func update_effects(payload: PackedByteArray, offset: int, stage: String, materi
 		batch.material.set_shader_parameter("quad_count", quads)
 		batch.depth.set_shader_parameter("quad_count", quads)
 		if batch.has("heat"): batch.heat.set_shader_parameter("quad_count", quads)
-		batch.material.set_shader_parameter("original_lighting", materials.mods.stage_definition(stage, materials.current_disc).get("original_lighting", false))
+		# Original look (VR): sprites keep the PS1 colour, not lit by the Godot map lights.
+		batch.material.set_shader_parameter("original_lighting", preload("res://reference_materials.gd").force_original or materials.mods.stage_definition(stage, materials.current_disc).get("original_lighting", false))
 		batch.node.show()
 	quad_count = count
 	return ""

@@ -173,6 +173,7 @@ func surface_materials(entry: Dictionary, original: StandardMaterial3D, identity
 		subtract.next_pass = transparent_depth(entry, original, identity, use_original)
 		color.shader = transparent_shaders[color.shader]
 		color.set_shader_parameter("mask_texture", texture_for(identity, true))
+		color.set_shader_parameter("gamma_blend", use_original and force_original)
 		# PSX subtraction is drawn by its own pass (ReferenceShader.subtractive).
 		color.next_pass = subtract
 	entry.surface_materials[key] = [color, metadata]

@@ -97,3 +97,13 @@ Source: the `MGS_VR_PERF` lines in `godot-20261205-053743-560.log`.
   screen-linear like the flat PS1 path: up close, large polygons had their light smeared
   differently in each eye. (A "Smooth textures" launcher option was tried and removed on
   2026-12-06: it did not help.)
+- Colours vs emulator (2026-12-06, Alisson: VR lights bluer and the game brighter than on
+  the emulator). Two causes fixed, not yet seen in the headset:
+  1. World effects (halos, smoke, glows) took `original_lighting` only from the stage mod,
+     so in VR they were lit by the Godot map lights and the 0.6 ambient; now
+     `world_effects.gd` also follows `force_original`, and the shader drops Godot specular.
+  2. Semi-transparent faces and sprites blended in linear light: a PS1 quarter blend (B+F/4)
+     came out about five times too bright and a half blend too light. In original look the
+     texel is scaled before the sRGB decode and a half blend keeps 0.78 alpha (0.5 of the
+     background's display value), `ReferenceShader.transparent` `gamma_blend` and
+     `world_effect.gdshader`. Additive and subtractive stay linear (exact on black).
