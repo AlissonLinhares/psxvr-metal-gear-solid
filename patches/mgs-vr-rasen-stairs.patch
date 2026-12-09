@@ -11,19 +11,23 @@ diff --git a/source/game/camera.c b/source/game/camera.c
  static int FirstPersonGameplayActive(void)
  {
      if (!MgsFirstPersonEnabled())
-@@ -1298,6 +1301,12 @@ static int FirstPersonGameplayActive(void)
-     /* Native subjective views (Triangle view, Nikita, binoculars, scopes) are already first person. */
-     if (GM_Camera.first_person != 0)
+@@ -1286,6 +1289,16 @@ static int FirstPersonGameplayActive(void)
+         return !(GM_GameStatus & STATE_PADRELEASE) && GM_Camera.first_person == 0;
+     if (GM_GameStatus & STATE_PADRELEASE)
          return 0;
 +    /*
 +     * The communications tower stairwell (takabe/rasen.c) climbs under its own spiral camera,
-+     * flagged like an event camera for the whole stage. It is plain gameplay: first person.
++     * flagged like an event camera for the whole stage. It is plain gameplay: first person,
++     * also where the stage hangs a cut-in map camera on the stairs (beside the locked doors).
++     * Only a scripted cut-in shot (takabe/cat_in.c, which hides Snake from the guards) and the
++     * native subjective views keep their own camera.
 +     */
-+    if (MgsRasenCamera && GM_Camera.callback[1] == MgsRasenCamera && !(GM_Camera.flag & 0x200))
-+        return 1;
-     /* Scripted event cameras (alert cut-aways, elevators, panels, vehicles) keep the original camera. */
-     if (GM_Camera.flag & 0x202)
-         return 0;
++    if (MgsRasenCamera && GM_Camera.callback[1] == MgsRasenCamera && GM_Camera.first_person == 0 &&
++        !(GM_Camera.flag & 0x200))
++        return !((GM_GameStatus & STATE_CUT_IN) && (GM_PlayerStatus & PLAYER_NOT_SIGHT));
+     /*
+      * Hiding in the back of a truck (the behind trap's camera, slot 3, with no script camera
+      * above it) is played, not watched: first person, whatever its cut-in bit says.
 diff --git a/source/takabe/rasen.c b/source/takabe/rasen.c
 --- a/source/takabe/rasen.c
 +++ b/source/takabe/rasen.c

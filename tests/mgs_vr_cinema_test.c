@@ -146,6 +146,25 @@ int main(void)
     GM_Camera.callback[1] = RasenCamera;
     GM_Camera.flag = 0x2;
     assert(FirstPersonGameplayActive());
+    /* A cut-in map camera on the stairs (beside the level 6 door) stays first person too. */
+    GM_GameStatus = STATE_CUT_IN;
+    dword_800ABA90 = 1 << 2;
+    GM_CameraList[2].trg.pad = 3;
+    assert(FirstPersonGameplayActive());
+    /* So does the stairwell while Snake is down or busy (no pad). */
+    GM_PlayerStatus = PLAYER_PAD_OFF;
+    assert(FirstPersonGameplayActive());
+    /* A scripted cut-in shot (cat_in.c hides Snake from the guards) is watched. */
+    GM_PlayerStatus = PLAYER_NOT_SIGHT;
+    assert(!FirstPersonGameplayActive());
+    GM_PlayerStatus = 0;
+    GM_GameStatus = STATE_PADRELEASE;
+    assert(!FirstPersonGameplayActive());
+    GM_GameStatus = 0;
+    /* Native subjective views (Triangle view, scopes) keep their own camera. */
+    GM_Camera.first_person = 1;
+    assert(!FirstPersonGameplayActive());
+    GM_Camera.first_person = 0;
     GM_Camera.flag = 0x202;
     assert(!FirstPersonGameplayActive());
     GM_Camera.callback[1] = NULL;
