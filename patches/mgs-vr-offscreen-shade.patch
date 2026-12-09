@@ -1,0 +1,40 @@
+diff --git a/source/libdg/trans.c b/source/libdg/trans.c
+--- a/source/libdg/trans.c
++++ b/source/libdg/trans.c
+@@ -5,6 +5,7 @@
+ #include "libgv/libgv.h" // for GV_Clock
+ #ifdef MGS_NATIVE
+ #include "mgs_video.h"
++#include "mgs_vr.h"
+ #endif
+ #ifdef MGS_GODOT_SCENE
+ #include "mgs_godot_scene.h"
+@@ -119,6 +120,16 @@
+     unsigned int scrpad_addr;
+     unsigned int uVar8;
+     unsigned int *n0, *n1, *n2, *n3;
++#ifdef MGS_NATIVE
++    /*
++     * VR: the headset sees far more than the game's 4:3 (or 16:9) frame. A face left out
++     * because it lies off that frame is not shaded either, and the original look then drew it
++     * with a flat mean colour until the player had looked straight at it once: water and walls
++     * at the edge of the view looked dull and "loaded" tile by tile. In VR every face in front
++     * of the camera is kept (and so shaded); back faces are still dropped.
++     */
++    const int edge_cull = !MgsVrEnabled();
++#endif
+ 
+     for (count = n_packs - 1; count >= 0; (packs++)->tag = uVar7, vindices++, count--)
+     {
+@@ -154,7 +165,11 @@
+         n3 = (unsigned int *)((int)n3 + scrpad_addr);
+ 
+ 
++#ifdef MGS_NATIVE
++        if (edge_cull && (*(unsigned short *)(scrpad_addr + 0x1fe) & 1))
++#else
+         if ((*(unsigned short *)(scrpad_addr + 0x1fe) & 1))
++#endif
+         {
+             bVar1 = 0;
+ 

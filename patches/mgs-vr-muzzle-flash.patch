@@ -1,0 +1,282 @@
+diff --git a/source/anime/animconv/anime.h b/source/anime/animconv/anime.h
+--- a/source/anime/animconv/anime.h
++++ b/source/anime/animconv/anime.h
+@@ -40,6 +40,9 @@
+ void NewAnime_8005DE70(MATRIX *pMtx);
+ void AN_BulletSmoke(MATRIX *pMtx, int a2);
+ void AN_SocomFlash(MATRIX *a1, MATRIX *a2, int a3);
++#ifdef MGS_NATIVE
++void AN_SetFlashScale(int percent);
++#endif
+ void NewAnime_8005DDE0(MATRIX *pMtx);
+ void AN_RecoilSmoke(SVECTOR *pos);
+ void NewAnime_8005E090(SVECTOR *pPos);
+diff --git a/source/anime/effect/bullet.c b/source/anime/effect/bullet.c
+--- a/source/anime/effect/bullet.c
++++ b/source/anime/effect/bullet.c
+@@ -306,6 +306,37 @@
+ 
+ /*---------------------------------------------------------------------------*/
+ 
++#ifdef MGS_NATIVE
++/*
++ * VR: the player's muzzle flashes burn at the gun in the hands, right before the eyes. At their
++ * original size (made for the far third-person camera: 60 cm for the FA-MAS) they filled the
++ * view, so the player's own shots draw them smaller (AN_SetFlashScale, percent).
++ */
++static int an_flash_scale = 100;
++
++void AN_SetFlashScale(int percent)
++{
++    an_flash_scale = percent;
++}
++
++static void *NewFlashAnime(ANIMATION *anm)
++{
++    short width = anm->size_w;
++    short height = anm->size_h;
++    void *anime;
++
++    anm->size_w = (short)(width * an_flash_scale / 100);
++    anm->size_h = (short)(height * an_flash_scale / 100);
++    anime = NewAnime(NULL, 0, anm);
++    anm->size_w = width;
++    anm->size_h = height;
++    return anime;
++}
++#define NEW_FLASH_ANIME(anm) NewFlashAnime(anm)
++#else
++#define NEW_FLASH_ANIME(anm) NewAnime(NULL, 0, anm)
++#endif
++
+ void *AN_FamasFlash(MATRIX *pMtx)
+ {
+     ANIMATION *anm;
+@@ -337,7 +368,7 @@
+     anm = &anm_gunflash_form;
+     anm->pre_script = &pre;
+ 
+-    return NewAnime( NULL, 0, anm );
++    return NEW_FLASH_ANIME( anm );
+ }
+ 
+ void AN_BulletSmoke(MATRIX *arg0, int arg1)
+@@ -515,7 +546,7 @@
+         pos->vz = m.t[ 2 ];
+ 
+         pre.scr_num = 0;
+-        NewAnime(NULL, 0, anm);
++        NEW_FLASH_ANIME(anm);
+ 
+         move.vx = 0;
+         move.vy = -370;
+@@ -530,7 +561,7 @@
+         pos->vz = m.t[ 2 ];
+ 
+         pre.scr_num = 1;
+-        NewAnime(NULL, 0, anm);
++        NEW_FLASH_ANIME(anm);
+ 
+         move.vx = 0;
+         move.vy = -420;
+@@ -545,7 +576,7 @@
+         pos->vz = m.t[ 2 ];
+ 
+         pre.scr_num = 2;
+-        NewAnime(NULL, 0, anm);
++        NEW_FLASH_ANIME(anm);
+     }
+     else
+     {
+diff --git a/source/okajima/bullet.c b/source/okajima/bullet.c
+--- a/source/okajima/bullet.c
++++ b/source/okajima/bullet.c
+@@ -691,6 +691,24 @@
+     }
+     return aimed;
+ }
++
++/*
++ * VR: the player's shot effects (muzzle flash, smoke) leave the gun in the hand, not the game's
++ * hidden gun on Snake's body (which stays at his crouched / prone / running pose). The matrix
++ * sits on the VR muzzle along the barrel, stepped `back` units back towards the shooter, so an
++ * effect drawn that far ahead of the native gun origin lands on the muzzle.
++ */
++MATRIX *MgsVrMuzzleWorld(MATRIX *world, MATRIX *aimed, int side, int back)
++{
++    int row;
++
++    if (VrAimedWorld(world, aimed, side) != aimed)
++        return world;
++    /* Column 1 points back along the barrel (bullets travel along -Y). */
++    for (row = 0; row < 3; row++)
++        aimed->t[row] += (aimed->m[row][1] * back) / 4096;
++    return aimed;
++}
+ #endif
+ 
+ void *NewBullet(MATRIX *world, int side, int color, int type)
+diff --git a/source/okajima/bullet.h b/source/okajima/bullet.h
+--- a/source/okajima/bullet.h
++++ b/source/okajima/bullet.h
+@@ -24,4 +24,10 @@
+ void *NewBulletEx(int flag, MATRIX *world, int side, int color, int type, int size, int damage, int length, int speed);
+ void *NewBullet2(MATRIX *world, int side, int color, int type, int size, int damage, int length, int speed);
+ 
++#ifdef MGS_NATIVE
++/* Size (percent) of the player's muzzle flashes at the VR gun, right before the eyes. */
++#define MGS_VR_FLASH_SCALE 35
++MATRIX *MgsVrMuzzleWorld(MATRIX *world, MATRIX *aimed, int side, int back);
++#endif
++
+ #endif // __MGS_OKAJIMA_BULLET_H__
+diff --git a/source/weapon/famas.c b/source/weapon/famas.c
+--- a/source/weapon/famas.c
++++ b/source/weapon/famas.c
+@@ -144,7 +144,20 @@
+                     ctrl2 = work->root_ctrl;
+ 
+                     GM_SetNoise(200, 2, &ctrl2->mov);
++#ifdef MGS_NATIVE
++                    /* VR: the flash burns at the muzzle of the gun in the hand. */
++                    {
++                        MATRIX vr_muzzle;
++
++                        MATRIX *at = MgsVrMuzzleWorld(&mtx, &vr_muzzle, work->side, 0);
++
++                        AN_SetFlashScale(at == &vr_muzzle ? MGS_VR_FLASH_SCALE : 100);
++                        AN_FamasFlash(at);
++                        AN_SetFlashScale(100);
++                    }
++#else
+                     AN_FamasFlash(&mtx);
++#endif
+                 }
+                 else
+                 {
+@@ -167,7 +180,16 @@
+                     GM_SeSet(&work->root_ctrl->mov, SE_MP5_SHOT);
+                 }
+ 
++#ifdef MGS_NATIVE
++                /* VR: the smoke leaves the gun in the hand (its origin is 500 behind the muzzle). */
++                {
++                    MATRIX vr_gun;
++
++                    AN_BulletSmoke(MgsVrMuzzleWorld(&work->obj.objs->world, &vr_gun, work->side, 500), work->time == 0);
++                }
++#else
+                 AN_BulletSmoke(&work->obj.objs->world, work->time == 0);
++#endif
+             }
+ 
+             ++work->time;
+diff --git a/source/weapon/socom.c b/source/weapon/socom.c
+--- a/source/weapon/socom.c
++++ b/source/weapon/socom.c
+@@ -362,13 +362,39 @@
+         {
+             GM_SeSet( &work->root_ctrl->mov, SE_SOCOM_SHOT );
+             GM_SetNoise(200, 2, &work->root_ctrl->mov);
++#ifdef MGS_NATIVE
++            /* VR: the flash's star (270 ahead of the gun origin) burns at the muzzle in the hand. */
++            {
++                MATRIX vr_gun, vr_bullet;
++
++                MATRIX *at = MgsVrMuzzleWorld( world, &vr_gun, work->side, 270 );
++
++                AN_SetFlashScale( at == &vr_gun ? MGS_VR_FLASH_SCALE : 100 );
++                AN_SocomFlash( at, MgsVrMuzzleWorld( &bullet, &vr_bullet, work->side, 0 ), 0 );
++                AN_SetFlashScale( 100 );
++            }
++#else
+             AN_SocomFlash( world, &bullet, 0 );
++#endif
+         }
+         else
+         {
+             GM_SeSet( &work->root_ctrl->mov, SE_SOCOM_SUPPRESSED );
+             GM_SetNoise(5, 2, &work->root_ctrl->mov);
++#ifdef MGS_NATIVE
++            /* VR: the flash's star (270 ahead of the gun origin) burns at the muzzle in the hand. */
++            {
++                MATRIX vr_gun, vr_bullet;
++
++                MATRIX *at = MgsVrMuzzleWorld( world, &vr_gun, work->side, 270 );
++
++                AN_SetFlashScale( at == &vr_gun ? MGS_VR_FLASH_SCALE : 100 );
++                AN_SocomFlash( at, MgsVrMuzzleWorld( &bullet, &vr_bullet, work->side, 0 ), 1 );
++                AN_SetFlashScale( 100 );
++            }
++#else
+             AN_SocomFlash( world, &bullet, 1 );
++#endif
+         }
+ 
+         GM_Magazine = --mag_size;
+diff --git a/source/weapon/rifle.c b/source/weapon/rifle.c
+--- a/source/weapon/rifle.c
++++ b/source/weapon/rifle.c
+@@ -5,6 +5,7 @@
+ #include "libgv/libgv.h"
+ #include "game/game.h"
+ #include "okajima/bullet.h"
++#include "anime/animconv/anime.h"
+ #ifdef MGS_NATIVE
+ #include "mgs_vr.h"
+ #endif
+@@ -162,6 +163,23 @@
+         DG_COPY_VEC( (VECTOR *)world.t, (VECTOR *)pos.t );
+ 
+         NewBullet( &world, work->side, 0, 2 );
++#ifdef MGS_NATIVE
++        /*
++         * VR: the PSG1 had no muzzle flash in the original (its shot was seen through the
++         * scope). With the rifle in the hands a flash burns at the VR muzzle, like the FA-MAS.
++         */
++        if ( MgsVrEnabled() )
++        {
++            MATRIX vr_muzzle;
++
++            if ( MgsVrMuzzleWorld( &world, &vr_muzzle, work->side, 0 ) == &vr_muzzle )
++            {
++                AN_SetFlashScale( MGS_VR_FLASH_SCALE );
++                AN_FamasFlash( &vr_muzzle );
++                AN_SetFlashScale( 100 );
++            }
++        }
++#endif
+         GM_SeSet2( 0, 63, SE_PSG1_SHOT );
+         GM_SetNoise( 100, 2, &work->root_ctrl->mov );
+ 
+diff --git a/source/game/camera.c b/source/game/camera.c
+--- a/source/game/camera.c
++++ b/source/game/camera.c
+@@ -1338,11 +1338,24 @@
+     /* The headset gets the steady eye: shaking a VR view is uncomfortable. */
+     FirstPersonPublishVrView(MGS_VR_VIEW_GAMEPLAY, &eye);
+ 
+-    if (GM_NoisePower >= 255)
++    /*
++     * VR: the headset stands on Snake's body, never on his animated head bone. The game's own
++     * view (what it culls, shades and turns its sprites to) stays there too and does not shake:
++     * crouched and prone firing animations rock the head, and the world trembled with each shot.
++     */
++    if (MgsVrEnabled() && GM_PlayerControl && !MissileFromHands())
+     {
+-        eye.vy += (GV_RandS(512) * GM_NoiseLength) / 128;
++        eye.vx = GM_PlayerControl->mov.vx;
++        eye.vz = GM_PlayerControl->mov.vz;
++    }
++    else
++    {
++        if (GM_NoisePower >= 255)
++        {
++            eye.vy += (GV_RandS(512) * GM_NoiseLength) / 128;
++        }
++        eye.vy += shake / 4;
+     }
+-    eye.vy += shake / 4;
+ 
+     track = FIRST_PERSON_TRACK;
+     gUnkCameraStruct2_800B7868.type = 0;

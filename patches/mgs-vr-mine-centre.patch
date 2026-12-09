@@ -1,0 +1,28 @@
+diff --git a/source/bullet/jirai.c b/source/bullet/jirai.c
+--- a/source/bullet/jirai.c
++++ b/source/bullet/jirai.c
+@@ -305,8 +305,22 @@
+         GM_ConfigControlAttribute(control, 0);
+     }
+ #ifdef MGS_NATIVE
+-    /* VR: the hand-held mine detector beeps over it. */
+-    MgsVrNoteMine(work, &control->mov.vx, GV_Time);
++    /*
++     * VR: the hand-held mine detector beeps over it. Over the claymore itself: the model
++     * (0x17a1) lies some 20-30 cm off its origin (control->mov), so the detector peaked
++     * beside the mine. Its centre in model space is (25, -207, -62).
++     */
++    {
++        static const int centre[3] = {25, -207, -62};
++        MATRIX *world = &work->body.objs->world;
++        short   at[3];
++        int     row;
++
++        for (row = 0; row < 3; row++)
++            at[row] = (short)(world->t[row] + (world->m[row][0] * centre[0] + world->m[row][1] * centre[1] +
++                                               world->m[row][2] * centre[2]) / 4096);
++        MgsVrNoteMine(work, at, GV_Time);
++    }
+ #endif
+ 
+     if (

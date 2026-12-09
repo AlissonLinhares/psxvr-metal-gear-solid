@@ -1,0 +1,113 @@
+diff --git a/source/chara/snake/sna_init.c b/source/chara/snake/sna_init.c
+--- a/source/chara/snake/sna_init.c
++++ b/source/chara/snake/sna_init.c
+@@ -3736,7 +3736,15 @@
+  */
+ #define SNA_VR_C4_REACH 2000
+ #define SNA_VR_C4_TOUCH 300
+-#define SNA_VR_C4_SURFACE 60
++
++/*
++ * The c4_bomb model (0xf83d) is not centred on its origin: the block spans x -8..92,
++ * y -156..-56 and z -79..70 (the detonator reaches z 170). This point of it, in the
++ * middle of the face at y -56, goes on the surface (2 units off it): the block then
++ * stands out of a wall (X 1024) or lies on a floor (X 2048) instead of floating in front
++ * of the wall or sinking through the floor.
++ */
++static SVECTOR sna_vr_c4_face = {42, -54, -5, 0};
+ 
+ static short sna_vr_short(float value)
+ {
+@@ -3841,17 +3849,17 @@
+     }
+     else
+     {
+-        rot.vx = 0;
++        /* Upside down (X 2048): the block lies on the floor, not under it. */
++        rot.vx = 2048;
+         rot.vy = MgsVrAimDirection(&yaw) ? yaw : work->control.rot.vy;
+     }
+ 
+-    /* Back off the surface a little, towards Snake, so the charge sits on it. */
+-    to.vx = sna_vr_short(to.vx - dir[0] * SNA_VR_C4_SURFACE);
+-    to.vy = sna_vr_short(to.vy - dir[1] * SNA_VR_C4_SURFACE);
+-    to.vz = sna_vr_short(to.vz - dir[2] * SNA_VR_C4_SURFACE);
+-
+     DG_SetPos2(&to, &rot);
+     ReadRotMatrix(&world);
++    /* The block's face, not the model origin, sits on the surface. */
++    for (i = 0; i < 3; ++i)
++        world.t[i] -= (world.m[i][0] * sna_vr_c4_face.vx + world.m[i][1] * sna_vr_c4_face.vy +
++                       world.m[i][2] * sna_vr_c4_face.vz) / 4096;
+     if (!NewBakudan(&world, NULL, 0, 0, seg))
+         return 0;
+ 
+@@ -3859,6 +3867,52 @@
+     GM_SeSet(&work->control.mov, SE_C4_PUT);
+     return 1;
+ }
++
++/*
++ * VR: a guard (or anything else that takes C4) the hand touches gets the charge on his back,
++ * as the original puts it there, at once: Snake need not stand right in front of him and does
++ * not step to him. The touch is a box around the hand, a little ahead of it.
++ */
++static int sna_vr_c4_on_target(SnaInitWork *work)
++{
++    static SVECTOR size = {300, 500, 300, 0};
++    float    aim[3];
++    int      hand[3];
++    SVECTOR  at, line[2];
++    TARGET  *target;
++
++    if (!MgsVrEnabled() || !MgsVrAimRay(aim, hand))
++        return 0;
++    if (GM_Weapons[WP_C4] <= 0 || bakudan_count_8009F42C >= C4_COUNT)
++        return 0;
++
++    at.vx = sna_vr_short(hand[0] + aim[0] * 100.0f);
++    at.vy = sna_vr_short(hand[1] + aim[1] * 100.0f);
++    at.vz = sna_vr_short(hand[2] + aim[2] * 100.0f);
++    at.pad = 0;
++    GM_SetTarget(&work->field_8A0_target, 0x40, PLAYER_SIDE, &size);
++    GM_SetCaptureTarget(&work->field_8A0_target, 64, 0, &work->field_8F4, &work->field_8FC);
++    GM_MoveTarget(&work->field_8A0_target, &at);
++    work->field_8E8_pTarget = NULL;
++
++    target = GM_C4Target(&work->field_8A0_target);
++    if (!target)
++        return 0;
++    target->damaged &= ~0x40;
++    if (target->class & 0x20)
++        return 0;
++    /* Not through a wall. */
++    line[0] = work->control.mov;
++    line[1] = target->center;
++    if (sna_line_check(line, work->control.map->hzd, HZD_CHK_ALL, SEGMENT_ATR) >= 0)
++        return 0;
++    if (!NewBakudan(target->body, &svector_800AB7F4, 1, 1, target))
++        return 0;
++
++    GM_Weapons[WP_C4]--;
++    GM_SeSet(&work->control.mov, SE_C4_PUT);
++    return 1;
++}
+ #endif
+ 
+ void sna_bomb_800541A8(SnaInitWork *work, int time)
+@@ -3868,6 +3922,15 @@
+     GM_ClearPlayerStatusFlag(PLAYER_MOVE);
+     work->field_9C8_anim_update_fn_3p = sna_fn_nothing_80053B80;
+     work->field_9CC_anim_update_fn_1p = sna_fn_nothing_80053B80;
++#ifdef MGS_NATIVE
++    if (sna_vr_c4_on_target(work))
++    {
++        // VR: on the guard the hand touches, at once; no animation
++        sna_clear_flags1_8004E308(work, SNA_FLAG1_UNK3);
++        pFn = sna_anim_idle_8005275C;
++    }
++    else
++#endif
+     if (sna_8004FDE8(work, &stru_8009EFE4[0]))
+     {
+         // c4 is attached to a moving target

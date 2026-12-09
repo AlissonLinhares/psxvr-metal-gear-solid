@@ -1260,7 +1260,8 @@ func _pouch_transform() -> Transform3D:
 ## Visible shot: burning gas at the muzzle and a faint, quick streak along the barrel.
 func _fire_tracer() -> void:
 	var start := muzzle()
-	if effects != null: effects.flash(start, world_scale, float(settings.get("flash", 1.0)))
+	# The game draws the flash of guns that have one (settings.native_flash): only one flash.
+	if effects != null and not settings.get("native_flash", false): effects.flash(start, world_scale, float(settings.get("flash", 1.0)))
 	if tracer_mesh == null:
 		tracer_mesh = BoxMesh.new()
 		tracer_mesh.size = Vector3(0.004, 0.004, TRACER_LENGTH)

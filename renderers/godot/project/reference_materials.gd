@@ -31,6 +31,11 @@ var live_vram: Texture2D
 ## game exactly as it was; MGS_ORIGINAL_LIGHTING=1 forces it on, =0 off.
 static var force_original := original_look_requested()
 
+## VR: semi-transparent faces (water above all) are drawn from both sides. The PS1 drew only
+## their front, which the original camera always saw; diving with a headset and looking up,
+## the water surface vanished from below as if the player were out of the water.
+static var two_sided_transparent := OS.get_environment("MGS_GODOT_VR") == "1"
+
 static func original_look_requested() -> bool:
 	var setting := OS.get_environment("MGS_ORIGINAL_LIGHTING")
 	if setting in ["0", "1"]: return setting == "1"
@@ -115,9 +120,9 @@ func add_metadata_meshes(entry: Dictionary) -> void:
 		mesh.get_parent().add_child(copy)
 		entry.metadata_meshes.append(copy)
 
-func packet_material(entry: Dictionary, original: StandardMaterial3D, identity: String, metadata: bool, quantize: bool) -> ShaderMaterial:
+func packet_material(entry: Dictionary, original: StandardMaterial3D, identity: String, metadata: bool, quantize: bool, both_sides := false) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
-	var two_sided := original.cull_mode == BaseMaterial3D.CULL_DISABLED
+	var two_sided := both_sides or original.cull_mode == BaseMaterial3D.CULL_DISABLED
 	material.shader = (metadata_two_sided if two_sided else METADATA_SHADER) if metadata else (color_two_sided if two_sided else COLOR_SHADER)
 	# Original look: the PS1 samples textures without filtering. Linear filtering blurred
 	# them and, at the edges of cut-out texels (alpha test), left speckles.
@@ -160,17 +165,18 @@ func apply_replacement(mesh: MeshInstance3D, lighting: String) -> void:
 func surface_materials(entry: Dictionary, original: StandardMaterial3D, identity: String, use_original: bool, transparent: bool = false) -> Array:
 	var key := "%s:%d:%d:%d" % [identity, original.cull_mode, int(use_original), int(transparent)]
 	if entry.surface_materials.has(key): return entry.surface_materials[key]
-	var metadata := packet_material(entry, original, identity, true, use_original)
-	var color := packet_material(entry, original, identity, false, use_original)
+	var both_sides := transparent and two_sided_transparent
+	var metadata := packet_material(entry, original, identity, true, use_original, both_sides)
+	var color := packet_material(entry, original, identity, false, use_original, both_sides)
 	if not use_original:
-		pbr.apply(color, identity, original.cull_mode == BaseMaterial3D.CULL_DISABLED)
+		pbr.apply(color, identity, both_sides or original.cull_mode == BaseMaterial3D.CULL_DISABLED)
 	if transparent:
 		if not transparent_shaders.has(color.shader): transparent_shaders[color.shader] = ReferenceShader.transparent(color.shader)
 		if not subtractive_shaders.has(color.shader): subtractive_shaders[color.shader] = ReferenceShader.subtractive(color.shader)
 		var subtract := color.duplicate() as ShaderMaterial
 		subtract.shader = subtractive_shaders[color.shader]
 		subtract.set_shader_parameter("mask_texture", texture_for(identity, true))
-		subtract.next_pass = transparent_depth(entry, original, identity, use_original)
+		subtract.next_pass = transparent_depth(entry, original, identity, use_original, both_sides)
 		color.shader = transparent_shaders[color.shader]
 		color.set_shader_parameter("mask_texture", texture_for(identity, true))
 		color.set_shader_parameter("gamma_blend", use_original and force_original)
@@ -179,9 +185,9 @@ func surface_materials(entry: Dictionary, original: StandardMaterial3D, identity
 	entry.surface_materials[key] = [color, metadata]
 	return entry.surface_materials[key]
 
-func transparent_depth(entry: Dictionary, original: StandardMaterial3D, identity: String, use_original: bool) -> ShaderMaterial:
+func transparent_depth(entry: Dictionary, original: StandardMaterial3D, identity: String, use_original: bool, both_sides := false) -> ShaderMaterial:
 	var depth := packet_material(entry, original, identity, false, false)
-	depth.shader = depth_two_sided if original.cull_mode == BaseMaterial3D.CULL_DISABLED else TRANSPARENT_DEPTH_SHADER
+	depth.shader = depth_two_sided if both_sides or original.cull_mode == BaseMaterial3D.CULL_DISABLED else TRANSPARENT_DEPTH_SHADER
 	depth.set_shader_parameter("original_lighting", use_original)
 	depth.render_priority = 126
 	return depth

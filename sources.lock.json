@@ -209,7 +209,11 @@
         "patches/mgs-vr-handkerchief.patch",
         "patches/mgs-vr-nikita-aim.patch",
         "patches/mgs-vr-overlays.patch",
-        "patches/mgs-vr-walk-fire.patch"
+        "patches/mgs-vr-walk-fire.patch",
+        "patches/mgs-vr-muzzle-flash.patch",
+        "patches/mgs-vr-c4-placement.patch",
+        "patches/mgs-vr-offscreen-shade.patch",
+        "patches/mgs-vr-mine-centre.patch"
       ]
     },
     {

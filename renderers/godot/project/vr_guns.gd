@@ -16,13 +16,15 @@ const VrRounds = preload("res://vr_rounds.gd")
 ## chambered cartridge, "eject" = ejection port, "magazine_round" = top round in the magazine.
 ## Guns with a "bolt" part show it in the port: it cycles on every shot and follows the
 ## charging handle, which stays still while firing. Without one the slide itself cycles.
+## "native_flash": the game itself burns a flash at the VR muzzle (patches/mgs-vr-muzzle-flash.patch);
+## vr_firearm.gd then draws no second one of its own.
 const MODELS := {
 	# SOCOM: original Mk23-style model built by assets/vr_models/blender/weapons/socom_mk23.py (real
 	# dimensions, separate Slide / Magazine / Trigger / Hammer / SlideStop / Safety / Decocker /
 	# MagRelease / Suppressor / LAM). Its grip sits where the nxr Glock grip was, so the nxr
 	# pistol grab point and hand poses are reused unchanged. Points below come from the
 	# model's marker empties (Muzzle, SlideGrab, MagWell...).
-	0: {"file": "res://vr_models/weapons/vr_gun_socom.glb", "grips": "weapon/socom", "poses": "res://vr_hand_poses_pistol.tres", "palette": true,
+	0: {"file": "res://vr_models/weapons/vr_gun_socom.glb", "grips": "weapon/socom", "native_flash": true, "poses": "res://vr_hand_poses_pistol.tres", "palette": true,
 		"albedo": "res://vr_models/weapons/vr_gun_socom_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_socom_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_socom_metallic.png",
 		"grab_point": Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0.978188, 0.207724), Vector3(0, -0.207724, 0.978188)), Vector3(0, 0.0174059, -0.0222279)),
 		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, 0.0107525, -0.158911)), "primary_anim": "pgrip",
@@ -47,7 +49,7 @@ const MODELS := {
 	# FA-MAS: original FAMAS F1-style bullpup (assets/vr_models/blender/weapons/famas_f1.py). The trigger and
 	# pistol grip sit where the nxr M4A1 ones were, so the nxr rifle grab point and poses fit.
 	# Cocking lever under the carry handle; the bolt does not hold open when empty.
-	1: {"file": "res://vr_models/weapons/vr_gun_famas.glb", "grips": "weapon/famas", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
+	1: {"file": "res://vr_models/weapons/vr_gun_famas.glb", "grips": "weapon/famas", "native_flash": true, "poses": "res://vr_hand_poses_rifle.res", "palette": true,
 		"albedo": "res://vr_models/weapons/vr_gun_famas_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_famas_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_famas_metallic.png",
 		"grab_point": Transform3D.IDENTITY,
 		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
@@ -97,7 +99,7 @@ const MODELS := {
 		"muzzle": Vector3(0.0, 0.075, -0.447)},
 	# PSG1: original PSG1-style sniper rifle (assets/vr_models/blender/weapons/psg1.py). HK cocking lever on the
 	# left of the cocking tube; no hold-open. "scope_eye" is the eyepiece (for a scope view).
-	9: {"file": "res://vr_models/weapons/vr_gun_psg1.glb", "grips": "weapon/psg1", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
+	9: {"file": "res://vr_models/weapons/vr_gun_psg1.glb", "grips": "weapon/psg1", "native_flash": true, "poses": "res://vr_hand_poses_rifle.res", "palette": true,
 		"albedo": "res://vr_models/weapons/vr_gun_psg1_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_psg1_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_psg1_metallic.png",
 		"grab_point": Transform3D.IDENTITY,
 		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
