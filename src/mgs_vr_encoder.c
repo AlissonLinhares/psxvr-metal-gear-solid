@@ -10,6 +10,10 @@
  * the native side writes it (src/mgs_vr_record.c: 16-bit stereo 44.1 kHz WAV, renamed from
  * .part to .wav when finished) and interleaved by time, so the MP4 is complete as soon as
  * stdin closes: no separate mux step and no temporary video file.
+ *
+ * With MGS_VR_RECORD_VOICE=1 (launcher "Record my voice too") the default recording device
+ * (the microphone Windows uses) is saved beside the video as "<video name> - voz.wav", 16-bit
+ * PCM at the device's own rate, starting with the video: the two line up in an editor.
  */
 #define COBJMACROS
 #define WIN32_LEAN_AND_MEAN
@@ -38,6 +42,16 @@ static HANDLE audio_file = INVALID_HANDLE_VALUE;
 static wchar_t audio_part[1024], audio_wav[1024];
 static unsigned long long audio_frames;
 static int audio_header_skipped;
+
+/* Microphone ("Record my voice too"). */
+static IMFMediaSource *voice_source;
+static IMFSourceReader *voice_reader;
+static HANDLE voice_thread;
+static FILE *voice_file;
+static volatile LONG voice_stop;
+static UINT32 voice_rate, voice_channels, voice_bits, voice_float;
+static unsigned long long voice_frames;
+static ULONGLONG voice_started_at;
 
 /* Appends to %LOCALAPPDATA%\RE-INTEGRAL\logs\mgs-vr-encoder.log (the launcher's log folder). */
 static void Log(const char *format, ...)
@@ -243,6 +257,203 @@ static void KeepAudioUp(unsigned long long video_frames_as_audio)
     }
 }
 
+static void PutLe32(BYTE *at, UINT32 value)
+{
+    at[0] = (BYTE)value; at[1] = (BYTE)(value >> 8); at[2] = (BYTE)(value >> 16); at[3] = (BYTE)(value >> 24);
+}
+
+/* 16-bit PCM WAV header for `frames` sample frames of the microphone. */
+static void VoiceHeader(unsigned long long frames)
+{
+    BYTE header[WAV_HEADER];
+    unsigned long long data = frames * voice_channels * 2;
+    UINT32 size = data > 0xffffffd3ull ? 0xffffffd3u : (UINT32)data;
+    memcpy(header, "RIFF", 4);
+    PutLe32(header + 4, size + 36);
+    memcpy(header + 8, "WAVEfmt ", 8);
+    PutLe32(header + 16, 16);
+    header[20] = 1; header[21] = 0;
+    header[22] = (BYTE)voice_channels; header[23] = 0;
+    PutLe32(header + 24, voice_rate);
+    PutLe32(header + 28, voice_rate * voice_channels * 2);
+    header[32] = (BYTE)(voice_channels * 2); header[33] = 0;
+    header[34] = 16; header[35] = 0;
+    memcpy(header + 36, "data", 4);
+    PutLe32(header + 40, size);
+    fseek(voice_file, 0, SEEK_SET);
+    fwrite(header, 1, sizeof(header), voice_file);
+    fseek(voice_file, 0, SEEK_END);
+}
+
+static void VoiceSilence(unsigned long long frames)
+{
+    static const short zero[4096];
+    unsigned long long values = frames * voice_channels;
+    while (values > 0)
+    {
+        size_t batch = values > 4096 ? 4096 : (size_t)values;
+        fwrite(zero, 2, batch, voice_file);
+        values -= batch;
+    }
+    voice_frames += frames;
+}
+
+/* Device samples (float, 16/24/32-bit integer) to 16-bit PCM. */
+static void VoiceWrite(const BYTE *data, DWORD bytes)
+{
+    short out[4096];
+    UINT32 step = voice_bits / 8;
+    DWORD values = step ? bytes / step : 0, done = 0;
+    while (done < values)
+    {
+        DWORD batch = values - done > 4096 ? 4096 : values - done;
+        for (DWORD i = 0; i < batch; ++i)
+        {
+            const BYTE *at = data + (size_t)(done + i) * step;
+            int value;
+            if (voice_float)
+            {
+                float f;
+                memcpy(&f, at, 4);
+                f = f > 1.0f ? 1.0f : f < -1.0f ? -1.0f : f;
+                value = (int)(f * 32767.0f);
+            }
+            else if (step == 2)
+                value = (short)(at[0] | at[1] << 8);
+            else
+                value = (short)(at[step - 2] | at[step - 1] << 8);
+            out[i] = (short)value;
+        }
+        fwrite(out, 2, batch, voice_file);
+        done += batch;
+    }
+    voice_frames += values / voice_channels;
+}
+
+/* Reads the microphone until the video ends. Gaps (device hiccups) and the moment it took the
+ * device to start are filled with silence, so the voice keeps the video's clock. */
+static DWORD WINAPI VoiceLoop(LPVOID unused)
+{
+    LONGLONG first = -1;
+    unsigned long long offset = 0;
+    (void)unused;
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    while (!voice_stop)
+    {
+        DWORD flags = 0;
+        LONGLONG time = 0;
+        IMFSample *sample = NULL;
+        IMFMediaBuffer *buffer = NULL;
+        BYTE *data = NULL;
+        DWORD length = 0;
+        HRESULT hr = IMFSourceReader_ReadSample(voice_reader, (DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0, NULL, &flags, &time, &sample);
+        if (FAILED(hr) || (flags & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_ENDOFSTREAM)))
+        {
+            Log("microphone stopped (0x%08lx, flags 0x%lx)", (unsigned long)hr, (unsigned long)flags);
+            if (sample) IMFSample_Release(sample);
+            break;
+        }
+        if (!sample)
+            continue;
+        if (first < 0)
+        {
+            first = time;
+            offset = (GetTickCount64() - voice_started_at) * voice_rate / 1000;
+            VoiceSilence(offset);
+        }
+        {
+            unsigned long long due = offset + (unsigned long long)((time - first) * (LONGLONG)voice_rate / 10000000);
+            if (due > voice_frames + voice_rate / 20)
+                VoiceSilence(due - voice_frames);
+        }
+        if (SUCCEEDED(IMFSample_ConvertToContiguousBuffer(sample, &buffer)) &&
+            SUCCEEDED(IMFMediaBuffer_Lock(buffer, &data, NULL, &length)))
+        {
+            VoiceWrite(data, length);
+            IMFMediaBuffer_Unlock(buffer);
+        }
+        if (buffer) IMFMediaBuffer_Release(buffer);
+        IMFSample_Release(sample);
+    }
+    CoUninitialize();
+    return 0;
+}
+
+/* Opens the default recording device and starts saving it to `path`. */
+static void StartVoice(const wchar_t *path)
+{
+    IMFAttributes *attributes = NULL;
+    IMFMediaType *type = NULL, *wanted = NULL;
+    GUID subtype = {0};
+    HRESULT hr = MFCreateAttributes(&attributes, 2);
+    if (SUCCEEDED(hr)) hr = IMFAttributes_SetGUID(attributes, &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE, &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_AUDCAP_GUID);
+    /* Role 0 = eConsole: the device Windows records from by default. */
+    if (SUCCEEDED(hr)) hr = IMFAttributes_SetUINT32(attributes, &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_AUDCAP_ROLE, 0);
+    if (SUCCEEDED(hr)) hr = MFCreateDeviceSource(attributes, &voice_source);
+    if (SUCCEEDED(hr)) hr = MFCreateSourceReaderFromMediaSource(voice_source, NULL, &voice_reader);
+    /* Ask for 16-bit PCM; the device's own format is used if the reader cannot convert. */
+    if (SUCCEEDED(hr) && SUCCEEDED(MFCreateMediaType(&wanted)))
+    {
+        IMFMediaType_SetGUID(wanted, &MF_MT_MAJOR_TYPE, &MFMediaType_Audio);
+        IMFMediaType_SetGUID(wanted, &MF_MT_SUBTYPE, &MFAudioFormat_PCM);
+        IMFMediaType_SetUINT32(wanted, &MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+        IMFSourceReader_SetCurrentMediaType(voice_reader, (DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM, NULL, wanted);
+        IMFMediaType_Release(wanted);
+    }
+    if (SUCCEEDED(hr)) hr = IMFSourceReader_GetCurrentMediaType(voice_reader, (DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM, &type);
+    if (SUCCEEDED(hr)) hr = IMFMediaType_GetGUID(type, &MF_MT_SUBTYPE, &subtype);
+    if (SUCCEEDED(hr)) hr = IMFMediaType_GetUINT32(type, &MF_MT_AUDIO_SAMPLES_PER_SECOND, &voice_rate);
+    if (SUCCEEDED(hr)) hr = IMFMediaType_GetUINT32(type, &MF_MT_AUDIO_NUM_CHANNELS, &voice_channels);
+    if (SUCCEEDED(hr)) hr = IMFMediaType_GetUINT32(type, &MF_MT_AUDIO_BITS_PER_SAMPLE, &voice_bits);
+    if (type) IMFMediaType_Release(type);
+    if (attributes) IMFAttributes_Release(attributes);
+    voice_float = IsEqualGUID(&subtype, &MFAudioFormat_Float);
+    if (SUCCEEDED(hr) && (voice_rate == 0 || voice_channels == 0 || voice_channels > 8 ||
+                          (voice_float ? voice_bits != 32 : (voice_bits < 16 || voice_bits > 32 || voice_bits % 8))))
+        hr = E_FAIL;
+    if (SUCCEEDED(hr))
+    {
+        voice_file = _wfopen(path, L"wb");
+        if (!voice_file)
+            hr = E_ACCESSDENIED;
+    }
+    if (FAILED(hr))
+    {
+        Log("microphone not recorded (0x%08lx): no recording device, or Windows privacy settings block microphone access for desktop apps", (unsigned long)hr);
+        if (voice_reader) { IMFSourceReader_Release(voice_reader); voice_reader = NULL; }
+        if (voice_source) { IMFMediaSource_Shutdown(voice_source); IMFMediaSource_Release(voice_source); voice_source = NULL; }
+        return;
+    }
+    VoiceHeader(0);
+    voice_thread = CreateThread(NULL, 0, VoiceLoop, NULL, 0, NULL);
+    Log("microphone %u Hz, %u channel(s), %u-bit%s -> %ls", voice_rate, voice_channels, voice_bits, voice_float ? " float" : "", path);
+}
+
+/* Stops the microphone with the video and closes its WAV at the video's length. */
+static void StopVoice(unsigned long long video_frames, UINT32 fps)
+{
+    if (!voice_file)
+        return;
+    InterlockedExchange(&voice_stop, 1);
+    if (voice_thread)
+    {
+        WaitForSingleObject(voice_thread, 3000);
+        CloseHandle(voice_thread);
+    }
+    if (voice_source) IMFMediaSource_Shutdown(voice_source);
+    {
+        unsigned long long length = video_frames * voice_rate / fps;
+        if (voice_frames < length)
+            VoiceSilence(length - voice_frames);
+    }
+    VoiceHeader(voice_frames);
+    fclose(voice_file);
+    voice_file = NULL;
+    Log("microphone saved: %.1f s", voice_frames / (double)voice_rate);
+    if (voice_reader) IMFSourceReader_Release(voice_reader);
+    if (voice_source) IMFMediaSource_Release(voice_source);
+}
+
 static int ReadFrame(BYTE *frame, size_t size)
 {
     size_t done = 0;
@@ -290,6 +501,7 @@ int wmain(int argc, wchar_t **argv)
     hr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
     if (SUCCEEDED(hr)) hr = MFStartup(MF_VERSION, MFSTARTUP_LITE);
     if (FAILED(hr)) return Fail("MFStartup", hr);
+    voice_started_at = GetTickCount64();
     hr = MFCreateAttributes(&attributes, 2);
     /* Software H.264 (CPU): SteamVR's Quest streaming already uses the GPU's video encoder. */
     if (SUCCEEDED(hr)) hr = IMFAttributes_SetUINT32(attributes, &MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, FALSE);
@@ -303,6 +515,19 @@ int wmain(int argc, wchar_t **argv)
     hr = IMFSinkWriter_BeginWriting(writer);
     if (FAILED(hr)) return Fail("BeginWriting", hr);
     Log("started %ux%u %u fps -> %ls", width, height, fps, argv[5]);
+    {
+        const wchar_t *voice = _wgetenv(L"MGS_VR_RECORD_VOICE");
+        if (voice && wcscmp(voice, L"1") == 0)
+        {
+            wchar_t path[1100];
+            size_t name = wcslen(argv[5]);
+            if (name > 4 && _wcsicmp(argv[5] + name - 4, L".mp4") == 0)
+                name -= 4;
+            _snwprintf(path, 1099, L"%.*ls - voz.wav", (int)name, argv[5]);
+            path[1099] = 0;
+            StartVoice(path);
+        }
+    }
 
     while (ReadFrame(frame, frame_size))
     {
@@ -330,6 +555,7 @@ int wmain(int argc, wchar_t **argv)
             Log("%llu frames, %.1f s of audio", index, audio_frames / (double)AUDIO_RATE);
     }
     Log("input closed after %llu frames, %.1f s of audio", index, audio_frames / (double)AUDIO_RATE);
+    StopVoice(index, fps);
     /* Video done: take the rest of the audio once the native side has finished it. */
     {
         ULONGLONG deadline = GetTickCount64() + AUDIO_WAIT_MS;

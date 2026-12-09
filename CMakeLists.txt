@@ -72,7 +72,7 @@ if(WIN32)
     add_custom_command(OUTPUT "${vr_encoder}"
         COMMAND "${CMAKE_COMMAND}" -E env --unset=LIB --unset=LIBPATH --unset=INCLUDE "${CMAKE_C_COMPILER}" --target=x86_64-pc-windows-msvc -O2 -municode
             -D_CRT_SECURE_NO_WARNINGS -DUNICODE -D_UNICODE "${CMAKE_CURRENT_SOURCE_DIR}/src/mgs_vr_encoder.c"
-            -o "${vr_encoder}" -lmfplat -lmfreadwrite -lmfuuid -lole32
+            -o "${vr_encoder}" -lmfplat -lmf -lmfreadwrite -lmfuuid -lole32
         DEPENDS src/mgs_vr_encoder.c VERBATIM)
     add_custom_target(mgs-vr-encoder ALL DEPENDS "${vr_encoder}")
 endif()

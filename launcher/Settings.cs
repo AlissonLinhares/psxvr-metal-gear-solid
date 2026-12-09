@@ -50,6 +50,8 @@ namespace ReIntegral
         public bool VrRecordTas;
         // "Record gameplay": 5-minute MP4s of the VR session in Videos\RE-INTEGRAL (vr_recorder.gd).
         public bool VrRecordVideo;
+        // "Record my voice": the microphone in its own WAV beside each video part (mgs-vr-encoder).
+        public bool VrRecordVoice;
         public bool TasReplayOnMonitor = true;
         public bool DebugOverlay;
         public bool AllWeapons;

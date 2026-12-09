@@ -21,7 +21,7 @@ namespace ReIntegral
         private readonly CheckBox fastLoading = new CheckBox(), codecTurbo = new CheckBox();
         private readonly CheckBox vrMode = new CheckBox(), vrRoomScale = new CheckBox(), vrLens = new CheckBox();
         private readonly CheckBox vrRecordTas = new CheckBox(), tasOnMonitor = new CheckBox();
-        private readonly CheckBox vrRecordVideo = new CheckBox();
+        private readonly CheckBox vrRecordVideo = new CheckBox(), vrRecordVoice = new CheckBox();
         private readonly ComboBox vrMovement = new ComboBox(), vrTurn = new ComboBox();
         private readonly NumericUpDown vrHeight = new NumericUpDown { Minimum = -50, Maximum = 50, Increment = 1 };
         private readonly TextBox stage = new TextBox(), frames = new TextBox(), advanced = new TextBox();
@@ -205,6 +205,7 @@ namespace ReIntegral
             });
             LabelAt(page, "Recordings start at boot. A replay plays itself, then gives you the controls back.", 484);
             CheckAt(page, vrRecordVideo, "Record gameplay (video + game audio, 5-minute MP4 files in Videos/RE-INTEGRAL)", 520);
+            CheckAt(page, vrRecordVoice, "Record my voice too (microphone, separate WAV file beside each MP4)", 548);
         }
 
         private void BuildAdvanced()
@@ -278,6 +279,7 @@ namespace ReIntegral
             vrMode.Checked = value.VrMode; vrRoomScale.Checked = value.VrRoomScale; vrLens.Checked = value.VrPhysicalLenses;
             vrRecordTas.Checked = value.VrRecordTas; tasOnMonitor.Checked = value.TasReplayOnMonitor;
             vrRecordVideo.Checked = value.VrRecordVideo;
+            vrRecordVoice.Checked = value.VrRecordVoice;
             vrHeight.Value = Math.Max(vrHeight.Minimum, Math.Min(vrHeight.Maximum, value.VrHeightCm));
             vrMovement.SelectedItem = value.VrMovement == "controller" ? "controller" : "head";
             vrTurn.SelectedItem = value.VrTurn == "snap" ? "snap" : "smooth";
@@ -302,7 +304,7 @@ namespace ReIntegral
                 FastLoading = fastLoading.Checked, CodecTurbo = codecTurbo.Checked,
                 VrMode = vrMode.Checked, VrRoomScale = vrRoomScale.Checked, VrPhysicalLenses = vrLens.Checked,
                 VrRecordTas = vrRecordTas.Checked, TasReplayOnMonitor = tasOnMonitor.Checked,
-                VrRecordVideo = vrRecordVideo.Checked, VrHeightCm = (int)vrHeight.Value, VrMovement = (string)vrMovement.SelectedItem ?? "head",
+                VrRecordVideo = vrRecordVideo.Checked, VrRecordVoice = vrRecordVoice.Checked, VrHeightCm = (int)vrHeight.Value, VrMovement = (string)vrMovement.SelectedItem ?? "head",
                 VrTurn = (string)vrTurn.SelectedItem ?? "smooth",
                 DebugOverlay = overlay.Checked, AllWeapons = allWeapons.Checked, MantisMemory = mantis.Text.Trim(), Stage = stage.Text.Trim(),
                 Frames = frames.Text.Trim(), Advanced = advanced.Text.Replace("\r", " ").Replace("\n", " "),

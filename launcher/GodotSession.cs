@@ -109,6 +109,8 @@ namespace ReIntegral
             videoDirectory = VideoFolder();
             start.EnvironmentVariables["MGS_VR_RECORD_DIR"] = videoDirectory;
             start.EnvironmentVariables["MGS_VR_RECORD"] = vr && settings.VrRecordVideo ? "1" : "0";
+            // Read by mgs-vr-encoder.exe (started by Godot, inherits this environment).
+            start.EnvironmentVariables["MGS_VR_RECORD_VOICE"] = vr && settings.VrRecordVideo && settings.VrRecordVoice ? "1" : "0";
             // Windows Media Foundation encoder built next to the launcher (src/mgs_vr_encoder.c).
             start.EnvironmentVariables["MGS_VR_ENCODER"] = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "mgs-vr-encoder.exe");
             start.EnvironmentVariables["MGS_GODOT_MODS"] = new JavaScriptSerializer().Serialize(GodotProject.Manifests(project, enabledMods));
