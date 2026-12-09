@@ -92,6 +92,11 @@ const GUARD_HEIGHT := 1.0
 const CONSUMABLES := [13, 14, 15]
 # Put on at the face/head and kept on after letting go.
 const WEARABLES := [2, 3, 4, 5, 6, 7, 11]
+# Cardboard boxes (60 x 45 x 45 cm) are held by their side, far from the face even when they
+# cover the head: they go on when the box itself is over the head (its centre this close to
+# the head, metres).
+const BOXES := [2, 3, 4]
+const BOX_WEAR_REACH := 0.28
 # Put on at the mouth and kept on (smoked) after letting go: cigarettes. Grip at the face takes them back.
 const CIGS := 0
 const MOUTH_WEAR := [CIGS]
@@ -638,6 +643,13 @@ func _head_frame() -> Transform3D:
 
 func _mouth() -> Vector3:
 	return _head_frame() * (_zone_centre("mouth") * world_scale)
+
+## How far the held wearable is from where it goes on, in units of its reach (below 1: on).
+## Boxes: the box's centre against the head; the others: the hand against the face.
+func _wear_distance(side: String, position: Vector3, id: int) -> float:
+	if BOXES.has(id):
+		return _held_centre(side).distance_to(head.transform.origin) / (BOX_WEAR_REACH * maxf(world_scale, 1e-3))
+	return position.distance_to(_face()) / maxf(_reach("face_use"), 1e-4)
 
 func _face() -> Vector3:
 	return _head_frame() * (_zone_centre("face_use") * world_scale)
@@ -1238,7 +1250,7 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 				elif trigger_pressed and not bool(hand.get("by_trigger", false)):
 					_queue("equip", ITEM, -1 if _equipped(ITEM) == hand.id else hand.id)
 				# A worn item taken off can be put on again once it has left the face.
-				if WEARABLES.has(hand.id) and position.distance_to(_face()) > _reach("face_use", 1.6): hand.erase("used")
+				if WEARABLES.has(hand.id) and _wear_distance(side, position, int(hand.id)) > 1.6: hand.erase("used")
 				if MOUTH_WEAR.has(hand.id) and position.distance_to(_mouth()) > _reach("mouth", 2.0): hand.erase("used")
 				if MOUTH_WEAR.has(hand.id) and position.distance_to(_mouth()) < _reach("mouth") and not hand.get("used", false):
 					hand["used"] = true
@@ -1252,7 +1264,7 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 					hand["used"] = true
 					_queue("use", ITEM, hand.id)
 					controller.trigger_haptic_pulse(&"haptic", 0.0, 0.5, 0.1, 0.0)
-				elif WEARABLES.has(hand.id) and position.distance_to(_face()) < _reach("face_use") and not hand.get("used", false):
+				elif WEARABLES.has(hand.id) and _wear_distance(side, position, int(hand.id)) < 1.0 and not hand.get("used", false):
 					hand["used"] = true
 					worn.clear()
 					worn[hand.id] = true
