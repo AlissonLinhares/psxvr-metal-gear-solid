@@ -25,6 +25,8 @@ DG_TEX DG_UnknownTexture_800C34FC;
 int s12c_800DA428, s12c_800DA42C, s12c_800DA430, s12c_800DA434;
 short s12c_800DA440[768];
 short *s12c_800DAA40, *s12c_800DAA44, *s12c_800DAA48, *s12c_800DAA4C;
+/* libdg2.c VR snowfield pass (mgs-vr-fog-view.patch): these regressions run the flat path. */
+static inline int FogVrRetained(DG_OBJS *objs) { (void)objs; return 0; }
 #ifdef MGS_GODOT_SCENE
 int MgsGodotRetainObjects(const DG_OBJS *objects)
 {

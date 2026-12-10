@@ -33,6 +33,8 @@ static int MissileFromHands(void) { return missile; }
 /* camera.c: set by takabe/rasen.c to the stairwell camera callback. */
 static TGMCameraFunc MgsRasenCamera;
 static void RasenCamera(void) {}
+/* camera.c: set by kojo/hind.c while the Hind boss lives. */
+static int MgsHindFight;
 
 #include "vr_cinema_helpers.inc"
 
@@ -170,6 +172,34 @@ int main(void)
     GM_Camera.callback[1] = NULL;
     GM_Camera.flag = 0x2;
     assert(!FirstPersonGameplayActive());
+    /* Hind fight: the cut-in map cameras by the roof railings stay first person. */
+    Reset();
+    GM_GameStatus = STATE_CUT_IN;
+    dword_800ABA90 = 1 << 2;
+    GM_CameraList[2].trg.pad = 3;
+    assert(!FirstPersonGameplayActive());
+    MgsHindFight = 1;
+    assert(FirstPersonGameplayActive());
+    vr = 0;
+    assert(!FirstPersonGameplayActive());
+    vr = 1;
+    /* Scripted shots, pad-less moments, scenes and the native subjective views still give way. */
+    GM_PlayerStatus = PLAYER_NOT_SIGHT;
+    assert(!FirstPersonGameplayActive());
+    GM_PlayerStatus = PLAYER_PAD_OFF;
+    assert(!FirstPersonGameplayActive());
+    GM_PlayerStatus = 0;
+    GM_GameStatus = STATE_CUT_IN | STATE_PADRELEASE;
+    assert(!FirstPersonGameplayActive());
+    GM_GameStatus = STATE_CUT_IN | STATE_PADDEMO;
+    assert(!FirstPersonGameplayActive());
+    GM_GameStatus = STATE_CUT_IN;
+    GM_Camera.first_person = 1;
+    assert(!FirstPersonGameplayActive());
+    GM_Camera.first_person = 0;
+    GM_Camera.flag = 0x2;
+    assert(!FirstPersonGameplayActive());
+    MgsHindFight = 0;
     puts("VR first person gives way to the cinema screen in every cinematic");
     return 0;
 }

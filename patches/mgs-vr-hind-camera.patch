@@ -1,0 +1,72 @@
+diff --git a/source/game/camera.c b/source/game/camera.c
+--- a/source/game/camera.c
++++ b/source/game/camera.c
+@@ -1269,6 +1269,8 @@ static int HidingPlaceCamera(void)
+ 
+ /* Set by takabe/rasen.c to its stairwell camera callback. */
+ TGMCameraFunc MgsRasenCamera;
++/* Set by kojo/hind.c while the Hind boss actor lives. */
++int MgsHindFight;
+ 
+ static int FirstPersonGameplayActive(void)
+ {
+@@ -1298,6 +1300,15 @@ static int FirstPersonGameplayActive(void)
+     if (MgsRasenCamera && GM_Camera.callback[1] == MgsRasenCamera && GM_Camera.first_person == 0 &&
+         !(GM_Camera.flag & 0x200))
+         return !((GM_GameStatus & STATE_CUT_IN) && (GM_PlayerStatus & PLAYER_NOT_SIGHT));
++    /*
++     * The Hind's fights (kojo/hind.c, tower roof and walkway): the stage hangs cut-in map
++     * cameras by the railings. Pressing against one with the Stinger flashed the cinema screen
++     * for a few frames, and the hand's held grip, read there as Triangle, then locked the
++     * native Stinger view. The fight is played: first person, except scripted cut-in shots.
++     */
++    if (MgsVrEnabled() && MgsHindFight && (GM_GameStatus & STATE_CUT_IN) && GM_Camera.first_person == 0 &&
++        !(GM_Camera.flag & 0x202) && !(GM_PlayerStatus & (PLAYER_PAD_OFF | PLAYER_NOT_SIGHT)))
++        return 1;
+     /*
+      * Hiding in the back of a truck (the behind trap's camera, slot 3, with no script camera
+      * above it) is played, not watched: first person, whatever its cut-in bit says.
+diff --git a/source/overlays/s11g/kojo/hind.c b/source/overlays/s11g/kojo/hind.c
+--- a/source/overlays/s11g/kojo/hind.c
++++ b/source/overlays/s11g/kojo/hind.c
+@@ -10,6 +10,11 @@ SVECTOR s11g_dword_800C35A0 = {100, 0, 0, 0};
+ void HindAct(HindWork *work);
+ void HindDie(HindWork *work);
+ 
++#ifdef MGS_NATIVE
++/* Read by game/camera.c: the Hind's fight is played in first person in VR. */
++extern int MgsHindFight;
++#endif
++
+ static void GetInts(char *param, int *out)
+ {
+     char *result;
+@@ -37,6 +42,9 @@ void *NewHindBoss(int name, int where)
+     }
+ 
+     GV_SetNamedActor(work, HindAct, HindDie, "hind.c");
++#ifdef MGS_NATIVE
++    MgsHindFight = 1;
++#endif
+ 
+     if (GM_InitControl(&work->control, name, where) < 0)
+     {
+diff --git a/source/overlays/s11g/kojo/hindact.c b/source/overlays/s11g/kojo/hindact.c
+--- a/source/overlays/s11g/kojo/hindact.c
++++ b/source/overlays/s11g/kojo/hindact.c
+@@ -788,8 +788,15 @@ void HindAct(HindWork *work)
+     }
+ }
+ 
++#ifdef MGS_NATIVE
++extern int MgsHindFight;
++#endif
++
+ void HindDie(HindWork *work)
+ {
++#ifdef MGS_NATIVE
++    MgsHindFight = 0;
++#endif
+     GM_GameStatus &= ~STATE_PADDEMO;
+     GM_GameStatus &= ~(STATE_RADAR_OFF | STATE_MENU_DISABLE | STATE_LIFE_OFF);
+ 

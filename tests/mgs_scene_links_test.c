@@ -17,6 +17,8 @@ int GV_Clock, DG_CurrentGroupID = 1;
 static int transforms, enabled = 1;
 static int shadings;
 SVECTOR DG_Ambient;
+/* libdg2.c VR snowfield pass (mgs-vr-fog-view.patch): these regressions run the flat path. */
+static inline int FogVrRetained(DG_OBJS *objs) { (void)objs; return 0; }
 #ifdef MGS_GODOT_SCENE
 int MgsGodotRetainObjects(const DG_OBJS *objects)
 {

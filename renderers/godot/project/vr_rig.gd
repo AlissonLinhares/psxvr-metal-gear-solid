@@ -81,10 +81,11 @@ const DEAD_ZONE := 0.15
 # Cinema screen only: how far the head may lean from its centre before the centre follows.
 const MAX_HEAD_OFFSET := 0.45
 # Room-scale: when the player physically steps away from Snake's eye and stops, Snake jumps
-# (one native step, no walk, no slide) under their head; native collision decides how far
-# he can go. Below FOLLOW_START the player just leans. While still walking he jumps
-# whenever the head is FOLLOW_MOVING away. The jump itself never moves the view; every
-# other move of Snake (stick, shoves, knockbacks, the game's own moves) carries it as before.
+# (asked once; the game takes it a run step per frame) under their head; native collision
+# decides how far he can go. Below FOLLOW_START the player just leans. While still walking he
+# jumps whenever the head is FOLLOW_MOVING away. The jump never moves the view, nor do the
+# walls pushing him back while it settles; every other move of Snake (stick, shoves,
+# knockbacks, the game's own moves) carries it as before.
 # The view is never pulled towards Snake for being far from the head.
 const FOLLOW_START := 0.15
 const FOLLOW_MOVING := 0.32
@@ -94,6 +95,13 @@ const FOLLOW_STILL_TIME := 0.15
 # A jump is asked for once and given this long to show up in Snake's position (replies reach
 # the game a frame or two late); asking again before that made him overshoot back and forth.
 const FOLLOW_LAND_TIMEOUT := 0.4
+# Once he moves, the jump is over when he has stood still this long (the steps and any push
+# back from a wall all belong to it), or at the latest FOLLOW_JUMP_MAX after it was sent.
+const FOLLOW_SETTLE_TIME := 0.12
+const FOLLOW_JUMP_MAX := 1.0
+# A jump that walls cut to less than this part of the way counts as blocked: no new jump
+# into the same spot (they pushed Snake into corners and dragged the view along).
+const FOLLOW_BLOCKED_PART := 0.5
 # Native world (x, y, z) / 1000 maps to Godot renderer space (x, -y, -z).
 const NATIVE_TO_GODOT := Vector3(0.001, -0.001, -0.001)
 
@@ -171,6 +179,10 @@ var jump_wait_until := 0.0
 var jump_landed := false
 # The jump has gone out in a reply: only from then on can a move of Snake be its landing.
 var jump_sent := false
+var jump_sent_at := 0.0
+# Last time the jump moved Snake, and how far it was asked to take him.
+var jump_last_move := 0.0
+var jump_length := 0.0
 # A jump that walls stopped: not asked again until the head moves on from this point.
 var jump_blocked := false
 var jump_blocked_at := Vector3.ZERO
@@ -189,6 +201,17 @@ var watch: VrWatch
 # Launcher "Record gameplay": 5-minute videos of the left eye with the game audio.
 var recorder: VrRecorder
 var wall_hold := false
+# The right grip is Triangle only off gameplay, and only once it was let go there: a grip
+# still closed on a gun (the Stinger by a railing) must not open the native Triangle view.
+var grip_triangle_armed := false
+# Last stage fog sent by the game (start | width << 8 | on << 16), see exchange().
+var native_fog := 0
+## Light snowfield fog (Godot units = 1000 native units): starts at 4, fullest at 30 (the
+## original fog was full by about 26), and then darkens by 70% at most, so the far field
+## stays visible with the eyes and the PSG1 scope.
+const SNOW_FOG_START := 4.0
+const SNOW_FOG_END := 30.0
+const SNOW_FOG_STRENGTH := 0.70
 var hand_previous := {}
 var punch_queue := 0
 var punch_press_until := 0.0
@@ -383,6 +406,12 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		torture_active = (native_flags & VIEW_GAMEPLAY) != 0 and (native_flags & VIEW_TORTURE) != 0
 		# Whole-screen flash and texts beside objects, read in any view (shown in gameplay only).
 		overlays.read_state(payload, 404)
+		# Sniper Wolf's snowfield: the game's fog is off, reference.gdshader draws a light one.
+		var fog := payload.decode_u32(588) if payload.size() >= 592 else 0
+		if fog != native_fog:
+			native_fog = fog
+			RenderingServer.global_shader_parameter_set(&"mgs_native_fog",
+				Vector4(SNOW_FOG_START, SNOW_FOG_END, 1.0 if fog & 0x10000 else 0.0, SNOW_FOG_STRENGTH))
 		if torture_active and payload.size() >= 404:
 			torture.set_values(payload.decode_s32(388), payload.decode_s32(392), payload.decode_s32(396), payload.decode_s32(400))
 		if native_flags & VIEW_GAMEPLAY and payload.size() >= 40:
@@ -478,6 +507,7 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		var sent := Time.get_ticks_usec() / 1000000.0
 		jump_wait_until = sent + FOLLOW_LAND_TIMEOUT
 		jump_sent = true
+		jump_sent_at = sent
 		print("MGS_VR jump sent shift=%s eye=%s" % [body_shift, eye_current])
 	elif body_shift != Vector3.ZERO:
 		# Not sent (the stick took over): nothing to wait for.
@@ -579,15 +609,17 @@ static func _to_native(direction: Vector3) -> Vector3:
 
 func _push_eye(eye: Vector3) -> void:
 	var now := Time.get_ticks_usec() / 1000000.0
-	# The first native frame that moves Snake after a room-scale jump was asked for is the
-	# jump landing: the tracking centre takes the whole step at once (no smoothing), so the
+	# Every native frame that moves Snake while a room-scale jump is under way (its steps, and
+	# walls pushing him back) goes into the tracking centre at once (no smoothing), so the
 	# player's head stays exactly where it is. Any other move carries the view with Snake.
-	if have_eye and jump_sent and jump_wait_until > 0.0 and not jump_landed:
+	if have_eye and jump_sent and jump_wait_until > 0.0:
 		var step := eye - eye_current
 		step -= up * step.dot(up)
-		if step.length() >= 0.005:
+		if step.length() >= 0.0005 and step.length() < 1.5:
+			if not jump_landed:
+				print("MGS_VR jump landed step=%s (%.3f m) centre=%s" % [step, step.length(), center])
 			jump_landed = true
-			print("MGS_VR jump landed step=%s (%.3f m) centre=%s" % [step, step.length(), center])
+			jump_last_move = now
 			var local_step := (flip * Basis(Vector3.UP, turn_yaw)).inverse() * step
 			center += Vector3(local_step.x, 0, local_step.z)
 			eye_previous = eye
@@ -767,12 +799,16 @@ func _update_follow(gameplay: bool, basis: Basis, anchor: Vector3, local_offset:
 		still_since = now
 	if body_shift != Vector3.ZERO: return
 	if jump_wait_until > 0.0:
+		if not jump_sent: return
+		if jump_landed:
+			# Still moving: the jump (and the walls' push back) has not settled yet.
+			if now - jump_last_move < FOLLOW_SETTLE_TIME and now - jump_sent_at < FOLLOW_JUMP_MAX: return
+		elif now < jump_wait_until: return
 		var landed := eye_current - jump_eye
 		landed -= up * landed.dot(up)
-		if landed.length() < 0.005 and now < jump_wait_until: return
-		# Landed, or nothing moved in time: a wall is in the way of this spot.
-		if landed.length() < 0.005:
-			print("MGS_VR jump blocked at %s" % target)
+		# Nothing moved in time, or walls cut the jump short: a wall is in the way of this spot.
+		if landed.length() < jump_length * FOLLOW_BLOCKED_PART:
+			print("MGS_VR jump blocked at %s (%.3f of %.3f m)" % [target, landed.length(), jump_length])
 			jump_blocked = true
 			jump_blocked_at = target
 		jump_wait_until = 0.0
@@ -788,6 +824,7 @@ func _update_follow(gameplay: bool, basis: Basis, anchor: Vector3, local_offset:
 	if (still and distance > FOLLOW_START) or distance > FOLLOW_MOVING:
 		body_shift = shift
 		jump_eye = eye_current
+		jump_length = distance
 		jump_landed = false
 		jump_sent = false
 		jump_wait_until = now + FOLLOW_LAND_TIMEOUT
@@ -888,7 +925,11 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 				for action in [&"ax_button", &"by_button"]:
 					if _pressed(controller, action): bits |= PAD_START
 				if controller.get_float(&"trigger") > 0.6 or controller.get_float(&"grip") > 0.6: bits |= PAD_START
-		if right.get_float(&"grip") > 0.6: bits |= PAD_TRIANGLE
+		var grip_closed := right.get_float(&"grip") > 0.6
+		if not grip_closed: grip_triangle_armed = true
+		elif grip_triangle_armed: bits |= PAD_TRIANGLE
+	else:
+		grip_triangle_armed = false
 	for pair in [[left, "left"], [right, "right"]]:
 		# Punches only with an empty hand.
 		# On the cinema screen of an in-game scene (not a demo, not a menu), a punch is still a

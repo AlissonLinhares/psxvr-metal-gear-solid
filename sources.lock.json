@@ -213,7 +213,11 @@
         "patches/mgs-vr-muzzle-flash.patch",
         "patches/mgs-vr-c4-placement.patch",
         "patches/mgs-vr-offscreen-shade.patch",
-        "patches/mgs-vr-mine-centre.patch"
+        "patches/mgs-vr-mine-centre.patch",
+        "patches/mgs-vr-flash-follow.patch",
+        "patches/mgs-vr-fog-view.patch",
+        "patches/mgs-vr-hind-camera.patch",
+        "patches/mgs-vr-wolf-glint.patch"
       ]
     },
     {

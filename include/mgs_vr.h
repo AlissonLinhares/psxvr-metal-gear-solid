@@ -137,8 +137,8 @@ int MgsVrWallHeld(void);
 void MgsVrSetPadSlot(int slot);
 int MgsVrPadSlot(void);
 /*
- * Room-scale: the displacement that brings Snake under the player's head, in one
- * jump (clamped to 1.2 m). Consumed once per pose; collision applies normally.
+ * Room-scale: this frame's part of the jump that brings Snake under the player's head
+ * (at most 1.2 m in all, taken one run-sized step per frame); collision applies normally.
  */
 int MgsVrTakeBodyShift(int *dx, int *dz);
 /* Analog stick bytes (PlayStation convention, 128 = centre, 0 = up/left). */
@@ -185,6 +185,14 @@ int MgsVrTakeUse(void);
  */
 void MgsVrNoteTint(int r, int g, int b, int mode, int time);
 int MgsVrGetTint(unsigned *rgb_mode, int time);
+/*
+ * Sniper Wolf's snowfield fog in VR (takabe/fog.c): the original fog is switched off and the
+ * headset draws its own light black fog (reference.gdshader). start and width are the stage's
+ * fog settings (steps of 256 depth units), sent for reference; width 0 = no fog.
+ * MgsVrGetFog packs start | width << 8 | 1 << 16 (0 = none).
+ */
+void MgsVrSetFog(int start, int width);
+unsigned MgsVrGetFog(void);
 /*
  * Text the game prints next to an object in the world (game/item.c: an item's name, "FULL"),
  * noted each tick with the object's world position; the headset shows it beside the object.

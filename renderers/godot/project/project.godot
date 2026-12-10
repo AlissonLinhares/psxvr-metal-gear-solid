@@ -143,3 +143,10 @@ scaling_3d/mode=2
 scaling_3d/fsr_sharpness=0.8
 textures/default_filters/texture_mipmap_bias=0.5
 environment/defaults/default_clear_color=Color(0, 0, 0, 1)
+
+[shader_globals]
+
+mgs_native_fog={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}

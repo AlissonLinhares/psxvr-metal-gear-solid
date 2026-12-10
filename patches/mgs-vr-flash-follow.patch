@@ -1,0 +1,107 @@
+diff --git a/source/anime/effect/bullet.c b/source/anime/effect/bullet.c
+--- a/source/anime/effect/bullet.c
++++ b/source/anime/effect/bullet.c
+@@ -1,6 +1,9 @@
+ #include "mgstype.h"
+ #include "game/game.h"
+ #include "anime/animconv/anime.h"
++#ifdef MGS_NATIVE
++#include "okajima/bullet.h"
++#endif
+ #include "strcode.h"
+ 
+ /*---------------------------------------------------------------------------*/
+@@ -327,6 +330,9 @@
+ 
+     anm->size_w = (short)(width * an_flash_scale / 100);
+     anm->size_h = (short)(height * an_flash_scale / 100);
++    /* The player's VR flash follows the gun (it was left hanging in the air when running). */
++    if (an_flash_scale != 100 && anm->pre_script)
++        MgsVrMuzzleStep(&anm->pre_script->speed);
+     anime = NewAnime(NULL, 0, anm);
+     anm->size_w = width;
+     anm->size_h = height;
+diff --git a/source/okajima/bullet.c b/source/okajima/bullet.c
+--- a/source/okajima/bullet.c
++++ b/source/okajima/bullet.c
+@@ -698,6 +698,52 @@
+  * sits on the VR muzzle along the barrel, stepped `back` units back towards the shooter, so an
+  * effect drawn that far ahead of the native gun origin lands on the muzzle.
+  */
++/*
++ * VR: where the muzzle was on the last two native frames. A flash is a sprite left in the
++ * world where the shot happened; running, the gun left it hanging in the air behind. The
++ * flash now drifts with the muzzle's step per frame (MgsVrMuzzleStep).
++ */
++static int vr_muzzle_now[3], vr_muzzle_before[3], vr_muzzle_frames;
++
++void MgsVrTrackMuzzle(void)
++{
++    float dir[3];
++    int   pos[3], axis;
++
++    if (!MgsVrAimRay(dir, pos))
++    {
++        vr_muzzle_frames = 0;
++        return;
++    }
++    for (axis = 0; axis < 3; axis++)
++    {
++        vr_muzzle_before[axis] = vr_muzzle_now[axis];
++        vr_muzzle_now[axis] = pos[axis];
++    }
++    if (vr_muzzle_frames < 2)
++        vr_muzzle_frames++;
++}
++
++int MgsVrMuzzleStep(SVECTOR *step)
++{
++    int axis, delta[3];
++
++    *step = DG_ZeroVector;
++    if (vr_muzzle_frames < 2)
++        return 0;
++    for (axis = 0; axis < 3; axis++)
++    {
++        delta[axis] = vr_muzzle_now[axis] - vr_muzzle_before[axis];
++        /* A jump (room-scale step, teleport) is not motion. */
++        if (delta[axis] < -400 || delta[axis] > 400)
++            return 0;
++    }
++    step->vx = (short)delta[0];
++    step->vy = (short)delta[1];
++    step->vz = (short)delta[2];
++    return 1;
++}
++
+ MATRIX *MgsVrMuzzleWorld(MATRIX *world, MATRIX *aimed, int side, int back)
+ {
+     int row;
+diff --git a/source/okajima/bullet.h b/source/okajima/bullet.h
+--- a/source/okajima/bullet.h
++++ b/source/okajima/bullet.h
+@@ -28,6 +28,9 @@
+ /* Size (percent) of the player's muzzle flashes at the VR gun, right before the eyes. */
+ #define MGS_VR_FLASH_SCALE 35
+ MATRIX *MgsVrMuzzleWorld(MATRIX *world, MATRIX *aimed, int side, int back);
++/* Called once per gameplay frame (game/camera.c); the step is the muzzle's motion per frame. */
++void MgsVrTrackMuzzle(void);
++int MgsVrMuzzleStep(SVECTOR *step);
+ #endif
+ 
+ #endif // __MGS_OKAJIMA_BULLET_H__
+diff --git a/source/game/camera.c b/source/game/camera.c
+--- a/source/game/camera.c
++++ b/source/game/camera.c
+@@ -1430,6 +1430,11 @@
+ 
+ static void FirstPersonUpdate(int shake)
+ {
++    extern void MgsVrTrackMuzzle(void);
++
++    /* VR: the muzzle's motion per frame, for the flashes of the player's shots. */
++    if (MgsVrEnabled())
++        MgsVrTrackMuzzle();
+     if (FirstPersonTortureView())
+         return;
+     /* The rest of Ocelot's torture keeps the original cameras (cinema screen), never this view. */

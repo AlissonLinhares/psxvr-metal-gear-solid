@@ -43,6 +43,33 @@ int main(void)
     MgsVrSetPose(&pose);
     assert(MgsVrStickBytes(&lx, &ly) && lx == 128 && ly == 255);
 
+    /* Room-scale jump: asked once, taken a run step per frame, capped at 1.2 m in all. */
+    {
+        int dx = 0, dz = 0, steps = 0, total = 0;
+
+        pose = Pose(0.0f, 0.0f, 1.0f, 0.0f, 0.0f);
+        pose.flags = MGS_VR_POSE_VALID;
+        pose.shift[0] = 0.0f; pose.shift[1] = 3000.0f;
+        MgsVrSetPose(&pose);
+        pose.shift[1] = 0.0f;
+        while (MgsVrTakeBodyShift(&dx, &dz))
+        {
+            assert(dx == 0 && dz > 0 && dz <= 100);
+            total += dz;
+            ++steps;
+            MgsVrSetPose(&pose);
+        }
+        assert(steps == 12 && total == 1200);
+        /* The stick walking drops the rest of a jump. */
+        pose.shift[1] = 500.0f;
+        MgsVrSetPose(&pose);
+        assert(MgsVrTakeBodyShift(&dx, &dz) && dz == 100);
+        pose.shift[1] = 0.0f;
+        pose.flags |= MGS_VR_STICK_ACTIVE;
+        MgsVrSetPose(&pose);
+        assert(!MgsVrTakeBodyShift(&dx, &dz));
+    }
+
     /* Grenade arc: only with the lob flag, rounded and clamped to a hand throw. */
     {
         int from[3], step[3];

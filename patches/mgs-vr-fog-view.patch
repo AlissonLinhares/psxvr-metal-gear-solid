@@ -1,0 +1,133 @@
+diff --git a/source/takabe/fog.c b/source/takabe/fog.c
+--- a/source/takabe/fog.c
++++ b/source/takabe/fog.c
+@@ -3,9 +3,23 @@
+ #include "libdg/libdg.h"
+ #include "game/game.h"
+ #include "takabe/thing.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#include <string.h>
++
++/*
++ * VR fog change applies to Sniper Wolf's snowfield (s12a) only; every other fog stage keeps
++ * the original fog exactly.
++ */
++int MgsVrSnowFog;
++#endif
+ 
+ extern void s12c_800D497C(int, int);
+ extern void s12c_800D4AB4(int);
++#ifdef MGS_NATIVE
++extern short *s12c_800DAA40;
++extern short *s12c_800DAA4C;
++#endif
+ 
+ extern void FogSortChanl_800D4E98(DG_CHANL *chanl, int idx);
+ extern void FogBoundChanl_800D5500(DG_CHANL *chanl, int idx);
+@@ -46,10 +60,29 @@ static void Act(Work *work)
+     scale = work->scale;
+     scale += (255 - scale) * (GM_Camera.zoom - 360) / 3640;
+     s12c_800D4AB4(scale);
++#ifdef MGS_NATIVE
++    /*
++     * VR snowfield: the original fog is off (the fog table reads all zeros, whatever the zoom),
++     * so the scene, the far field and the PSG1 scope stay visible. The headset lays its own
++     * light black fog over the view instead (reference.gdshader), the same for every camera.
++     */
++    MgsVrSnowFog = MgsVrEnabled() && strcmp(GM_GetArea(0), "s12a") == 0;
++    if (MgsVrSnowFog)
++    {
++        MgsVrSetFog(work->scale, s12c_800DA42C);
++        s12c_800DAA4C = s12c_800DAA40;
++    }
++    else
++        MgsVrSetFog(0, 0);
++#endif
+ }
+ 
+ static void Die(Work *work)
+ {
++#ifdef MGS_NATIVE
++    MgsVrSnowFog = 0;
++    MgsVrSetFog(0, 0);
++#endif
+     DG_SetChanlSystemUnits(DG_BOUND_CHANL, work->old_bound);
+     DG_SetChanlSystemUnits(DG_TRANS_CHANL, work->old_trans);
+     DG_SetChanlSystemUnits(DG_SHADE_CHANL, work->old_shade);
+diff --git a/source/takabe/libdg2.c b/source/takabe/libdg2.c
+--- a/source/takabe/libdg2.c
++++ b/source/takabe/libdg2.c
+@@ -11,6 +11,25 @@
+ #ifdef MGS_GODOT_SCENE
+ #include "mgs_godot_scene.h"
+ #endif
++#if defined(MGS_NATIVE) && defined(MGS_GODOT_SCENE)
++#include "mgs_vr.h"
++
++/*
++ * VR, Sniper Wolf's snowfield only (s12a; fog.c sets MgsVrSnowFog and switches the fog table
++ * to zeros there). The headset sees far more than the native frame, which also narrows to the
++ * PSG1 scope. The fog passes reuse a face's colour byte for its fog depth, and only faces drawn
++ * in the native frame get their colour back: faces of retained objects outside it, or cut at
++ * its edges, kept depth bytes as colours, so floor tiles flashed black and bright as the head
++ * moved. In VR every retained object goes through the whole fog pass every frame, and faces at
++ * the frame edges are kept.
++ */
++extern int MgsVrSnowFog;
++
++static int FogVrRetained(DG_OBJS *objs)
++{
++    return MgsVrSnowFog && MgsGodotRetainObjects(objs);
++}
++#endif
+ 
+ // Modified versions of functions from libdg
+ 
+@@ -1498,6 +1517,9 @@ void FogTransChanl_800D63B0(DG_CHANL *chanl, int idx)
+     DG_MDL   *pMdl;
+     DG_OBJ   *pParent;
+     short     uVar1;
++#if defined(MGS_NATIVE) && defined(MGS_GODOT_SCENE)
++    int       vr_fog;
++#endif
+ 
+     DG_Clip(&chanl->clip_rect, chanl->screen);
+ 
+@@ -1518,6 +1540,9 @@ void FogTransChanl_800D63B0(DG_CHANL *chanl, int idx)
+ 
+         pObj = pObjs->objs;
+         uVar5 = !(pObjs->flag & DG_FLAG_GBOUND);
++#if defined(MGS_NATIVE) && defined(MGS_GODOT_SCENE)
++        vr_fog = FogVrRetained(pObjs);
++#endif
+ 
+         for (models = pObjs->n_models; models > 0; pObj++, models--)
+         {
+@@ -1556,6 +1581,13 @@ void FogTransChanl_800D63B0(DG_CHANL *chanl, int idx)
+             {
+                 pScratchpad[0xff] |= 4;
+             }
++#if defined(MGS_NATIVE) && defined(MGS_GODOT_SCENE)
++            if (vr_fog)
++            {
++                /* No edge culling, and the fog depth of every vertex is stored. */
++                pScratchpad[0xff] = (pScratchpad[0xff] & ~1) | 2;
++            }
++#endif
+ 
+             s12c_800D6020(pObj, idx);
+         }
+@@ -2013,7 +2045,11 @@ void FogShadeChanl_800D6A04(DG_CHANL *chanl, int index)
+                 {
+                     if (obj->bound_mode != 0 || (retained && obj->packs[index]))
+                     {
+-                        if (!(obj->bound_mode & 0x4))
++                        if (!(obj->bound_mode & 0x4)
++#if defined(MGS_NATIVE) && defined(MGS_GODOT_SCENE)
++                            && !(retained && FogVrRetained(objs))
++#endif
++                           )
+                         {
+                             if (!(obj->bound_mode & bound_index))
+                             {

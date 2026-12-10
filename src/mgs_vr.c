@@ -5,6 +5,17 @@
 #include <string.h>
 
 #define VR_PI 3.14159265358979323846f
+/*
+ * Room-scale jumps: the renderer asks once for the whole way under the player's head; the
+ * game takes it in steps no longer than a run step, one per frame, so the normal near-wall
+ * collision (game/control.c CheckNear) handles every step. One long step only had its first
+ * wall checked: at corners Snake ended inside the second wall and got stuck there.
+ */
+#define VR_SHIFT_STEP 100.0f
+/* A jump never goes further than this (1.2 m). */
+#define VR_SHIFT_MAX 1200.0f
+/* Poses a jump may wait for the game to take it before the rest is dropped. */
+#define VR_SHIFT_MAX_AGE 45
 
 static int enabled;
 static MgsVrPose pose;
@@ -12,7 +23,8 @@ static unsigned view_flags;
 static int view_eye[3];
 static int view_facing[2];
 static int pad_slot;
-static int shift_pending;
+static float shift_left[2];
+static int shift_age;
 static int body[3];
 static unsigned held_instance;
 static unsigned events;
@@ -82,7 +94,23 @@ void MgsVrSetPose(const MgsVrPose *next)
     }
     if (pose.forward[0] * pose.forward[0] + pose.forward[2] * pose.forward[2] < 1e-6f)
         pose.flags &= ~MGS_VR_POSE_VALID;
-    shift_pending = pose.flags != 0 && (pose.shift[0] != 0.0f || pose.shift[1] != 0.0f);
+    /*
+     * Room-scale: a new jump replaces what is left of the last one. The stick walking, an
+     * invalid pose or a jump left over for too long (menus, pauses) drop the rest.
+     */
+    if (pose.flags != 0 && (pose.shift[0] != 0.0f || pose.shift[1] != 0.0f))
+    {
+        float length = sqrtf(pose.shift[0] * pose.shift[0] + pose.shift[1] * pose.shift[1]);
+        float keep = length > VR_SHIFT_MAX ? VR_SHIFT_MAX / length : 1.0f;
+
+        shift_left[0] = pose.shift[0] * keep;
+        shift_left[1] = pose.shift[1] * keep;
+        shift_age = 0;
+    }
+    else if (pose.flags == 0 || (pose.flags & MGS_VR_STICK_ACTIVE) || ++shift_age > VR_SHIFT_MAX_AGE)
+    {
+        shift_left[0] = shift_left[1] = 0.0f;
+    }
     events |= pose.flags & (MGS_VR_MAG_EJECT | MGS_VR_MAG_INSERT | MGS_VR_PUNCHED);
     if (pose.flags & MGS_VR_THROW)
         throw_frames = 20;
@@ -177,30 +205,27 @@ unsigned MgsVrTakeEvents(void)
     return taken;
 }
 
-/*
- * Room-scale jumps: the whole way under the player's head in one frame (the renderer asks
- * once and waits for him to land). Collision still decides: a step this long is checked as a
- * segment against the walls (game/control.c CheckCollide), so he cannot pass through one.
- */
-#define VR_SHIFT_STEP 1200.0f
-
 int MgsVrTakeBodyShift(int *dx, int *dz)
 {
     float x, z, length;
 
-    if (!enabled || !shift_pending)
+    if (!enabled)
         return 0;
-    shift_pending = 0;
-    x = pose.shift[0];
-    z = pose.shift[1];
+    x = shift_left[0];
+    z = shift_left[1];
     length = sqrtf(x * x + z * z);
     if (length < 1.0f)
+    {
+        shift_left[0] = shift_left[1] = 0.0f;
         return 0;
+    }
     if (length > VR_SHIFT_STEP)
     {
         x *= VR_SHIFT_STEP / length;
         z *= VR_SHIFT_STEP / length;
     }
+    shift_left[0] -= x;
+    shift_left[1] -= z;
     if (dx)
         *dx = (int)lrintf(x);
     if (dz)
@@ -506,6 +531,20 @@ int MgsVrGetTint(unsigned *rgb_mode, int time)
         return 0;
     *rgb_mode = tint_value;
     return 1;
+}
+
+static unsigned fog_value;
+
+void MgsVrSetFog(int start, int width)
+{
+    start = start < 0 ? 0 : start > 255 ? 255 : start;
+    width = width < 0 ? 0 : width > 255 ? 255 : width;
+    fog_value = width > 0 ? (unsigned)start | ((unsigned)width << 8) | (1u << 16) : 0u;
+}
+
+unsigned MgsVrGetFog(void)
+{
+    return fog_value;
 }
 
 /* Object labels noted by game/item.c; an entry not noted in the last tick is gone. */

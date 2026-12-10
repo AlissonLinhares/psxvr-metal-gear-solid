@@ -1,0 +1,29 @@
+diff --git a/source/okajima/wolf/unknown.c b/source/okajima/wolf/unknown.c
+--- a/source/okajima/wolf/unknown.c
++++ b/source/okajima/wolf/unknown.c
+@@ -6,6 +6,9 @@
+ #include "okajima/blood.h"
+ #include "okajima/bullet.h"
+ #include "weapon/weapon.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ #define TARGET_FLAG    ( TARGET_AVAIL | TARGET_POWER | TARGET_SEEK )
+ 
+@@ -287,6 +290,15 @@ void s12a_wolf2_800CF2C4(Wolf2Work *work)
+         return;
+     }
+ 
++#ifdef MGS_NATIVE
++    /*
++     * VR: the red glint marking Wolf's scope (two 2x2 tiles) reads as stray red squares in the
++     * headset, where the player looks for her directly; it stays hidden.
++     */
++    if (MgsVrEnabled())
++        DG_InvisiblePrim(work->f7E0);
++    else
++#endif
+     DG_VisiblePrim(work->f7E0);
+     DG_VisiblePrim(work->lsight_prim);
+ 

@@ -4,6 +4,16 @@ render_mode unshaded, fog_disabled;
 #include "reference_packet.gdshaderinc"
 #include "reference_order.gdshaderinc"
 varying vec4 affine_shade;
+// Sniper Wolf's snowfield in VR (takabe/fog.c turns the original fog off there): a light
+// black fog, the same for every camera (eyes and PSG1 scope), so the far field stays visible.
+// x where it starts, y where it is fullest (Godot units = 1000 native units), z 1 when on,
+// w the most it darkens (0..1). Set by vr_rig.gd.
+global uniform vec4 mgs_native_fog;
+
+float native_fog(float depth) {
+    if (mgs_native_fog.z < 0.5) return 0.0;
+    return smoothstep(mgs_native_fog.x, max(mgs_native_fog.y, mgs_native_fog.x + 0.001), depth) * mgs_native_fog.w;
+}
 
 void vertex() {
     POSITION = native_ordered_position(VERTEX, MODELVIEW_MATRIX, PROJECTION_MATRIX);
@@ -24,6 +34,7 @@ void fragment() {
     // the lit look; discarding it erased heads, chests and arms in cutscenes.
     if (texel.a < 0.5) discard;
     vec3 shade = affine_shade.rgb / affine_shade.a;
+    shade *= 1.0 - native_fog(-VERTEX.z);
     vec3 encoded = clamp(texel.rgb * shade, 0.0, 1.0);
     if (quantize_color) {
         vec3 tex5 = floor(texel.rgb * 31.0 + 0.5);
