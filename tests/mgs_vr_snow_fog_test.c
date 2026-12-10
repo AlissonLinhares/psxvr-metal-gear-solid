@@ -1,6 +1,7 @@
 /*
  * VR stage fog (takabe/fog.c): switching the original fog off (the headset draws a light one)
- * must change Sniper Wolf's snowfield (s12a) only. Every other fog stage, and the game without VR, keeps the original fog exactly:
+ * must change the snowfield (s12a Sniper Wolf, s12b, s12c) only. Every other fog stage, and
+ * the game without VR, keeps the original fog exactly:
  * the same fog scale from the zoom, the same fog table, and no fog sent to the headset.
  */
 #include "mgs_native.h"
@@ -75,7 +76,8 @@ static void ExpectOriginal(const char *where, int vr, int zoom)
 
 int main(void)
 {
-    static const char *other_fog_stages[] = {"s11c", "s12b", "s12c", "s14e", "s19b", "s19br"};
+    static const char *other_fog_stages[] = {"s11c", "s14e", "s19b", "s19br"};
+    static const char *snowfield[] = {"s12a", "s12b", "s12c"};
     static const int   zooms[] = {320, 900, 3000, 3600};
     unsigned           i, z;
     Work              *work;
@@ -86,8 +88,17 @@ int main(void)
             ExpectOriginal(other_fog_stages[i], 1, zooms[z]);
             ExpectOriginal(other_fog_stages[i], 0, zooms[z]);
         }
-    for (z = 0; z < sizeof(zooms) / sizeof(zooms[0]); ++z)
-        ExpectOriginal("s12a", 0, zooms[z]);
+    for (i = 0; i < sizeof(snowfield) / sizeof(snowfield[0]); ++i)
+        for (z = 0; z < sizeof(zooms) / sizeof(zooms[0]); ++z)
+            ExpectOriginal(snowfield[i], 0, zooms[z]);
+
+    /* Every snowfield part in VR (s12b and s12c follow Wolf's death): original fog off. */
+    for (i = 0; i < sizeof(snowfield) / sizeof(snowfield[0]); ++i)
+        for (z = 0; z < sizeof(zooms) / sizeof(zooms[0]); ++z) {
+            work = Frame(snowfield[i], 1, zooms[z]);
+            assert(MgsVrSnowFog && s12c_800DAA4C == s12c_800DAA40 && MgsVrGetFog() != 0);
+            Die(work);
+        }
 
     /* Snowfield in VR: original fog off (zero table), "fog on" goes to the headset. */
     gcl_s = 40;
@@ -104,10 +115,10 @@ int main(void)
     Die(work);
     assert(!MgsVrSnowFog && MgsVrGetFog() == 0);
 
-    /* Leaving the snowfield for another fog stage while the actor lives: back to the original. */
+    /* Another fog stage while the actor lives: back to the original. */
     work = Frame("s12a", 1, 320);
     assert(MgsVrSnowFog);
-    snprintf(stage, sizeof(stage), "%s", "s12b");
+    snprintf(stage, sizeof(stage), "%s", "s14e");
     Act(work);
     assert(!MgsVrSnowFog && s12c_800DAA4C == s12c_800DAA44 - table_scale);
     Die(work);
@@ -118,6 +129,6 @@ int main(void)
     MgsVrSetFog(100, 0);
     assert(MgsVrGetFog() == 0);
 
-    puts("VR snowfield fog changes only s12a in VR; other stages keep the original fog.");
+    puts("VR snowfield fog changes only s12a-s12c in VR; other stages keep the original fog.");
     return 0;
 }

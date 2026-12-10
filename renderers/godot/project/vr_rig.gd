@@ -406,7 +406,7 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		torture_active = (native_flags & VIEW_GAMEPLAY) != 0 and (native_flags & VIEW_TORTURE) != 0
 		# Whole-screen flash and texts beside objects, read in any view (shown in gameplay only).
 		overlays.read_state(payload, 404)
-		# Sniper Wolf's snowfield: the game's fog is off, reference.gdshader draws a light one.
+		# Snowfield (s12a-s12c): the game's fog is off, reference.gdshader draws a light one.
 		var fog := payload.decode_u32(588) if payload.size() >= 592 else 0
 		if fog != native_fog:
 			native_fog = fog

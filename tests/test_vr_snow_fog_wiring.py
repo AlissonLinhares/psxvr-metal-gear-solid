@@ -1,6 +1,6 @@
 """VR snowfield fog: the native side, the wire and the Godot shader must agree.
 
-In VR on Sniper Wolf's snowfield (s12a) the game's own fog is switched off (takabe/fog.c)
+In VR on the snowfield (s12a Sniper Wolf, s12b, s12c) the game's own fog is switched off (takabe/fog.c)
 and the headset draws a light black fog instead, the same for every camera: the eyes and the
 PSG1 scope see the far field. The game sends "fog on" at byte 588 of the VR state; vr_rig.gd
 turns it into the global shader parameter mgs_native_fog read by reference.gdshader.
@@ -69,7 +69,9 @@ class WiringTest(unittest.TestCase):
 
     def test_snowfield_only_original_fog_off(self):
         fog = read(TAKABE / "fog.c")
-        self.assertIn('strcmp(GM_GetArea(0), "s12a") == 0', fog)
+        for area in ("s12a", "s12b", "s12c"):
+            self.assertIn(f'strcmp(area, "{area}") == 0', fog)
+        self.assertIn("MgsVrSnowFog = MgsVrEnabled() && MgsVrSnowfield();", fog)
         self.assertIn("s12c_800DAA4C = s12c_800DAA40;", fog)
         # The fog renderer's VR pass (stable floor tiles) follows the same snowfield switch.
         libdg2 = read(TAKABE / "libdg2.c")

@@ -186,7 +186,7 @@ int MgsVrTakeUse(void);
 void MgsVrNoteTint(int r, int g, int b, int mode, int time);
 int MgsVrGetTint(unsigned *rgb_mode, int time);
 /*
- * Sniper Wolf's snowfield fog in VR (takabe/fog.c): the original fog is switched off and the
+ * Snowfield fog in VR (s12a-s12c, takabe/fog.c): the original fog is switched off and the
  * headset draws its own light black fog (reference.gdshader). start and width are the stage's
  * fog settings (steps of 256 depth units), sent for reference; width 0 = no fog.
  * MgsVrGetFog packs start | width << 8 | 1 << 16 (0 = none).

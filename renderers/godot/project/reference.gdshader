@@ -4,7 +4,7 @@ render_mode unshaded, fog_disabled;
 #include "reference_packet.gdshaderinc"
 #include "reference_order.gdshaderinc"
 varying vec4 affine_shade;
-// Sniper Wolf's snowfield in VR (takabe/fog.c turns the original fog off there): a light
+// The snowfield in VR (s12a-s12c; takabe/fog.c turns the original fog off there): a light
 // black fog, the same for every camera (eyes and PSG1 scope), so the far field stays visible.
 // x where it starts, y where it is fullest (Godot units = 1000 native units), z 1 when on,
 // w the most it darkens (0..1). Set by vr_rig.gd.

@@ -1,7 +1,7 @@
 diff --git a/source/takabe/fog.c b/source/takabe/fog.c
 --- a/source/takabe/fog.c
 +++ b/source/takabe/fog.c
-@@ -3,9 +3,23 @@
+@@ -3,9 +3,31 @@
  #include "libdg/libdg.h"
  #include "game/game.h"
  #include "takabe/thing.h"
@@ -10,10 +10,18 @@ diff --git a/source/takabe/fog.c b/source/takabe/fog.c
 +#include <string.h>
 +
 +/*
-+ * VR fog change applies to Sniper Wolf's snowfield (s12a) only; every other fog stage keeps
-+ * the original fog exactly.
++ * VR fog change applies to the snowfield only (s12a: Sniper Wolf, s12b and s12c: the fields
++ * around it, where the game goes after her death); every other fog stage keeps the original
++ * fog exactly.
 + */
 +int MgsVrSnowFog;
++
++static int MgsVrSnowfield(void)
++{
++    const char *area = GM_GetArea(0);
++
++    return strcmp(area, "s12a") == 0 || strcmp(area, "s12b") == 0 || strcmp(area, "s12c") == 0;
++}
 +#endif
  
  extern void s12c_800D497C(int, int);
@@ -25,7 +33,7 @@ diff --git a/source/takabe/fog.c b/source/takabe/fog.c
  
  extern void FogSortChanl_800D4E98(DG_CHANL *chanl, int idx);
  extern void FogBoundChanl_800D5500(DG_CHANL *chanl, int idx);
-@@ -46,10 +60,29 @@ static void Act(Work *work)
+@@ -46,10 +68,29 @@ static void Act(Work *work)
      scale = work->scale;
      scale += (255 - scale) * (GM_Camera.zoom - 360) / 3640;
      s12c_800D4AB4(scale);
@@ -35,7 +43,7 @@ diff --git a/source/takabe/fog.c b/source/takabe/fog.c
 +     * so the scene, the far field and the PSG1 scope stay visible. The headset lays its own
 +     * light black fog over the view instead (reference.gdshader), the same for every camera.
 +     */
-+    MgsVrSnowFog = MgsVrEnabled() && strcmp(GM_GetArea(0), "s12a") == 0;
++    MgsVrSnowFog = MgsVrEnabled() && MgsVrSnowfield();
 +    if (MgsVrSnowFog)
 +    {
 +        MgsVrSetFog(work->scale, s12c_800DA42C);
@@ -66,7 +74,7 @@ diff --git a/source/takabe/libdg2.c b/source/takabe/libdg2.c
 +#include "mgs_vr.h"
 +
 +/*
-+ * VR, Sniper Wolf's snowfield only (s12a; fog.c sets MgsVrSnowFog and switches the fog table
++ * VR, the snowfield only (s12a-s12c; fog.c sets MgsVrSnowFog and switches the fog table
 + * to zeros there). The headset sees far more than the native frame, which also narrows to the
 + * PSG1 scope. The fog passes reuse a face's colour byte for its fog depth, and only faces drawn
 + * in the native frame get their colour back: faces of retained objects outside it, or cut at
