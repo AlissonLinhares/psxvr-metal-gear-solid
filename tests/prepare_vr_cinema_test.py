@@ -14,7 +14,7 @@ def main() -> None:
     args = parser.parse_args()
     source = (ROOT / "vendor/mgs/source/game/camera.c").read_text(encoding="utf-8")
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(definition(source, "HidingPlaceCamera") + "\n" + definition(source, "FirstPersonGameplayActive") + "\n", encoding="utf-8")
+    args.output.write_text(definition(source, "HidingPlaceCamera") + "\n" + definition(source, "FollowingCutInCamera") + "\n" + definition(source, "FirstPersonGameplayActive") + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

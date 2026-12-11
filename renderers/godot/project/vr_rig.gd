@@ -915,9 +915,13 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 			if controller.get_float(&"trigger") > 0.6 or controller.get_float(&"grip") > 0.6: bits |= PAD_START
 	var a := _pressed(right, &"ax_button")
 	var b := _pressed(right, &"by_button")
-	wall_hold = gameplay and a
+	# A held in gameplay keeps the wall press until A is let go, also through a camera switch
+	# that shows the cinema screen for a moment (the blast furnace ledge corner, s13a): losing
+	# the press there grew Snake's collision back and the walls pushed him into the lava.
+	# While it stays held, A is not Circle.
+	wall_hold = a and (gameplay or wall_hold)
 	if not gameplay:
-		if a: bits |= PAD_CIRCLE
+		if a and not wall_hold: bits |= PAD_CIRCLE
 		if b: bits |= PAD_CROSS
 		# Cutscenes (native demos): any button skips.
 		if native_flags & VIEW_CUTSCENE and not _flat_menu():

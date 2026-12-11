@@ -113,14 +113,40 @@ int main(void)
     assert(!FirstPersonGameplayActive());
     /* The camera behind a truck is played; a script camera above it is not. */
     Reset();
+    GM_CameraList[3].field_10_param1 = 1;
+    GM_CameraList[5].field_10_param1 = 1;
     GM_GameStatus = STATE_BEHIND_CAMERA | STATE_CUT_IN;
     dword_800ABA90 = 8;
     assert(FirstPersonGameplayActive());
     dword_800ABA90 = 8 | 0x20;
     assert(!FirstPersonGameplayActive());
+    /* Blast furnace ledge corner (s13a): a map camera zone below the wall press camera
+     * switching in, or a script taking the pad, keeps the corner camera played. */
     Reset();
+    GM_GameStatus = STATE_BEHIND_CAMERA | STATE_CUT_IN | STATE_PADRELEASE;
+    dword_800ABA90 = 8 | 2;
+    assert(FirstPersonGameplayActive());
+    GM_GameStatus = STATE_BEHIND_CAMERA;
+    GM_Camera.flag = 2;
+    assert(FirstPersonGameplayActive());
+    Reset();
+    GM_CameraList[3].field_10_param1 = 1;
     GM_GameStatus = STATE_CUT_IN;
     dword_800ABA90 = 8;
+    assert(!FirstPersonGameplayActive());
+    /* Blast furnace ledge (s13a): its map camera follows Snake (param1 0) as a cut-in; played. */
+    Reset();
+    GM_GameStatus = STATE_CUT_IN;
+    dword_800ABA90 = 2;
+    GM_CameraList[1].trg.pad = 3;
+    assert(FirstPersonGameplayActive());
+    vr = 0;
+    assert(!FirstPersonGameplayActive());
+    vr = 1;
+    GM_GameStatus = STATE_CUT_IN | STATE_PADRELEASE;
+    assert(!FirstPersonGameplayActive());
+    GM_GameStatus = STATE_CUT_IN;
+    GM_PlayerStatus = PLAYER_PAD_OFF;
     assert(!FirstPersonGameplayActive());
     /* Heliport truck: map camera 2 set as a cut-in without alert mask. */
     Reset();
@@ -174,6 +200,7 @@ int main(void)
     assert(!FirstPersonGameplayActive());
     /* Hind fight: the cut-in map cameras by the roof railings stay first person. */
     Reset();
+    GM_CameraList[2].field_10_param1 = 1;
     GM_GameStatus = STATE_CUT_IN;
     dword_800ABA90 = 1 << 2;
     GM_CameraList[2].trg.pad = 3;

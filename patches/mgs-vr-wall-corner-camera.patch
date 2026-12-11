@@ -1,0 +1,71 @@
+diff --git a/source/game/camera.c b/source/game/camera.c
+--- a/source/game/camera.c
++++ b/source/game/camera.c
+@@ -1267,6 +1267,21 @@
+     return 0;
+ }
+ 
++/*
++ * The map camera now in use follows Snake at a fixed angle (field_10_param1 0, like the
++ * blast furnace ledge camera in s13a, entered from its map zone and set as a cut-in). A
++ * camera that tracks the player is played, never a cinematic shot: VR stays first person.
++ */
++static int FollowingCutInCamera(void)
++{
++    int index;
++
++    for (index = 7; index >= 0; index--)
++        if (dword_800ABA90 & (1 << index))
++            return GM_CameraList[index].field_10_param1 == 0;
++    return 0;
++}
++
+ /* Set by takabe/rasen.c to its stairwell camera callback. */
+ TGMCameraFunc MgsRasenCamera;
+ /* Set by kojo/hind.c while the Hind boss actor lives. */
+@@ -1282,6 +1297,16 @@
+     if (GM_GameStatus & (STATE_DEMO | STATE_PADDEMO | STATE_GAME_OVER))
+         return 0;
+     /*
++     * VR: the wall press corner camera (GM_CheckBehindCamera) only runs while Snake presses
++     * against a wall, which is played. At the blast furnace ledge (s13a) a stage camera zone
++     * switched in over it and the cinema screen flashed for a moment; the wall button then
++     * stopped holding the press and Snake fell into the lava. Stay in first person while the
++     * corner camera is the one shown (a script camera above it, slots 4-7, still takes over).
++     */
++    if (MgsVrEnabled() && (GM_GameStatus & STATE_BEHIND_CAMERA) && (dword_800ABA90 & 0xF8) == 8 &&
++        GM_Camera.first_person == 0)
++        return 1;
++    /*
+      * In-game cinematics: script cut-in cameras (the elevator ride in the Dock, cut-aways) and
+      * moments where the script takes the pad from the player ("pad -r"). They keep the
+      * original camera, which VR shows on the cinema screen like a cutscene.
+@@ -1314,7 +1339,7 @@
+      * above it) is played, not watched: first person, whatever its cut-in bit says.
+      */
+     if ((GM_GameStatus & STATE_CUT_IN) && !(MgsVrEnabled() && !(GM_PlayerStatus & PLAYER_PAD_OFF) &&
+-        (((GM_GameStatus & STATE_BEHIND_CAMERA) && (dword_800ABA90 & 0xF8) == 8) || HidingPlaceCamera())))
++        (((GM_GameStatus & STATE_BEHIND_CAMERA) && (dword_800ABA90 & 0xF8) == 8) || HidingPlaceCamera() || FollowingCutInCamera())))
+         return 0;
+     /* Crawling through a duct: its native view is already Snake's own; VR plays it too. */
+     if (GM_Camera.first_person != 0 && (GM_PlayerStatus & PLAYER_INTRUDE) && MgsVrEnabled())
+@@ -1449,6 +1474,19 @@
+     if (FirstPersonTortureView())
+         return;
+     /* The rest of Ocelot's torture keeps the original cameras (cinema screen), never this view. */
++    /* VR: log each switch between first person and the cinema screen, with the state behind it. */
++    if (MgsVrEnabled())
++    {
++        static int was_active = -1;
++        int        active = FirstPersonGameplayActive();
++
++        if (active != was_active)
++        {
++            printf("[%d]MGS_VR first person %d status %x flag %x events %x player %x\n", GV_Time, active,
++                (unsigned)GM_GameStatus, (unsigned)GM_Camera.flag, (unsigned)dword_800ABA90, (unsigned)GM_PlayerStatus);
++            was_active = active;
++        }
++    }
+     if (MgsVrTortureScene(GV_Time) || !FirstPersonGameplayActive())
+     {
+         first_person_pad_latched = 0;
