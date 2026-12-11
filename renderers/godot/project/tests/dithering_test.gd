@@ -2,7 +2,8 @@ extends SceneTree
 
 const Renderer = preload("res://renderer.gd")
 const MATRIX = [-4, 0, -3, 1, 2, -2, 3, -1, -3, 1, -4, 0, 3, -1, 2, -2]
-var cases := [["", ""], ["1", "0.5"], ["1", "1.3"], ["1", "1.4"], ["0", "1.3"]]
+# [dithering, pattern scale, smooth colour gradients]
+var cases := [["", "", ""], ["1", "0.5", ""], ["1", "1.3", ""], ["1", "1.4", ""], ["0", "1.3", ""], ["1", "", "1"], ["0", "", "1"]]
 var renderer: RefCounted
 var failures: Array[String] = []
 var current: Array
@@ -27,12 +28,13 @@ func run() -> void:
 func next_case() -> void:
 	if cases.is_empty():
 		for failure in failures: push_error(failure)
-		if failures.is_empty(): print("PASS: native and WORLD dithering defaults, disable and fractional pattern sizes")
+		if failures.is_empty(): print("PASS: native and WORLD dithering defaults, disable, fractional pattern sizes and smooth colour")
 		quit(0 if failures.is_empty() else 1)
 		return
 	current = cases.pop_front()
 	OS.set_environment("MGS_GODOT_DITHERING", current[0])
 	OS.set_environment("MGS_GODOT_DITHER_SCALE", current[1])
+	OS.set_environment("MGS_GODOT_SMOOTH_COLOR", current[2])
 	renderer = Renderer.new()
 	renderer.render_scale = 2
 	RenderingServer.call_on_render_thread(renderer.initialize.bind(ready))
@@ -71,7 +73,8 @@ func check_pixels(bytes: PackedByteArray, native_scale: int, active: bool, label
 			var dx := int((x + 0.5) / (native_scale * scale)) & 3
 			var dy := int((y + 0.5) / (native_scale * scale)) & 3
 			var offset: int = MATRIX[dy * 4 + dx] if active and current[0] != "0" else 0
-			var expected := 128 if custom else (123 if offset < 0 else 132)
+			# Smooth colour keeps the exact 8-bit 0x80 instead of the 5-bit 123/132 levels.
+			var expected := 128 if custom or current[2] == "1" else (123 if offset < 0 else 132)
 			var address := (y * 2048 + x) * 4
 			if bytes[address] != expected or bytes[address + 1] != expected or bytes[address + 2] != expected:
 				failures.append("%s %s pixel(%d,%d): expected %d, got %s" % [label, current, x, y, expected, bytes.slice(address, address + 4)])

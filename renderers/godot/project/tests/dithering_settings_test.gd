@@ -12,6 +12,7 @@ func _initialize() -> void:
 	var settings := Dithering.new()
 	OS.unset_environment("MGS_GODOT_DITHERING")
 	OS.unset_environment("MGS_GODOT_DITHER_SCALE")
+	OS.unset_environment("MGS_GODOT_SMOOTH_COLOR")
 	check(settings.configure_environment().is_empty() and settings.enabled and settings.pattern_scale == 1.0,
 		"Default environment must preserve original dithering")
 	var original := FileAccess.get_file_as_string("res://.generated/psx.frag.glsl")
@@ -33,5 +34,19 @@ func _initialize() -> void:
 	check(settings.configure_environment().is_empty() and not settings.enabled, "Explicit dithering opt-out ignored")
 	OS.set_environment("MGS_GODOT_DITHERING", "false")
 	check(not settings.configure_environment().is_empty(), "Invalid toggle must fail explicitly")
+	OS.unset_environment("MGS_GODOT_DITHERING")
+	OS.set_environment("MGS_GODOT_SMOOTH_COLOR", "1")
+	check(settings.configure_environment().is_empty() and settings.smooth_color, "Smooth colour opt-in ignored")
+	var smooth := settings.adapt_fragment(original)
+	check(not smooth.is_empty() and smooth != original and smooth.contains("smoothUntextured ? vertexColor.rgb : modColor"),
+		"Smooth colour must route untextured primitives through the 8-bit path")
+	check(smooth.contains("floor(foreground * 255.0 + 0.001) / 255.0"), "Smooth blends must still settle at black")
+	check(smooth.contains("tex5 = floor(texColor.rgb * 31.0 + 0.5)"), "Textured primitives must keep the 5-bit path")
+	OS.set_environment("MGS_GODOT_SMOOTH_COLOR", "0")
+	check(settings.configure_environment().is_empty() and not settings.smooth_color
+		and settings.adapt_fragment(original) == original, "Smooth colour opt-out must preserve the shader")
+	OS.set_environment("MGS_GODOT_SMOOTH_COLOR", "yes")
+	check(not settings.configure_environment().is_empty(), "Invalid smooth colour toggle must fail explicitly")
+	OS.unset_environment("MGS_GODOT_SMOOTH_COLOR")
 	if failures == 0: print("PASS: dithering settings validation and strict shader adaptation")
 	quit(0 if failures == 0 else 1)

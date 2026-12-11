@@ -113,6 +113,24 @@ internal static class LauncherSettingsTest
         var settings = Settings.Load(path);
         Require(settings.GodotDithering && settings.GodotDitherScale == 1m,
             "Existing profiles must retain original dithering and pattern size");
+        Require(settings.GodotSmoothColor == "vr", "Existing profiles must smooth colour gradients only in VR");
+        foreach (string mode in new[] { "vr", "on", "off" })
+        {
+            File.WriteAllText(path, "<Settings><Version>1</Version><GodotSmoothColor>" + mode + "</GodotSmoothColor></Settings>");
+            settings = Settings.Load(path);
+            settings.Save(path);
+            Require(Settings.Load(path).GodotSmoothColor == mode, "Smooth colour mode did not persist: " + mode);
+            foreach (bool vr in new[] { false, true })
+            {
+                var smoothStart = GameLaunch.StartInfo("fixture.exe", "", directory);
+                GameLaunch.ConfigureGodotSmoothColor(smoothStart, settings, vr);
+                string expected = mode == "on" || mode == "vr" && vr ? "1" : "0";
+                Require(smoothStart.EnvironmentVariables["MGS_GODOT_SMOOTH_COLOR"] == expected,
+                    "Smooth colour environment wrong for " + mode + " vr=" + vr);
+            }
+        }
+        File.WriteAllText(path, "<Settings><Version>1</Version><GodotSmoothColor>always</GodotSmoothColor></Settings>");
+        Rejected<ArgumentException>(() => Settings.Load(path), "Invalid smooth colour mode accepted");
         foreach (string scale in new[] { "0.5", "1.0", "1.3", "1.4" })
         {
             File.WriteAllText(path, "<Settings><Version>1</Version><GodotDithering>false</GodotDithering>" +

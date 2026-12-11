@@ -12,6 +12,8 @@ namespace ReIntegral
         private readonly CheckBox sharpText = new CheckBox();
         private readonly CheckBox nativeDithering = new CheckBox();
         private readonly NumericUpDown ditherScale = new NumericUpDown();
+        private readonly ComboBox smoothColor = new ComboBox();
+        private static readonly string[] SmoothColorModes = { "vr", "on", "off" };
         private RendererPackage activeRenderer;
         private RendererPackage SelectedRenderer { get { return (RendererPackage)rendererChoice.SelectedItem; } }
 
@@ -45,12 +47,18 @@ namespace ReIntegral
             ditherScale.Maximum = 4.0m;
             ditherScale.Increment = 0.05m;
             page.Controls.Add(ditherScale);
-            LabelAt(page, "Original-color primitives and materials; custom/PBR materials keep their colors.", 372);
-            AddButton(page.Controls, "Renderer folder", 16, 410, delegate {
+            LabelAt(page, "Smooth color gradients (24-bit, Godot)", 372);
+            smoothColor.SetBounds(310, 368, 160, 26);
+            smoothColor.DropDownStyle = ComboBoxStyle.DropDownList;
+            smoothColor.Items.AddRange(new object[] { "In VR only", "Always", "Off (original)" });
+            smoothColor.SelectedIndex = 0;
+            page.Controls.Add(smoothColor);
+            LabelAt(page, "Original-color primitives and materials; custom/PBR materials keep their colors.", 406);
+            AddButton(page.Controls, "Renderer folder", 16, 444, delegate {
                 Directory.CreateDirectory(Path.Combine(dataDirectory, "renderers"));
                 Guard(delegate { OpenFolder("renderers"); });
             });
-            AddButton(page.Controls, "Refresh", 158, 410, delegate { Guard(delegate { LoadRenderers(SelectedRenderer.Id); }); });
+            AddButton(page.Controls, "Refresh", 158, 444, delegate { Guard(delegate { LoadRenderers(SelectedRenderer.Id); }); });
         }
 
         private void LoadRenderers(string savedId)
@@ -71,6 +79,7 @@ namespace ReIntegral
             sharpText.Enabled = scene;
             nativeDithering.Enabled = selected.Available && selected.IsGodot;
             ditherScale.Enabled = nativeDithering.Enabled && nativeDithering.Checked;
+            smoothColor.Enabled = nativeDithering.Enabled;
             textureCorrection.Enabled = geometryPrecision.Enabled = depthBuffer.Enabled = selected.Available && selected.NativeGraphicsOptions;
             rendererDetails.Text = !selected.Available ? selected.Error : selected.IsCompanion ?
                 "Community presentation renderer. Godot visual mod ZIPs are not loaded; their selections are preserved." : selected.IsGodot && !scene ?

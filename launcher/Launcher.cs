@@ -290,6 +290,7 @@ namespace ReIntegral
             sharpText.Checked = value.GodotSharpText;
             nativeDithering.Checked = value.GodotDithering;
             ditherScale.Value = value.GodotDitherScale;
+            smoothColor.SelectedIndex = Math.Max(0, Array.IndexOf(SmoothColorModes, value.GodotSmoothColor));
             LoadRenderers(value.RendererId);
         }
 
@@ -310,7 +311,7 @@ namespace ReIntegral
                 Frames = frames.Text.Trim(), Advanced = advanced.Text.Replace("\r", " ").Replace("\n", " "),
                 RendererId = SelectedRenderer.Id, GodotLegacyRendering = godotMode.SelectedIndex == 1,
                 GodotSharpText = sharpText.Checked, GodotDithering = nativeDithering.Checked,
-                GodotDitherScale = ditherScale.Value, Mods = mods.ReadMods() };
+                GodotDitherScale = ditherScale.Value, GodotSmoothColor = SmoothColorModes[Math.Max(0, smoothColor.SelectedIndex)], Mods = mods.ReadMods() };
         }
 
         private static string AbsolutePath(string value)
