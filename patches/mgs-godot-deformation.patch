@@ -1,5 +1,5 @@
 diff --git a/source/libdg/loader.c b/source/libdg/loader.c
-index 54829ebad..66f20b634 100644
+index 54829ebad..456c2879e 100644
 --- a/source/libdg/loader.c
 +++ b/source/libdg/loader.c
 @@ -7,6 +7,7 @@
@@ -20,13 +20,43 @@ index 54829ebad..66f20b634 100644
          if ( mdl->parent >= 0 ) LinkModelToParent( mdl, &def->models[ mdl->parent ] );
          mdl++;
      }
-@@ -359,6 +363,9 @@ int DG_LoadInitKmdar( void *buf, int id )
+@@ -341,6 +345,11 @@ int DG_LoadInitKmdar( void *buf, int id )
+     zmd = (DG_ZMD_DEF *)buf;
+     kmd = zmd->kmd;
+     offset = (int)kmd + zmd->vert_offset;
++
++    /* RE:INTEGRAL: KMDs in one ZMD archive may share vertex and index data
++     * (s15a d9e2.z), and LinkModelToParent rewrites that data in place.
++     * Relocate every KMD first, so renderer captures see unlinked data, then
++     * link. Relocation never reads vertex data, so the result is unchanged. */
+     n_kmd = zmd->n_kmd + 1;
+     while ( --n_kmd > 0 )
+     {
+@@ -359,6 +368,27 @@ int DG_LoadInitKmdar( void *buf, int id )
              if ( mdl->nindices != NULL ) mdl->nindices = (u_char *)( (int)mdl->nindices + offset );
              if ( mdl->uvs != NULL ) mdl->uvs = (u_char *)( (int)mdl->uvs + offset );
              if ( mdl->texids != NULL ) mdl->texids = (u_short *)( (int)mdl->texids + offset );
 +#ifdef MGS_GODOT_SCENE
 +            MgsGodotCaptureVertexOwners(def, (int)(mdl - def->models));
 +#endif
++            mdl++;
++        }
++        kmd = (DG_KMDPACK *)mdl;
++    }
++
++    kmd = zmd->kmd;
++    n_kmd = zmd->n_kmd + 1;
++    while ( --n_kmd > 0 )
++    {
++        DG_DEF *def;
++        DG_MDL *mdl;
++        int n_models;
++
++        def = &kmd->def;
++        mdl = def->models;
++        n_models = def->n_x_models;
++        while ( --n_models >= 0 )
++        {
              if ( mdl->parent >= 0 ) LinkModelToParent( mdl, &def->models[ mdl->parent ] );
              mdl++;
          }
