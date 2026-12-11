@@ -128,6 +128,8 @@ func packet_material(entry: Dictionary, original: StandardMaterial3D, identity: 
 	# them and, at the edges of cut-out texels (alpha test), left speckles.
 	if not metadata and quantize and force_original: material.shader = nearest_shader(material.shader)
 	material.set_shader_parameter("albedo_texture", texture_for(identity, false))
+	# Original texture id (the .p name): scrolling shaft walls are matched by it (vr_rig.gd).
+	material.set_shader_parameter("texture_code", identity.get_file().get_basename().hex_to_int())
 	material.set_shader_parameter("shade_texture", entry.shade)
 	material.set_shader_parameter("packet_texture", entry.packets)
 	if entry.has("live_packets") and live_vram != null and not mods.replacements.has(identity) and not mods.materials.get(identity, {}).has("albedo"):

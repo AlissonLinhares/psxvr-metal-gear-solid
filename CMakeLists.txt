@@ -523,6 +523,14 @@ if(BUILD_TESTING)
     add_test(NAME mgs_vr_snow_fog_test COMMAND mgs_vr_snow_fog_test)
     add_test(NAME vr_snow_fog_wiring COMMAND "${Python3_EXECUTABLE}" -m unittest tests.test_vr_snow_fog_wiring)
     set_tests_properties(vr_snow_fog_wiring PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_executable(mgs_vr_tex_scroll_test tests/mgs_vr_tex_scroll_test.c src/mgs_vr.c)
+    target_include_directories(mgs_vr_tex_scroll_test PRIVATE
+        include vendor/mgs/source vendor/mgs/source/include vendor/psyz/psyz/include)
+    target_compile_definitions(mgs_vr_tex_scroll_test PRIVATE __psyz MGS_NATIVE INTEGRAL)
+    target_compile_options(mgs_vr_tex_scroll_test PRIVATE -UNDEBUG)
+    add_test(NAME mgs_vr_tex_scroll_test COMMAND mgs_vr_tex_scroll_test)
+    add_test(NAME vr_tex_scroll_wiring COMMAND "${Python3_EXECUTABLE}" -m unittest tests.test_vr_tex_scroll_wiring)
+    set_tests_properties(vr_tex_scroll_wiring PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     foreach(fork_fixture IN ITEMS smoke_script xa_decoder)
         execute_process(COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/prepare_${fork_fixture}_test.py"

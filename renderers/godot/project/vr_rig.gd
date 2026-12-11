@@ -212,6 +212,8 @@ var native_fog := 0
 const SNOW_FOG_START := 4.0
 const SNOW_FOG_END := 30.0
 const SNOW_FOG_STRENGTH := 0.70
+# Scrolling wall textures last sent by the game (8 x id | offset << 16 | rows << 24), see exchange().
+var native_tex_scroll := PackedInt64Array()
 var hand_previous := {}
 var punch_queue := 0
 var punch_press_until := 0.0
@@ -412,6 +414,25 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 			native_fog = fog
 			RenderingServer.global_shader_parameter_set(&"mgs_native_fog",
 				Vector4(SNOW_FOG_START, SNOW_FOG_END, 1.0 if fog & 0x10000 else 0.0, SNOW_FOG_STRENGTH))
+		# Elevator shafts (cargo elevator fight s14e, tower elevator s11e, ...): the platform
+		# stands still and the game rotates the wall textures in VRAM, so the walls rise. The
+		# prepared textures do not see VRAM; reference_packet.gdshaderinc rotates them instead.
+		var scroll := PackedInt64Array()
+		scroll.resize(8)
+		if payload.size() >= 624:
+			for slot in 8: scroll[slot] = payload.decode_u32(592 + slot * 4)
+		if scroll != native_tex_scroll:
+			native_tex_scroll = scroll
+			# Texture ids, then offset | rows << 8, four slots per global.
+			var ids := PackedInt32Array()
+			var rows := PackedInt32Array()
+			for slot in 8:
+				ids.append(scroll[slot] & 0xffff)
+				rows.append((scroll[slot] >> 16) & 0xffff)
+			RenderingServer.global_shader_parameter_set(&"mgs_tex_scroll_ids0", Vector4i(ids[0], ids[1], ids[2], ids[3]))
+			RenderingServer.global_shader_parameter_set(&"mgs_tex_scroll_ids1", Vector4i(ids[4], ids[5], ids[6], ids[7]))
+			RenderingServer.global_shader_parameter_set(&"mgs_tex_scroll_rows0", Vector4i(rows[0], rows[1], rows[2], rows[3]))
+			RenderingServer.global_shader_parameter_set(&"mgs_tex_scroll_rows1", Vector4i(rows[4], rows[5], rows[6], rows[7]))
 		if torture_active and payload.size() >= 404:
 			torture.set_values(payload.decode_s32(388), payload.decode_s32(392), payload.decode_s32(396), payload.decode_s32(400))
 		if native_flags & VIEW_GAMEPLAY and payload.size() >= 40:

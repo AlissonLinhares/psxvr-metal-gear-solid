@@ -194,6 +194,21 @@ int MgsVrGetTint(unsigned *rgb_mode, int time);
 void MgsVrSetFog(int start, int width);
 unsigned MgsVrGetFog(void);
 /*
+ * Scrolling wall textures (takabe/tex_scrl.c): the cargo elevator fight (s14e), the tower
+ * elevator (s11e) and others keep the platform still and rotate the shaft wall textures in
+ * VRAM a few rows per tick, so the walls seem to rise. The headset draws prepared textures,
+ * not VRAM, so the same rotation is sent and done in the shader (reference_packet.gdshaderinc).
+ * owner is the scrolling actor; id is the texture (StrCode, its .p name); rows is the
+ * rotating height (DG_TEX h: every row but the last). MgsVrTexScrollMove takes one tick's
+ * VRAM moves (speed as tex_scrl.c, template_rows its spare rectangle). Entries go with their
+ * owner. MgsVrGetTexScroll packs id | offset << 16 | rows << 24 per slot, 0 = empty.
+ */
+#define MGS_VR_TEX_SCROLLS 8
+void MgsVrTexScrollAdd(const void *owner, int id, int rows);
+void MgsVrTexScrollMove(const void *owner, int speed, int template_rows);
+void MgsVrTexScrollRemove(const void *owner);
+void MgsVrGetTexScroll(unsigned out[MGS_VR_TEX_SCROLLS]);
+/*
  * Text the game prints next to an object in the world (game/item.c: an item's name, "FULL"),
  * noted each tick with the object's world position; the headset shows it beside the object.
  * style 0 = message rising after a pick-up, 1 = name tag with a leader line.

@@ -25,7 +25,8 @@
  *                   mines: count, then 4 x position (3), nearest to Snake first,
  *                   torture panel (MGS_VR_VIEW_TORTURE): life, life maximum, time left, round length,
  *                   whole-screen flash (rgb | mode << 24), labels: count, then 4 x position (3), colour,
- *                   style, text (24 bytes, NUL-terminated), stage depth fog (start | width << 8 | 1 << 16)
+ *                   style, text (24 bytes, NUL-terminated), stage depth fog (start | width << 8 | 1 << 16),
+ *                   scrolling wall textures: 8 x (texture id | offset << 16 | rows << 24), 0 = empty
  *   Godot -> native: schema, pose flags, head forward (3), move reference (2), stick (2),
  *                   room-scale body shift (2), right-hand aim (3) and muzzle (3), grab facing (2), punch fist (3),
  *                   requests: weapon, item, use item, magazine count (-2 = none),
@@ -56,6 +57,7 @@ typedef struct {
     int32_t label_count;
     MgsVrLabel labels[MGS_VR_LABELS]; /* texts printed beside objects (item names, "FULL") */
     uint32_t fog;                     /* stage depth fog: start | width << 8 | 1 << 16; 0 = none */
+    uint32_t tex_scroll[MGS_VR_TEX_SCROLLS]; /* wall textures rotated in VRAM (takabe/tex_scrl.c) */
 } VrState;
 
 typedef struct {
@@ -74,9 +76,11 @@ typedef struct {
 } VrReply;
 
 /* The reply fills the transport's whole deferred result buffer (32 words). */
-_Static_assert(sizeof(MgsVrLabel) == 44 && sizeof(VrState) == 592 && sizeof(VrReply) == 128, "VR wire layout");
+_Static_assert(sizeof(MgsVrLabel) == 44 && sizeof(VrState) == 624 && sizeof(VrReply) == 128, "VR wire layout");
 /* vr_rig.gd reads the stage fog at byte 588. */
 _Static_assert(offsetof(VrState, fog) == 588, "VR fog offset");
+/* vr_rig.gd reads the scrolling wall textures at bytes 592..623. */
+_Static_assert(offsetof(VrState, tex_scroll) == 592 && MGS_VR_TEX_SCROLLS == 8, "VR texture scroll offset");
 
 /* Scene captures can repeat before the next exchange (loading); keep one request in flight. */
 static int pending;
@@ -241,6 +245,7 @@ void MgsGodotPublishVr(void)
         state.tint = 0;
     state.label_count = MgsVrGetLabels(state.labels, GV_Time);
     state.fog = MgsVrGetFog();
+    MgsVrGetTexScroll(state.tex_scroll);
     if (MgsVrTortureScene(GV_Time))
         flags |= MGS_VR_VIEW_TORTURE_SCENE;
     state.flags = flags;

@@ -1,0 +1,43 @@
+diff --git a/source/takabe/tex_scrl.c b/source/takabe/tex_scrl.c
+--- a/source/takabe/tex_scrl.c
++++ b/source/takabe/tex_scrl.c
+@@ -5,6 +5,9 @@
+ #include "libdg/libdg.h"
+ #include "libgcl/libgcl.h"
+ #include "takabe/thing.h"
++#ifdef MGS_NATIVE
++#include "mgs_vr.h"
++#endif
+ 
+ /*---------------------------------------------------------------------------*/
+ 
+@@ -145,12 +148,19 @@ static void Act(Work *work)
+     }
+ 
+     addPrim(ot, &work->f34->stp[GV_Clock]);
++#ifdef MGS_NATIVE
++    /* VR: the headset draws prepared textures, so it is told how far VRAM has rotated. */
++    MgsVrTexScrollMove(work, work->speed, work->f2C.h);
++#endif
+ }
+ 
+ static void Die(Work *work)
+ {
+     void *ptr;
+ 
++#ifdef MGS_NATIVE
++    MgsVrTexScrollRemove(work);
++#endif
+     ptr = work->f34;
+     if (ptr != NULL)
+     {
+@@ -177,6 +187,9 @@ static int GetResources(Work *work, int name, int map, int n_entries)
+             else
+             {
+                 TexScrollInitRect_800C97D4(tex, &work->rects[i]);
++#ifdef MGS_NATIVE
++                MgsVrTexScrollAdd(work, tex->id, work->rects[i].h);
++#endif
+             }
+         }
+     }

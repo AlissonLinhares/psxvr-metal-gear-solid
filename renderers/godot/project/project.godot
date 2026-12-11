@@ -150,3 +150,23 @@ mgs_native_fog={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
+
+mgs_tex_scroll_ids0={
+"type": "ivec4",
+"value": Vector4i(0, 0, 0, 0)
+}
+
+mgs_tex_scroll_ids1={
+"type": "ivec4",
+"value": Vector4i(0, 0, 0, 0)
+}
+
+mgs_tex_scroll_rows0={
+"type": "ivec4",
+"value": Vector4i(0, 0, 0, 0)
+}
+
+mgs_tex_scroll_rows1={
+"type": "ivec4",
+"value": Vector4i(0, 0, 0, 0)
+}

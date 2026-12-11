@@ -547,6 +547,69 @@ unsigned MgsVrGetFog(void)
     return fog_value;
 }
 
+/* Wall textures rotated in VRAM by takabe/tex_scrl.c (VR only; see mgs_vr.h). */
+static struct
+{
+    const void *owner;
+    int id, rows, offset;
+} tex_scroll[MGS_VR_TEX_SCROLLS];
+
+void MgsVrTexScrollAdd(const void *owner, int id, int rows)
+{
+    int i;
+
+    if (!MgsVrEnabled() || owner == NULL || rows <= 0 || rows > 255)
+        return;
+    for (i = 0; i < MGS_VR_TEX_SCROLLS; i++)
+    {
+        if (tex_scroll[i].owner == NULL)
+        {
+            tex_scroll[i].owner = owner;
+            tex_scroll[i].id = id & 0xffff;
+            tex_scroll[i].rows = rows;
+            tex_scroll[i].offset = 0;
+            return;
+        }
+    }
+}
+
+void MgsVrTexScrollMove(const void *owner, int speed, int template_rows)
+{
+    int i, step;
+
+    for (i = 0; i < MGS_VR_TEX_SCROLLS; i++)
+    {
+        if (owner == NULL || tex_scroll[i].owner != owner)
+            continue;
+        /* The same rows as TexScrollMoveRects: row r now shows what row r + step showed. */
+        step = speed < 0 ? speed + tex_scroll[i].rows : speed;
+        if (step > template_rows)
+            step = template_rows;
+        if (step < 0)
+            step = 0;
+        tex_scroll[i].offset = (tex_scroll[i].offset + step) % tex_scroll[i].rows;
+    }
+}
+
+void MgsVrTexScrollRemove(const void *owner)
+{
+    int i;
+
+    for (i = 0; i < MGS_VR_TEX_SCROLLS; i++)
+        if (owner != NULL && tex_scroll[i].owner == owner)
+            memset(&tex_scroll[i], 0, sizeof(tex_scroll[i]));
+}
+
+void MgsVrGetTexScroll(unsigned out[MGS_VR_TEX_SCROLLS])
+{
+    int i;
+
+    for (i = 0; i < MGS_VR_TEX_SCROLLS; i++)
+        out[i] = tex_scroll[i].owner == NULL ? 0u
+                 : (unsigned)tex_scroll[i].id | ((unsigned)tex_scroll[i].offset << 16) |
+                       ((unsigned)tex_scroll[i].rows << 24);
+}
+
 /* Object labels noted by game/item.c; an entry not noted in the last tick is gone. */
 #define VR_LABEL_SLOTS 16
 static struct { const void *key; MgsVrLabel label; int time; } labels[VR_LABEL_SLOTS];
