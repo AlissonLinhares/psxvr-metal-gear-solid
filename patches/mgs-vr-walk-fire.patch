@@ -43,3 +43,21 @@ diff --git a/source/chara/snake/sna_init.c b/source/chara/snake/sna_init.c
      {
          if (++work->field_A3A >= 5)
          {
+@@ -6323,6 +6341,17 @@ void sub_80057BF0(SnaInitWork *work, int time)
+ 
+             GM_ConfigMotionAdjust(&work->body, NULL);
+             GM_ClearPlayerStatusFlag(PLAYER_ATTACK);
++#ifdef MGS_NATIVE
++            /*
++             * VR: a shot fired crouched, prone or against a wall (sna_vr_low_fire) has no
++             * shooting animation to take the gun pose off again. Still, that pose covers the
++             * whole body, root included, and Snake could not walk or run any more.
++             */
++            if (MgsVrEnabled())
++            {
++                sna_8004E260(work, 0, 4, 0);
++            }
++#endif
+         }
+     }
+     else
