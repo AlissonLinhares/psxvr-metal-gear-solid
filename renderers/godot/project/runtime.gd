@@ -858,6 +858,8 @@ func completed(operation: int, payload: PackedByteArray, result: PackedByteArray
 			var paused: bool = (int(native_context.current.get("pause_mask", 0)) & 2) != 0
 			vr.menu_active = (display_enabled and not hud_enabled) or paused
 			vr.inventory_open = hud_enabled and inventory.state.current.get("active", false)
+			# Saving / loading carries the hip holsters with the save (vr_holster_saves.gd).
+			if vr.inventory != null: vr.inventory.observe_saves(save_load.state.current if display_enabled else {})
 			vr.title_active = display_enabled and title.state.current.get("active", false)
 			# A Godot menu moves its own cursor: the stick step must not reach the game as a D-pad too.
 			vr.menu_capture = display_menu.captured or save_actions.captures_input() or options_actions.captures_input() or title_actions.captures_input() or codec_actions.captures_input()

@@ -47,6 +47,7 @@ const VrGrips = preload("res://vr_grips.gd")
 const VrOrdnance = preload("res://vr_ordnance.gd")
 const VrLens = preload("res://vr_lens.gd")
 const VrBackpackPanel = preload("res://vr_backpack_panel.gd")
+const VrHolsterSaves = preload("res://vr_holster_saves.gd")
 const WEAPON := 1
 const REACH := 0.16
 const PAGE_SIZE := 6
@@ -165,6 +166,14 @@ var controllers := {}
 var hands := {}
 # Hip slots (0 left, 1 right): {} or {"side": ITEM/WEAPON, "id": id}. Either takes anything.
 var holster: Array = [{}, {}]
+# The slots kept beside each memory-card save (vr_holster_saves.gd), fed by the rig with the
+# native Save/Load screen; a load's slots wait here until its gameplay starts.
+var holster_saves := VrHolsterSaves.new()
+var restored_holster: Variant = null
+# The inventory's epoch when the load finished: the loaded game lists its own in a later one.
+var restored_epoch := -1
+# Last slots written to the log (MGS_VR holsters ...).
+var logged_holster: Array = [{}, {}]
 const SLOT_SIZE := Vector3(0.12, 0.17, 0.1)
 const SLOT_EDGE := 0.004
 # Items fill at most this share of the slot on every axis.
@@ -295,6 +304,7 @@ var card_views: Array = []
 var card_level := 1
 
 func setup(vr_layer: int, view: Node3D, inventory_actions: Node, texture: Texture2D, camera: XRCamera3D, left: XRController3D, right: XRController3D) -> void:
+	holster_saves.name_of = _name
 	layer = vr_layer
 	scene_view = view
 	actions = inventory_actions
@@ -544,7 +554,9 @@ func _drop_used_up() -> void:
 		var still := false
 		for entry in owned:
 			if int(entry.side) == int(slot.side) and int(entry.id) == int(slot.id): still = true
-		if not still: holster[index] = {}
+		if not still:
+			print("MGS_VR holster %s emptied: %s is no longer owned" % ["left" if index == 0 else "right", _name(int(slot.side), int(slot.id))])
+			holster[index] = {}
 
 func _unstow(object_side: int, id: int) -> void:
 	for index in 2:
@@ -563,6 +575,31 @@ func _stow(object_side: int, id: int) -> void:
 		if int(holster[index].side) == object_side:
 			holster[index] = {"side": object_side, "id": id}
 			return
+
+## The native Save/Load screen (save_state.gd current view, {} when closed), every frame:
+## saving stores the slots beside the save, loading takes back the slots stored with it.
+func observe_saves(view: Dictionary) -> void:
+	var restored: Variant = holster_saves.observe(view, holster)
+	if restored == null: return
+	restored_holster = restored
+	restored_epoch = int(_snapshot().get("epoch", -1))
+
+## A loaded save's slots go on the hips once its gameplay lists the inventory (a stage after
+## the one the load was chosen in); whatever the save no longer owns is dropped by
+## _drop_used_up as usual.
+func _apply_restored_holster() -> void:
+	if restored_holster == null: return
+	var snapshot := _snapshot()
+	if snapshot.get("entries", []).is_empty() or int(snapshot.get("epoch", -1)) == restored_epoch: return
+	holster = (restored_holster as Array).duplicate(true)
+	restored_holster = null
+	print("MGS_VR holsters restored: %s" % holster_saves.describe_slots(holster))
+
+## Every change of the slots goes to the log.
+func _log_holster() -> void:
+	if holster == logged_holster: return
+	logged_holster = holster.duplicate(true)
+	print("MGS_VR holsters now: %s" % holster_saves.describe_slots(holster))
 
 ## Under water no weapon can be held; prone (crawling, ducts) the launchers cannot.
 func _allowed(object_side: int, id: int) -> bool:
@@ -948,7 +985,9 @@ func _owned() -> Array:
 
 ## The hands equip and use directly through the VR exchange (no inventory menu).
 func _queue(kind: String, side: int, id: int) -> void:
-	if kind == "use": requests.use = id
+	if kind == "use":
+		requests.use = id
+		print("MGS_VR use item %s" % _name(side, id))
 	elif side == WEAPON:
 		requests.weapon = id
 		weapon_asked_at = shot_clock
@@ -992,6 +1031,7 @@ func update(active: bool, now: float, delta: float, magazine_busy: Callable) -> 
 	entries = _sorted(_owned())
 	_follow_card_level()
 	if backpack.art == null and inventory_art.is_valid(): backpack.art = inventory_art.call()
+	_apply_restored_holster()
 	if not adopted:
 		_adopt_equipped()
 		adopted = true
@@ -1985,6 +2025,7 @@ func _place_static(now: float) -> void:
 			in_hand.append({"side": int(hands[side].side), "id": int(hands[side].id)})
 			holding_hands.append(side)
 	_drop_used_up()
+	_log_holster()
 	var picking := not in_hand.is_empty()
 	var blink := 0.35 + 0.55 * (0.5 + 0.5 * sin(now * TAU * SLOT_BLINK_HZ))
 	for index in 2:
