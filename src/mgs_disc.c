@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+static const char *first_disc;
 static const char *second_disc;
 static int changing_disc;
 
@@ -41,4 +42,30 @@ void MgsDiscChangeClose(void)
     changing_disc = 0;
     Psyz_CdShellOpen(0);
     puts("[native] Disc 2 inserted. Press Start at the original disc-change screen.");
+}
+
+void MgsDiscSetDiscOne(const char *disc_one)
+{
+    first_disc = disc_one;
+}
+
+int MgsDiscInsert(int disc_no)
+{
+    const char *path = disc_no == 2 ? second_disc : disc_no == 1 ? first_disc : NULL;
+    if (!path)
+    {
+        fprintf(stderr, "[native] The original campaign requested Disc %d. Supply %s.\n", disc_no,
+                disc_no == 2 ? "--disc-two <Integral Disc 2.cue>" : "--disc <Integral Disc 1.cue>");
+        exit(EXIT_FAILURE);
+    }
+    Psyz_CdShellOpen(1);
+    if (MgsSafetyConfigure(path) != 0 || Psyz_CdSetDiskPath(path) != 0)
+    {
+        fprintf(stderr, "[native] Could not insert Disc %d: %s\n", disc_no, path);
+        exit(EXIT_FAILURE);
+    }
+    changing_disc = 0;
+    Psyz_CdShellOpen(0);
+    printf("[native] Disc %d inserted without the disc-change screen.\n", disc_no);
+    return 0;
 }

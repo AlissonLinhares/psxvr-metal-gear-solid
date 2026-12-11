@@ -46,7 +46,19 @@ index 95de7bb1b..ef45a1f9d 100644
          param[ 0 ] = 0;
          CdControlB( CdlNop, param, result );
  
-@@ -477,7 +486,7 @@ static void change_800C3CD0( Work *work )
+@@ -405,6 +414,11 @@ static void change_800C3CD0( Work *work )
+         break;
+ 
+     case 4:
++#ifdef MGS_NATIVE
++        /* PC: Disc 2 was already inserted by MgsDiscChangeClose, so the
++           "insert Disc 2 and press START" prompt is accepted automatically. */
++        press |= PAD_START;
++#endif
+         if ( work->f6BC != 0 && ( press & PAD_START ) )
+         {
+             work->f6B0 = 5;
+@@ -477,7 +491,7 @@ static void change_800C3CD0( Work *work )
  
      case 8:
          CdIntToPos( 16, &loc );
@@ -55,3 +67,317 @@ index 95de7bb1b..ef45a1f9d 100644
  
          if ( status == 0 )
          {
+@@ -591,6 +605,40 @@ static void change_800C3CD0( Work *work )
+     }
+ }
+ 
++#ifdef MGS_NATIVE
++/* Swaps in Disc 2 and runs the same checks as states 8-9 above. */
++static int ChangeNativeInsertDiscTwo( void )
++{
++    void *alloc;
++    int   status;
++
++    MgsDiscChangeOpen();
++    MgsDiscChangeClose();
++
++    Safety_800C45F8( 16, 600 );
++    Safety_800C4714();
++
++    alloc = GV_Malloc( 8192 );
++    if ( alloc == NULL )
++    {
++        return 0;
++    }
++
++    status = FS_ResetCdFilePosition( alloc );
++    GV_Free( alloc );
++
++    if ( status != 1 )
++    {
++        printf( "THIS IS NOT DISC 2!!!\n" );
++        return 0;
++    }
++
++    printf( "THIS IS DISC 2!!\n" );
++    FS_DiskNum = status;
++    return 1;
++}
++#endif
++
+ /*---------------------------------------------------------------------------*/
+ 
+ static void Act( Work *work )
+@@ -662,6 +710,24 @@ static int GetResources( Work *work, int map )
+         Change_800C378C( work, i );
+     }
+ 
++#ifdef MGS_NATIVE
++    /* PC: no disc-change screen. Disc 2 is inserted at once; when the
++       original identification accepts it, the next frame only runs the
++       scenario proc (state 9 = "OK! OK!", fade already finished). */
++    if ( ChangeNativeInsertDiscTwo() )
++    {
++        work->f6B4 = 1;
++        work->mgslogo_actor = NULL;
++        work->f6A0 = 160;
++        work->f6AC = 1;
++        work->f6A4 = 71;
++        work->f6B0 = 9;
++        work->f6A8 = 0;
++        work->f6BC = 1;
++        return 0;
++    }
++#endif
++
+     work->f6B4 = 0;
+     work->mgslogo_actor = NewMetalGearLogo( &work->f6B4 );
+     work->f6A0 = 0;
+diff --git a/source/onoda/abst/ab_ch.c b/source/onoda/abst/ab_ch.c
+index 2efd46ebd..270b70f6c 100644
+--- a/source/onoda/abst/ab_ch.c
++++ b/source/onoda/abst/ab_ch.c
+@@ -5,6 +5,9 @@
+ 
+ #include <libcd.h>
+ #include <stdio.h>
++#ifdef MGS_NATIVE
++#include "mgs_disc.h"
++#endif
+ 
+ // FIXME: it's the same struct (but different data) as in change.c (in change overlay)
+ typedef struct _Unknown2
+@@ -602,6 +605,45 @@ static void func_800C71D0(Work *work)
+     }
+ }
+ 
++#ifdef MGS_NATIVE
++/* Swaps in the requested disc and runs the same checks as states 7-8 above. */
++static int AbstNativeInsertDisc(int disc_no)
++{
++    u_char param[8];
++    void *alloc;
++    int   check;
++
++    if (disc_no != 1 && disc_no != 2)
++    {
++        return 0;
++    }
++
++    MgsDiscInsert(disc_no);
++
++    param[0] = CdlModeSpeed | CdlModeSize1;
++    CdControlB(CdlSetmode, param, NULL);
++
++    alloc = GV_Malloc(8192);
++    if (alloc == NULL)
++    {
++        return 0;
++    }
++
++    check = FS_ResetCdFilePosition(alloc);
++    GV_Free(alloc);
++
++    if (check != disc_no - 1)
++    {
++        printf("THIS IS NOT DISC %d!!!\n", disc_no);
++        return 0;
++    }
++
++    printf("THIS IS DISC %d!!\n", disc_no);
++    FS_DiskNum = check;
++    return 1;
++}
++#endif
++
+ static void Act(Work *work)
+ {    
+     if (work->field_8C4 != 0)
+@@ -680,6 +722,22 @@ static int GetResources(Work *work, int where)
+         func_800C6C5C(work, i);
+     }
+ 
++#ifdef MGS_NATIVE
++    /* PC: no disc-change screen when a saved game needs the other disc.
++       The next frame only runs end_proc (state 9 = "OK! OK!", faded out). */
++    if (AbstNativeInsertDisc(work->disc_no))
++    {
++        work->logo_enable = 1;
++        work->logo = NULL;
++        work->field_8B8 = 160;
++        work->field_8C4 = 1;
++        work->field_8BC = 71;
++        work->field_8C8 = 9;
++        work->field_8D8 = 1;
++        return 0;
++    }
++#endif
++
+     work->logo_enable = 0;
+     work->logo = NewMetalGearLogo(&work->logo_enable);
+ 
+diff --git a/source/onoda/abst/ab_demo1.c b/source/onoda/abst/ab_demo1.c
+index d3674aac3..695b1de41 100644
+--- a/source/onoda/abst/ab_demo1.c
++++ b/source/onoda/abst/ab_demo1.c
+@@ -1310,12 +1310,50 @@ static int GetResources(Work *work, int where)
+     return 0;
+ }
+ 
++#ifdef MGS_NATIVE
++/* PC: the continue screen after loading a save is skipped, as if it had
++   been closed with Cross; the next frame only runs end_proc. */
++typedef struct _AbstSkipWork
++{
++    GV_ACT actor;
++    int    end_proc;
++} AbstSkipWork;
++
++static void AbstSkipAct(AbstSkipWork *work)
++{
++    if (work->end_proc >= 0)
++    {
++        GCL_ExecProc(work->end_proc, NULL);
++    }
++    GV_DestroyActor(work);
++}
++
++static void *NewAbstractSkip(int where, const char *name)
++{
++    AbstSkipWork *work;
++
++    GM_CurrentMap = where;
++    work = GV_NewActor(GV_ACTOR_MANAGER, sizeof(AbstSkipWork));
++    if (work != NULL)
++    {
++        GV_SetNamedActor(work, AbstSkipAct, NULL, name);
++        work->end_proc = GCL_GetOption('e') ? GCL_StrToInt(GCL_NextStr()) : -1;
++        printf("[native] %s continue screen skipped\n", name);
++    }
++    return (void *)work;
++}
++#endif
++
+ void *NewAbstractDemo1(int name, int where)
+ {
+     Work *work;
+ 
+     GM_GameStatus |= STATE_ALL_OFF;
+ 
++#ifdef MGS_NATIVE
++    return NewAbstractSkip(where, "ab_demo1.c");
++#endif
++
+     work = GV_NewActor(GV_ACTOR_MANAGER, sizeof(Work));
+     if (work != NULL)
+     {
+diff --git a/source/onoda/abst/ab_demo2.c b/source/onoda/abst/ab_demo2.c
+index 0941ffc88..dc387651c 100644
+--- a/source/onoda/abst/ab_demo2.c
++++ b/source/onoda/abst/ab_demo2.c
+@@ -1654,12 +1654,50 @@ static int GetResources(Work *work, int where)
+     return 0;
+ }
+ 
++#ifdef MGS_NATIVE
++/* PC: the continue screen after loading a save is skipped, as if it had
++   been closed with Cross; the next frame only runs end_proc. */
++typedef struct _AbstSkipWork
++{
++    GV_ACT actor;
++    int    end_proc;
++} AbstSkipWork;
++
++static void AbstSkipAct(AbstSkipWork *work)
++{
++    if (work->end_proc >= 0)
++    {
++        GCL_ExecProc(work->end_proc, NULL);
++    }
++    GV_DestroyActor(work);
++}
++
++static void *NewAbstractSkip(int where, const char *name)
++{
++    AbstSkipWork *work;
++
++    GM_CurrentMap = where;
++    work = GV_NewActor(GV_ACTOR_MANAGER, sizeof(AbstSkipWork));
++    if (work != NULL)
++    {
++        GV_SetNamedActor(work, AbstSkipAct, NULL, name);
++        work->end_proc = GCL_GetOption('e') ? GCL_StrToInt(GCL_NextStr()) : -1;
++        printf("[native] %s continue screen skipped\n", name);
++    }
++    return (void *)work;
++}
++#endif
++
+ void *NewAbstractDemo2(int name, int where)
+ {
+     Work *work;
+ 
+     GM_GameStatus |= STATE_ALL_OFF;
+ 
++#ifdef MGS_NATIVE
++    return NewAbstractSkip(where, "ab_demo2.c");
++#endif
++
+     work = GV_NewActor(GV_ACTOR_MANAGER, sizeof(Work));
+     if (work != NULL)
+     {
+diff --git a/source/onoda/abst/abst.c b/source/onoda/abst/abst.c
+index 50afa6987..c55513ebe 100644
+--- a/source/onoda/abst/abst.c
++++ b/source/onoda/abst/abst.c
+@@ -1127,12 +1127,50 @@ static int GetResources(Work *work, int where)
+     return 0;
+ }
+ 
++#ifdef MGS_NATIVE
++/* PC: the continue screen after loading a save is skipped, as if it had
++   been closed with Cross; the next frame only runs end_proc. */
++typedef struct _AbstSkipWork
++{
++    GV_ACT actor;
++    int    end_proc;
++} AbstSkipWork;
++
++static void AbstSkipAct(AbstSkipWork *work)
++{
++    if (work->end_proc >= 0)
++    {
++        GCL_ExecProc(work->end_proc, NULL);
++    }
++    GV_DestroyActor(work);
++}
++
++static void *NewAbstractSkip(int where, const char *name)
++{
++    AbstSkipWork *work;
++
++    GM_CurrentMap = where;
++    work = GV_NewActor(GV_ACTOR_MANAGER, sizeof(AbstSkipWork));
++    if (work != NULL)
++    {
++        GV_SetNamedActor(work, AbstSkipAct, NULL, name);
++        work->end_proc = GCL_GetOption('e') ? GCL_StrToInt(GCL_NextStr()) : -1;
++        printf("[native] %s continue screen skipped\n", name);
++    }
++    return (void *)work;
++}
++#endif
++
+ void *NewAbstract(int name, int where)
+ {
+     Work *work;
+ 
+     GM_GameStatus |= STATE_ALL_OFF;
+ 
++#ifdef MGS_NATIVE
++    return NewAbstractSkip(where, "abst.c");
++#endif
++
+     work = GV_NewActor(GV_ACTOR_MANAGER, sizeof(Work));
+     if (work != NULL)
+     {

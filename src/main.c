@@ -522,6 +522,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "Cannot open disc: %s\n", initial_disc);
         return 1;
     }
+    MgsDiscSetDiscOne(options.disc);
     if (!InitializeAudio())
         return 1;
     MgsInputMovieContinueLive(options.input_continue);
