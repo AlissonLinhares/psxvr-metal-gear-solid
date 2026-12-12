@@ -40,6 +40,7 @@ void MgsVrGetView(unsigned *flags, int eye[3], int facing[2]) { (void)eye; (void
 int MgsFirstPersonHidesMatrix(const void *root) { (void)root; return 0; }
 int MgsGodotRetainObjects(const DG_OBJS *objects) { (void)objects; return 1; }
 int MgsGodotShadowModelPart(DG_OBJS *objects, int part) { (void)objects; (void)part; return 0; }
+unsigned MgsGodotGeneratedKind(const DG_OBJS *objects) { (void)objects; return 0; }
 int MgsGodotLegacyShadowPacket(const void *packet, int type) { (void)packet; (void)type; return 0; }
 int GCL_StrToSV(char *value, short *out)
 {

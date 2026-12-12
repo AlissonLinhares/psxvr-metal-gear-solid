@@ -1,6 +1,7 @@
 #include "mgs_native.h"
 #include "mgs_godot_scene.h"
 #include "mgs_godot_coverage.h"
+#include "mgs_vr.h"
 #include "libdg/libdg.h"
 
 typedef struct { O_TAG; u_long code, near_depth, far_depth; } WorldMarker;
@@ -28,7 +29,14 @@ void MgsGodotSortWorld(DG_CHANL *channel, int buffer_index) {
             previous = next;
     }
     unsigned far_depth = 65536;
-    for (int index = 255; index >= 0; --index) {
+    /* VR gameplay: the headset shows only the shared 3D world, never this flat picture. One
+       world layer is enough there; a slice between every native depth bucket copied the whole
+       picture each time (83 slices per frame in the s17a REX fight) and slowed the game. */
+    unsigned view = 0;
+    int eye[3], facing[2];
+    if (MgsVrEnabled()) MgsVrGetView(&view, eye, facing);
+    const int single_layer = (view & MGS_VR_VIEW_GAMEPLAY) && !(view & MGS_VR_VIEW_PHOTO);
+    for (int index = 255; index >= 0 && !single_layer; --index) {
         OT_TYPE *bucket = channel->ot[buffer_index] + 1 + index;
         void *end = bucket - 1;
         void *tail = bucket;

@@ -19,6 +19,8 @@ static DG_OBJS *shadow_objects;
 int MgsGodotOriginalLook(void) { return original_look; }
 int MgsGodotRetainObjects(const DG_OBJS *objects) { return !(objects->flag & DG_FLAG_INVISIBLE); }
 int MgsGodotShadowModelPart(DG_OBJS *objects, int part) { return objects == shadow_objects && part == 0; }
+static DG_OBJS *beam_objects;
+unsigned MgsGodotGeneratedKind(const DG_OBJS *objects) { return objects == beam_objects ? MGS_GODOT_GENERATED_BEAM : 0; }
 int MgsGodotLegacyShadowPacket(const void *packet, int type) { (void)type; return ((const POLY_FT4 *)packet)->code == 0x2f; }
 
 /* VR (mgs_vr.c, mgs_first_person.c, libdg texture table): off unless a check turns it on. */
@@ -337,10 +339,78 @@ static void CheckVrSprites(void)
     memset(TexSets, 0, sizeof(TexSets));
 }
 
+/* VR: a beam model built by code (the REX lasers) has no Godot asset; each face libdg shaded
+   this frame becomes a world quad with its packet's colours, UVs and blend. */
+static void CheckVrBeamModels(void)
+{
+    unsigned char data[4 + 4 * 196];
+    SVECTOR verts[4] = {{-100, 0, 1000}, {100, 0, 1000}, {-100, 0, 3000}, {100, 0, 3000}};
+    u_char vindices[8] = {0, 1, 2, 3, 0, 1, 2, 3};
+    DG_MDL model = {0};
+    model.n_faces = 2;
+    model.n_verts = 4;
+    model.verts = verts;
+    model.vindices = vindices;
+    static union { DG_OBJS objects; unsigned char bytes[sizeof(DG_OBJS) + sizeof(DG_OBJ)]; } storage;
+    memset(&storage, 0, sizeof(storage));
+    DG_OBJS *objects = &storage.objects;
+    objects->n_models = 1;
+    objects->objs[0].model = &model;
+    objects->objs[0].bound_mode = 1;
+    objects->objs[0].world.m[0][0] = objects->objs[0].world.m[1][1] = objects->objs[0].world.m[2][2] = 4096;
+    POLY_GT4 packets[2] = {{0}};
+    objects->objs[0].packs[0] = packets;
+    memset(TexSets, 0, sizeof(TexSets));
+    TexSets[3] = (DG_TEX){.id = 43, .tpage = 0x1d, .clut = 0x7a40, .off_x = 64, .off_y = 32, .w = 31, .h = 31};
+    packets[0].tag = 0x1234;
+    packets[0].code = 0x3e;
+    packets[0].tpage = 0x1d | (1 << 5);
+    packets[0].clut = 0x7a40;
+    packets[0].u0 = packets[0].u2 = 64;
+    packets[0].u1 = packets[0].u3 = 64 + 31;
+    packets[0].v0 = packets[0].v1 = 32;
+    packets[0].v2 = packets[0].v3 = 32 + 31;
+    packets[0].r0 = 128;
+    packets[0].g2 = 64;
+    packets[1] = packets[0];
+    packets[1].tag = 0; /* culled this frame: not drawn natively either */
+    DG_OBJS *queue[] = {objects};
+    DG_CHANL channel = {0};
+    channel.queue = queue;
+    channel.objs_index = 1;
+    channel.eye_inv = objects->objs[0].world;
+    vr_enabled = 1;
+    /* Not a generated beam: nothing. */
+    assert(MgsGodotAppendEffects(&channel, 0, data, sizeof(data)) == 4);
+    beam_objects = objects;
+    assert(MgsGodotAppendEffects(&channel, 0, data, sizeof(data)) == 4 + 196);
+    uint32_t identity;
+    memcpy(&identity, data + 4, 4);
+    assert(data[0] == 1 && identity == 43);
+    /* Packet corners take model corners 0, 1, 3, 2: (-100,1000), (100,1000), (100,3000), (-100,3000). */
+    assert(ReadFloat(data, 8) == -0.1f && ReadFloat(data, 8 + 8) == -1.0f);
+    assert(ReadFloat(data, 8 + 48 * 2) == 0.1f && ReadFloat(data, 8 + 48 * 2 + 8) == -3.0f);
+    assert(ReadFloat(data, 8 + 48 * 3) == -0.1f && ReadFloat(data, 8 + 48 * 3 + 8) == -3.0f);
+    assert(ReadFloat(data, 8 + 16) == 0.5f / 32 && ReadFloat(data, 8 + 24) == 1.0f);
+    /* Packet corner 2 keeps its own packet UV and colour (u2, v2, g2). */
+    assert(ReadFloat(data, 8 + 48 * 2 + 16) == 0.5f / 32 && ReadFloat(data, 8 + 48 * 2 + 20) == 31.5f / 32);
+    assert(ReadFloat(data, 8 + 48 * 2 + 28) == 0.5f);
+    /* Semi-transparent mode 1 (additive, blend 2) as a VR effect. */
+    assert(ReadFloat(data, 8 + 36) == (2 | 1024));
+    objects->flag |= DG_FLAG_INVISIBLE;
+    assert(MgsGodotAppendEffects(&channel, 0, data, sizeof(data)) == 4);
+    objects->flag &= ~DG_FLAG_INVISIBLE;
+    vr_enabled = 0;
+    assert(MgsGodotAppendEffects(&channel, 0, data, sizeof(data)) == 4);
+    beam_objects = NULL;
+    memset(TexSets, 0, sizeof(TexSets));
+}
+
 int main(void)
 {
     CheckOriginalLook();
     CheckVrSprites();
+    CheckVrBeamModels();
     unsigned char data[1024];
     POLY_FT4 packets[2] = {{0}};
     SVECTOR points[8] = {{1000, 2000, -3000}};

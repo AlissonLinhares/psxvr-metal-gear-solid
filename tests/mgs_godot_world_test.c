@@ -1,5 +1,6 @@
 #include "mgs_native.h"
 #include "mgs_godot_scene.h"
+#include "mgs_vr.h"
 #include "libdg/libdg.h"
 #include <assert.h>
 
@@ -7,6 +8,18 @@ typedef struct { O_TAG; u_long code, near_depth, far_depth; } Packet;
 static int enabled = 1;
 int MgsGodotSceneEnabled(void) { return enabled; }
 void MgsGodotReportWorldCoverage(DG_CHANL *channel, int buffer) { (void)channel; (void)buffer; }
+/* VR (mgs_vr.c): off unless the check turns it on. */
+static unsigned vr_view;
+int MgsVrEnabled(void) { return vr_view != 0; }
+void MgsVrGetView(unsigned *flags, int eye[3], int facing[2]) { (void)eye; (void)facing; *flags = vr_view; }
+
+static unsigned WorldLayers(OT_TYPE *table) {
+    unsigned layers = 0;
+    for (void *packet = (void *)getaddr(table + 256); packet != table; packet = (void *)getaddr(packet))
+        if (getlen(packet) && ((const Packet *)packet)->code == 0xf4000000u && ((const Packet *)packet)->near_depth < 65536)
+            ++layers;
+    return layers;
+}
 
 static void Clear(OT_TYPE *table) {
     for (unsigned i = 0; i < 257; ++i) {
@@ -67,6 +80,21 @@ int main(void) {
         enabled = 1;
         MgsGodotSortWorld(&channel, buffer);
         Check(&channel, buffer, 3);
+        /* Native packets in three buckets: the flat picture slices the world around them. */
+        assert(WorldLayers(tables[buffer]) > 1);
+        /* VR gameplay never shows the flat picture: one world layer, same native packets. */
+        vr_view = MGS_VR_VIEW_GAMEPLAY;
+        for (int repeat = 0; repeat < 2; ++repeat) {
+            MgsGodotSortWorld(&channel, buffer);
+            Check(&channel, buffer, 3);
+            assert(WorldLayers(tables[buffer]) == 1);
+        }
+        /* The photo view and cutscenes (no gameplay flag) show the flat picture: sliced again. */
+        vr_view = MGS_VR_VIEW_GAMEPLAY | MGS_VR_VIEW_PHOTO;
+        MgsGodotSortWorld(&channel, buffer);
+        Check(&channel, buffer, 3);
+        assert(WorldLayers(tables[buffer]) > 1);
+        vr_view = 0;
     }
     puts("PASS: background ordering, native packets and repeated sorting across pause/buffers");
     return 0;

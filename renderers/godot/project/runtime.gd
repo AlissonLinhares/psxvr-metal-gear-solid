@@ -558,6 +558,7 @@ func receive_commands() -> bool:
 
 func parse_commands() -> void:
 	if shutting_down: return
+	if op_timing_op >= 0 and not busy: _record_op_time()
 	var cursor := 0
 	while incoming.size() - cursor >= 8 and not busy:
 		var length := incoming.decode_u32(cursor)
@@ -629,6 +630,7 @@ func parse_commands() -> void:
 			if operation in [9, 14] and not scene_enabled:
 				continue
 			busy = true
+			_start_op_time(operation)
 			var batch := queued
 			queued = []
 			queued_bytes = 0
@@ -638,6 +640,7 @@ func parse_commands() -> void:
 				submit_commands(batch, operation, payload)
 		elif operation in [5, 6, 7]:
 			busy = true
+			_start_op_time(operation)
 			var batch := queued
 			queued = []
 			queued_bytes = 0
@@ -653,6 +656,32 @@ func parse_commands() -> void:
 			return
 	if cursor > 0:
 		incoming = incoming.slice(cursor)
+
+# VR: the native game waits for these replies. A native frame that took Godot more than 40 ms
+# prints how long each operation held it (MGS_SLOW_NATIVE_FRAME), to find what slows the game.
+var op_timing_op := -1
+var op_timing_start := 0
+var op_timing_batch := 0
+var op_frame_started := 0
+var op_frame_parts: PackedStringArray = []
+
+func _start_op_time(operation: int) -> void:
+	if vr == null: return
+	op_timing_op = operation
+	op_timing_start = Time.get_ticks_usec()
+	op_timing_batch = queued.size()
+
+func _record_op_time() -> void:
+	var now := Time.get_ticks_usec()
+	var elapsed := (now - op_timing_start) / 1000.0
+	if elapsed >= 2.0: op_frame_parts.append("%d(%d cmds):%.1f" % [op_timing_op, op_timing_batch, elapsed])
+	if op_timing_op == 7:
+		var total := (now - op_frame_started) / 1000.0
+		if op_frame_started > 0 and total > 40.0:
+			print("MGS_SLOW_NATIVE_FRAME frame=%d total=%.1f ms stage=%s ops %s" % [frame_number, total, scene_view.scene_stage, " ".join(op_frame_parts)])
+		op_frame_started = now
+		op_frame_parts.clear()
+	op_timing_op = -1
 
 func submit_commands(batch: Array, operation: int, payload: PackedByteArray) -> void:
 	# Native loading can still submit an empty world pass with the previous camera.
@@ -886,7 +915,27 @@ func completed(operation: int, payload: PackedByteArray, result: PackedByteArray
 			await capture_presentation(int(OS.get_environment("MGS_GODOT_CAPTURE_EVERY")) > 0)
 	send_reply(operation, result)
 	busy = false
+	if operation == 5: readback_chain_until = Time.get_ticks_usec() + READBACK_CHAIN_USEC
+	if operation in [5, 6] and Time.get_ticks_usec() < readback_chain_until:
+		_receive_followup()
 	parse_commands.call_deferred()
+
+# Palette effects (explosion flashes, REX hits) read VRAM 15 times in a row, each read waiting
+# for its reply. Commands are otherwise taken once per Godot frame, so the chain cost one
+# headset frame per read (~220 ms of frozen game). After a read, wait briefly for the native
+# side's next command instead.
+const READBACK_CHAIN_USEC := 50000
+const READBACK_FOLLOWUP_USEC := 2000
+var readback_chain_until := 0
+
+func _receive_followup() -> void:
+	var deadline := Time.get_ticks_usec() + READBACK_FOLLOWUP_USEC
+	while Time.get_ticks_usec() < deadline:
+		peer.poll()
+		if peer.get_status() != StreamPeerTCP.STATUS_CONNECTED: return
+		if peer.get_available_bytes() > 0: break
+		OS.delay_usec(50)
+	receive_commands()
 
 func update_loading_screen() -> void:
 	if startup_screen != null:

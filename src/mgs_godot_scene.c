@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <time.h>
 #undef fprintf
 
 enum { MODEL_LIMIT = 2048, INSTANCE_LIMIT = 512, PART_LIMIT = 256 };
@@ -191,10 +192,16 @@ static uint32_t PublishDeformation(Instance *instance, uint32_t count) {
 }
 
 void MgsGodotRegisterGeneratedModel(DG_DEF *definition, unsigned kind) {
-    if (kind != MGS_GODOT_GENERATED_LIGHT) SceneFailure("unknown generated model kind");
+    if (kind != MGS_GODOT_GENERATED_LIGHT && kind != MGS_GODOT_GENERATED_BEAM)
+        SceneFailure("unknown generated model kind");
     MgsGodotRegisterModel(definition, 0);
     Model *model = FindModel(definition);
     model->identity = 0x80000000u | kind;
+}
+
+unsigned MgsGodotGeneratedKind(const DG_OBJS *objects) {
+    const Model *model = FindModel(objects->def);
+    return model && (model->identity & 0x80000000u) ? model->identity & 0xffffu : 0;
 }
 
 unsigned MgsGodotModelIdentity(const DG_OBJS *objects) {
@@ -565,7 +572,26 @@ static void AppendPalettes(uint32_t *bytes, Instance *instance, const Model *mod
     }
 }
 
+/* Native time spent building and sending the Godot scene, for the VR timing line (mgs_cadence.c). */
+static double capture_us;
+
+double MgsGodotTakeCaptureUs(void) {
+    const double elapsed = capture_us;
+    capture_us = 0;
+    return elapsed;
+}
+
+static void CaptureScene(DG_CHANL *channel, int buffer_index);
+
 void MgsGodotCaptureScene(DG_CHANL *channel, int buffer_index) {
+    struct timespec started, finished;
+    timespec_get(&started, TIME_UTC);
+    CaptureScene(channel, buffer_index);
+    timespec_get(&finished, TIME_UTC);
+    capture_us += (finished.tv_sec - started.tv_sec) * 1e6 + (finished.tv_nsec - started.tv_nsec) / 1e3;
+}
+
+static void CaptureScene(DG_CHANL *channel, int buffer_index) {
     MgsGodotPublishContext();
     MgsGodotPublishUi();
     MgsGodotPublishBars();
@@ -612,6 +638,8 @@ void MgsGodotCaptureScene(DG_CHANL *channel, int buffer_index) {
             uint32_t flags, parts, visible_parts, color_count;
         } object = {instance->identity, model->identity, {0}, objects->flag,
                     parts, objects->n_models, 0};
+        /* Every generated kind is the same empty compatibility node for Godot. */
+        if (model->identity & 0x80000000u) object.asset = 0x80000000u | MGS_GODOT_GENERATED_LIGHT;
         if (!(model->identity & 0x80000000u))
             for (unsigned part = 0; part < parts; ++part)
                 object.color_count += objects->def->models[part].n_faces * 4u;

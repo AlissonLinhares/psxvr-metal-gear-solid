@@ -8,6 +8,10 @@
 #include "mgs_input_movie.h"
 #include "mgs_controller_ports.h"
 #include "mgs_frame_timing.h"
+#ifdef MGS_GODOT_SCENE
+#include "mgs_godot_scene.h"
+#include "mgs_vr.h"
+#endif
 #undef fprintf
 
 extern int str_tick_count;
@@ -145,10 +149,49 @@ static int UpdateOverlay(const PsyzVideoStats *stats)
     return Psyz_VideoSetDebugText(text) == 0;
 }
 
+#ifdef MGS_GODOT_SCENE
+/*
+ * VR: the headset's frame rate does not show the game's own pace. Every 600 game frames one
+ * line says where the native frame time went: the whole frame, the work before the vsync
+ * wait, building/sending the Godot scene, and waiting on Godot.
+ */
+static void LogVrTiming(void)
+{
+    static unsigned frames, slow;
+    static double frame_us, draw_us, capture_us, exchange_us, frame_max, draw_max, capture_max, exchange_max;
+    PsyzVideoStats stats = {0};
+    if (!MgsVrEnabled() || Psyz_VideoStats(&stats) != 0)
+        return;
+    const double capture = MgsGodotTakeCaptureUs();
+    ++frames;
+    slow += stats.last_frame_time_us > 18000.0;
+    frame_us += stats.last_frame_time_us;
+    draw_us += stats.last_draw_time_us;
+    capture_us += capture;
+    exchange_us += stats.last_submit_time_us;
+    frame_max = SDL_max(frame_max, stats.last_frame_time_us);
+    draw_max = SDL_max(draw_max, stats.last_draw_time_us);
+    capture_max = SDL_max(capture_max, capture);
+    exchange_max = SDL_max(exchange_max, stats.last_submit_time_us);
+    if (frames < 600)
+        return;
+    printf("[native-perf] stage=%s fps %.1f slow=%u | frame %.2f/%.2f ms work %.2f/%.2f capture %.2f/%.2f godot-wait %.2f/%.2f (avg/max)\n",
+           GM_GetArea(0), frames * 1e6 / SDL_max(frame_us, 1.0), slow,
+           frame_us / frames / 1000.0, frame_max / 1000.0, draw_us / frames / 1000.0, draw_max / 1000.0,
+           capture_us / frames / 1000.0, capture_max / 1000.0, exchange_us / frames / 1000.0, exchange_max / 1000.0);
+    fflush(stdout);
+    frames = slow = 0;
+    frame_us = draw_us = capture_us = exchange_us = frame_max = draw_max = capture_max = exchange_max = 0;
+}
+#endif
+
 int MgsCadenceVSync(void)
 {
     PsyzVideoStats stats = {0};
     PsyzAudioStats audio = {0};
+#ifdef MGS_GODOT_SCENE
+    LogVrTiming();
+#endif
     if (!overlay_enabled) {
         const char *hint = MgsControllerPortsHint();
         if ((*hint || hint_visible) && Psyz_VideoSetDebugText(hint) != 0) {

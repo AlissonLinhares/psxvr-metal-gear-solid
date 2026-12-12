@@ -280,6 +280,31 @@ int main(void)
         MgsGodotRemoveInstance(&reflection.group);
         MgsGodotForgetModel(&copy.definition);
     }
+    {
+        /* The REX lasers build their model in code: drawn natively, sent as the compatibility
+           asset, never "part ownership references an unregistered model" (s17a exit 1). */
+        struct { DG_DEF definition; DG_MDL model; } beam;
+        struct { DG_OBJS group; DG_OBJ part; } laser;
+        memcpy(&beam, &asset, sizeof(beam));
+        memcpy(&laser, &actor, sizeof(laser));
+        laser.group.def = &beam.definition;
+        laser.part.model = &beam.model;
+        laser.group.flag = 0;
+        DG_OBJS *beams[] = {&laser.group};
+        channel.queue = beams;
+        assert(!MgsGodotGeneratedKind(&laser.group));
+        MgsGodotRegisterGeneratedModel(&beam.definition, MGS_GODOT_GENERATED_BEAM);
+        MgsGodotRegisterGeneratedModel(&beam.definition, MGS_GODOT_GENERATED_BEAM);
+        MgsGodotRegisterInstance(&laser.group);
+        assert(MgsGodotGeneratedKind(&laser.group) == MGS_GODOT_GENERATED_BEAM);
+        assert(!MgsGodotOwnsPart(&laser.group, 0, 0));
+        MgsGodotCaptureScene(&channel, 0);
+        uint32_t asset_id;
+        memcpy(&asset_id, snapshot + 72, sizeof(asset_id));
+        assert(asset_id == (0x80000000u | MGS_GODOT_GENERATED_LIGHT) && PartFlags() == 0);
+        MgsGodotRemoveInstance(&laser.group);
+        channel.queue = queue;
+    }
     puts("Active scene meshes survive native culling without changing gameplay flags.");
     return 0;
 }

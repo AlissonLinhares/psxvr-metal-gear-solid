@@ -32,6 +32,8 @@ int MgsGodotLegacyShadowPacket(const void *packet, int type)
 }
 void MgsGodotReportWorldCoverage(DG_CHANL *current, int buffer)
 { assert(current == &channel && buffer >= 0 && buffer <= 1); ++reports; }
+int MgsVrEnabled(void) { return 0; }
+void MgsVrGetView(unsigned *flags, int eye[3], int facing[2]) { (void)eye; (void)facing; *flags = 0; }
 #undef gte_ldfcdir
 #define gte_ldfcdir(r,g,b) ((void)0)
 #define gte_strgb_s0(packet) ((void)(packet))

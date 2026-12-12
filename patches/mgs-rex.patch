@@ -616,15 +616,18 @@ index 000000000..b8adc148d
 +}
 diff --git a/source/kojo/mg_laser.c b/source/kojo/mg_laser.c
 new file mode 100644
-index 000000000..a1f40f0a5
+index 000000000..34fa43214
 --- /dev/null
 +++ b/source/kojo/mg_laser.c
-@@ -0,0 +1,312 @@
+@@ -0,0 +1,318 @@
 +#include "game/game.h"
 +#include "gtemac.h"
 +#include "takabe/thing.h"
 +#include "anime/animconv/anime.h"
 +#include "overlays/s17a/rex_effects.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
 +
 +typedef struct
 +{
@@ -889,6 +892,9 @@ index 000000000..a1f40f0a5
 +    work->body.flag = 349;
 +    work->body.light = work->light;
 +    work->body.map_name = GM_CurrentMap;
++#ifdef MGS_GODOT_SCENE
++    MgsGodotRegisterGeneratedModel(&laser_model.definition, MGS_GODOT_GENERATED_BEAM);
++#endif
 +    work->body.objs = DG_MakeObjs(&laser_model.definition, 349, 0);
 +    if (!work->body.objs)
 +        return -1;
@@ -6027,13 +6033,16 @@ index 000000000..2fff8f575
 +}
 diff --git a/source/kojo/mgrexlzr.c b/source/kojo/mgrexlzr.c
 new file mode 100644
-index 000000000..3c3bcec81
+index 000000000..27d02006d
 --- /dev/null
 +++ b/source/kojo/mgrexlzr.c
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,171 @@
 +#include "game/game.h"
 +#include "gtemac.h"
 +#include "overlays/s17a/rex_effects.h"
++#ifdef MGS_GODOT_SCENE
++#include "mgs_godot_scene.h"
++#endif
 +
 +typedef struct
 +{
@@ -6182,6 +6191,9 @@ index 000000000..3c3bcec81
 +    work->light[1].m[2][0] = 2048;
 +    work->body.light = work->light;
 +    work->body.map_name = GM_CurrentMap;
++#ifdef MGS_GODOT_SCENE
++    MgsGodotRegisterGeneratedModel(&laser_model.definition, MGS_GODOT_GENERATED_BEAM);
++#endif
 +    work->body.objs = DG_MakeObjs(&laser_model.definition, 349, 0);
 +    if (!work->body.objs)
 +    {

@@ -375,6 +375,63 @@ static uint32_t AppendVrSprites(DG_CHANL *channel, int buffer_index, unsigned ch
     return count;
 }
 
+/* Beam models built by game code (MGS_GODOT_GENERATED_BEAM: the REX lasers) have no Godot
+   asset. Each face libdg shaded this frame becomes a world quad with its own packet: colours,
+   UVs and semi-transparent mode. A face left unshaded (tag 0) is not drawn natively either. */
+static uint32_t AppendVrBeamModels(DG_CHANL *channel, int buffer_index, unsigned char *destination,
+                                   uint32_t capacity, uint32_t *bytes) {
+    /* Model corner order -> packet corner order (opack.c: u2 takes uv[6], u3 uv[4]). */
+    static const int corner_of[4] = {0, 1, 3, 2};
+    unsigned flags = 0;
+    int eye[3], facing[2];
+    MgsVrGetView(&flags, eye, facing);
+    if (!(flags & MGS_VR_VIEW_GAMEPLAY) || (flags & MGS_VR_VIEW_PHOTO)) return 0;
+    uint32_t count = 0;
+    for (int index = 0; index < channel->objs_index; ++index) {
+        DG_OBJS *objects = channel->queue[index];
+        if (MgsGodotGeneratedKind(objects) != MGS_GODOT_GENERATED_BEAM || !MgsGodotRetainObjects(objects))
+            continue;
+        for (int part = 0; part < objects->n_models; ++part) {
+            const DG_OBJ *object = &objects->objs[part];
+            const DG_MDL *model = object->model;
+            const POLY_GT4 *packets = object->packs[buffer_index];
+            if (!object->bound_mode || !packets || !model || !model->verts || !model->vindices) continue;
+            for (int face = 0; face < model->n_faces; ++face) {
+                const POLY_GT4 *packet = &packets[face];
+                if (!(packet->tag & 0xffffu) || (packet->code & ~3u) != 0x3c) continue;
+                const DG_TEX *texture = PacketTexture((const unsigned char *)packet, DG_PRIM_POLY_GT4);
+                if (!texture) continue;
+                const unsigned blend = ((packet->code & 2) ? 1 + ((packet->tpage >> 5) & 3) : 0) | EFFECT_VR;
+                const unsigned char *corners[4] = {&packet->r0, &packet->r1, &packet->r2, &packet->r3};
+                const unsigned char uvs[4][2] = {{packet->u0, packet->v0}, {packet->u1, packet->v1},
+                                                 {packet->u2, packet->v2}, {packet->u3, packet->v3}};
+                EffectVertex vertices[4] = {0};
+                for (int corner = 0; corner < 4; ++corner) {
+                    const int vertex = model->vindices[face * 4 + corner_of[corner]];
+                    if (vertex >= model->n_verts) EffectFailure("beam model vertex out of range");
+                    const SVECTOR *point = &model->verts[vertex];
+                    const float local[] = {point->vx, point->vy, point->vz};
+                    float world[3], view[3];
+                    TransformPoint(world, &object->world, local);
+                    TransformPoint(view, &channel->eye_inv, world);
+                    vertices[corner].position[0] = view[0] / 1000.0f;
+                    vertices[corner].position[1] = -view[1] / 1000.0f;
+                    vertices[corner].position[2] = -view[2] / 1000.0f;
+                    vertices[corner].uv_color[0] = ((unsigned char)(uvs[corner][0] - texture->off_x) + 0.5f) / (texture->w + 1);
+                    vertices[corner].uv_color[1] = ((unsigned char)(uvs[corner][1] - texture->off_y) + 0.5f) / (texture->h + 1);
+                    vertices[corner].uv_color[2] = corners[corner][0] / 128.0f;
+                    vertices[corner].uv_color[3] = corners[corner][1] / 128.0f;
+                    vertices[corner].color_blend[0] = corners[corner][2] / 128.0f;
+                    vertices[corner].color_blend[1] = (float)blend;
+                }
+                PushQuad(destination, capacity, bytes, texture->id, vertices);
+                ++count;
+            }
+        }
+    }
+    return count;
+}
+
 uint32_t MgsGodotAppendEffects(DG_CHANL *channel, int buffer_index,
                               unsigned char *destination, uint32_t capacity) {
     uint32_t bytes = 4, count = 0;
@@ -401,7 +458,10 @@ uint32_t MgsGodotAppendEffects(DG_CHANL *channel, int buffer_index,
         }
     }
     if (MgsGodotOriginalLook()) count += AppendOriginalLook(channel, buffer_index, destination, capacity, &bytes);
-    if (MgsVrEnabled()) count += AppendVrSprites(channel, buffer_index, destination, capacity, &bytes);
+    if (MgsVrEnabled()) {
+        count += AppendVrSprites(channel, buffer_index, destination, capacity, &bytes);
+        count += AppendVrBeamModels(channel, buffer_index, destination, capacity, &bytes);
+    }
     memcpy(destination, &count, 4);
     return bytes;
 }
