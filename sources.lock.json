@@ -219,7 +219,8 @@
         "patches/mgs-vr-hind-camera.patch",
         "patches/mgs-vr-wolf-glint.patch",
         "patches/mgs-vr-wall-corner-camera.patch",
-        "patches/mgs-vr-tex-scroll.patch"
+        "patches/mgs-vr-tex-scroll.patch",
+        "patches/mgs-vr-liquid-intro-camera.patch"
       ]
     },
     {

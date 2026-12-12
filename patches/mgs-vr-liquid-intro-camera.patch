@@ -1,0 +1,89 @@
+--- a/source/game/camera.c
++++ b/source/game/camera.c
+@@ -1286,6 +1286,8 @@
+ TGMCameraFunc MgsRasenCamera;
+ /* Set by kojo/hind.c while the Hind boss actor lives. */
+ int MgsHindFight;
++/* Set by animal/liquid while Liquid opens the rooftop fight (the rules, the countdown). */
++int MgsLiquidIntro;
+ 
+ static int FirstPersonGameplayActive(void)
+ {
+@@ -1313,6 +1315,13 @@
+      */
+     if (MissileFromHands())
+         return !(GM_GameStatus & STATE_PADRELEASE) && GM_Camera.first_person == 0;
++    /*
++     * Liquid's fist fight on top of Metal Gear REX (s18a): before it starts Liquid explains the
++     * rules and the countdown appears, under his own cameras with the pad taken (also the short
++     * restart after a continue). VR watches it from Snake's eyes, standing on REX with him.
++     */
++    if (MgsVrEnabled() && MgsLiquidIntro && GM_Camera.first_person == 0 && !(GM_Camera.flag & 0x200))
++        return 1;
+     if (GM_GameStatus & STATE_PADRELEASE)
+         return 0;
+     /*
+--- a/source/animal/liquid/liquid_think.c
++++ b/source/animal/liquid/liquid_think.c
+@@ -1,5 +1,10 @@
+ #include "liquid_native.h"
+ 
++#ifdef MGS_NATIVE
++/* Read by game/camera.c: VR keeps Snake's eyes while Liquid opens the fight. */
++extern int MgsLiquidIntro;
++#endif
++
+ int liquid_800CCE24(LiquidWork *work, int a2)
+ {
+     int result;
+@@ -302,6 +307,9 @@
+     v2 = work->field_9AC;
+     v3 = work->field_968;
+     GM_GameStatus |= 0x10000000u;
++#ifdef MGS_NATIVE
++    MgsLiquidIntro = 1;
++#endif
+     work->field_954 = v2;
+     if (v3 == 0)
+     {
+@@ -474,6 +482,9 @@
+     v2 = work->field_9AC;
+     v3 = work->field_968;
+     GM_GameStatus |= 0x10000000u;
++#ifdef MGS_NATIVE
++    MgsLiquidIntro = 1;
++#endif
+     work->field_954 = v2;
+     if (v3 == 0)
+         GM_VoxStream(work->sounds[0], 0x40000000);
+@@ -532,6 +543,9 @@
+     else
+     {
+         GM_GameStatus = v3 & 0xEFFFFFFF;
++#ifdef MGS_NATIVE
++        MgsLiquidIntro = 0;
++#endif
+         liquid_800C5200(6);
+         work->field_960 = 1;
+         work->field_95C = 3;
+--- a/source/animal/liquid/liquid_core.c
++++ b/source/animal/liquid/liquid_core.c
+@@ -1,6 +1,8 @@
+ #include "liquid_native.h"
+ #ifdef MGS_NATIVE
+ #include "mgs_vr.h"
++
++extern int MgsLiquidIntro;
+ #endif
+ 
+ void liquid_800C5F18(LiquidWork *work)
+@@ -276,6 +278,9 @@
+ 
+ void liquid_800C67A0(LiquidWork *work)
+ {
++#ifdef MGS_NATIVE
++    MgsLiquidIntro = 0;
++#endif
+     GM_ResetHomingTarget(work->homing);
+     GM_FreeControl(&work->control);
+     GM_FreeObject(&work->body);

@@ -35,6 +35,8 @@ static TGMCameraFunc MgsRasenCamera;
 static void RasenCamera(void) {}
 /* camera.c: set by kojo/hind.c while the Hind boss lives. */
 static int MgsHindFight;
+/* camera.c: set by animal/liquid while Liquid opens the rooftop fight. */
+static int MgsLiquidIntro;
 
 #include "vr_cinema_helpers.inc"
 
@@ -227,6 +229,36 @@ int main(void)
     GM_Camera.flag = 0x2;
     assert(!FirstPersonGameplayActive());
     MgsHindFight = 0;
+    /*
+     * Liquid on top of REX (s18a): his opening (the rules, the countdown appearing) takes the
+     * pad under his own cameras; VR stays in Snake's eyes. Only that opening, not other scenes.
+     */
+    Reset();
+    GM_GameStatus = STATE_PADRELEASE;
+    assert(!FirstPersonGameplayActive());
+    MgsLiquidIntro = 1;
+    assert(FirstPersonGameplayActive());
+    vr = 0;
+    assert(!FirstPersonGameplayActive());
+    vr = 1;
+    /* Recorded demos, scripted walks, a game over and the native subjective views still give way. */
+    GM_GameStatus = STATE_PADRELEASE | STATE_DEMO;
+    assert(!FirstPersonGameplayActive());
+    GM_GameStatus = STATE_PADRELEASE | STATE_PADDEMO;
+    assert(!FirstPersonGameplayActive());
+    GM_GameStatus = STATE_PADRELEASE | STATE_GAME_OVER;
+    assert(!FirstPersonGameplayActive());
+    GM_GameStatus = STATE_PADRELEASE;
+    GM_Camera.first_person = 1;
+    assert(!FirstPersonGameplayActive());
+    GM_Camera.first_person = 0;
+    GM_Camera.flag = 0x200;
+    assert(!FirstPersonGameplayActive());
+    GM_Camera.flag = 0;
+    /* The fight itself (pad back, flag cleared) is ordinary first person. */
+    MgsLiquidIntro = 0;
+    GM_GameStatus = 0;
+    assert(FirstPersonGameplayActive());
     puts("VR first person gives way to the cinema screen in every cinematic");
     return 0;
 }
