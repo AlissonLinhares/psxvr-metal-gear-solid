@@ -221,7 +221,9 @@ func run() -> void:
 	inventory.hands.left.id = 13
 	inventory.hands.left.source = "backpack"
 	inventory._release("left", Vector3(3, 3, 3))
-	check(inventory._slot_of(0, 13) == -1, "An object dropped in the air went to a slot")
+	check(inventory._slot_of(0, 13) == -1, "An object dropped in the air with both slots taken went to a slot")
+	check(inventory._slot_of(0, 14) == 0 and inventory._slot_of(1, 0) == 1, "An object dropped in the air with both slots taken replaced one")
+	_test_air_release(inventory, head)
 	# Prone (ducts too): items and weapons come out of the slots and go back in, except the
 	# Nikita and the Stinger, which a hand cannot hold (put away if held).
 	inventory.stance = 2
@@ -743,3 +745,127 @@ func get_snapshot() -> Dictionary:
 	origin.free()
 	print("MGS_VR_INVENTORY_TEST failures=%d" % failures)
 	quit(1 if failures else 0)
+
+## Letting go in the air (away from every body place): into a free hip slot, the hand's side
+## first; both taken -> back to the backpack. Let go at the backpack, tablet, face, mouth, chest,
+## pouch or the open backpack screen -> back to the backpack even with free slots. Put away
+## without a hand (thrown grenade, not allowed under water) -> backpack. Taken from a slot ->
+## back to that slot.
+func _test_air_release(inventory, head: XRCamera3D) -> void:
+	var saved_holster: Array = inventory.holster.duplicate(true)
+	var saved_left: Dictionary = inventory.hands.left.duplicate(true)
+	var saved_right: Dictionary = inventory.hands.right.duplicate(true)
+	var ITEM: int = inventory.ITEM
+	var WEAPON: int = inventory.WEAPON
+	var eye: Vector3 = head.transform.origin
+	# In front of the body at arm's length, beside the chest: no body place there.
+	var air: Vector3 = eye + Vector3(0.35, -0.3, -0.55)
+	var air_left: Vector3 = eye + Vector3(-0.35, -0.3, -0.55)
+	for side in ["left", "right"]:
+		check(not inventory._at_body_place(side, air) and not inventory._at_body_place(side, air_left), "The test's air points touch a body place")
+		check(inventory._slot_near(air) < 0 and inventory._slot_near(air_left) < 0, "The test's air points are at a hip slot")
+	var let_go := func(side: String, object_side: int, id: int, at: Vector3, source := "backpack") -> void:
+		inventory.hands[side].merge({"state": "object", "side": object_side, "id": id, "source": source}, true)
+		inventory._release(side, at)
+
+	# 1. Both slots free: the right hand's object goes to the right hip, the left hand's to the left.
+	inventory.holster = [{}, {}]
+	let_go.call("right", ITEM, 13, air)
+	check(inventory.hands.right.state == "empty", "Let go in the air, the right hand still holds the item")
+	check(inventory.holster == [{}, {"side": ITEM, "id": 13}], "Item let go in the air (right hand, both free) not in the right slot: %s" % [inventory.holster])
+	inventory.holster = [{}, {}]
+	let_go.call("left", WEAPON, 1, air_left)
+	check(inventory.holster == [{"side": WEAPON, "id": 1}, {}], "Weapon let go in the air (left hand, both free) not in the left slot: %s" % [inventory.holster])
+	# 2. The hand's own side taken: the other free slot.
+	inventory.holster = [{}, {"side": ITEM, "id": 14}]
+	let_go.call("right", WEAPON, 0, air)
+	check(inventory.holster == [{"side": WEAPON, "id": 0}, {"side": ITEM, "id": 14}], "Right side taken: weapon not in the free left slot: %s" % [inventory.holster])
+	inventory.holster = [{"side": WEAPON, "id": 1}, {}]
+	let_go.call("left", ITEM, 13, air_left)
+	check(inventory.holster == [{"side": WEAPON, "id": 1}, {"side": ITEM, "id": 13}], "Left side taken: item not in the free right slot: %s" % [inventory.holster])
+	# 3. Both slots taken: back to the backpack, both slots unchanged.
+	var full := [{"side": WEAPON, "id": 1}, {"side": ITEM, "id": 14}]
+	inventory.holster = full.duplicate(true)
+	let_go.call("right", ITEM, 13, air)
+	check(inventory.holster == full and inventory._slot_of(ITEM, 13) == -1, "Both slots taken: the item did not go back to the backpack: %s" % [inventory.holster])
+	check(inventory.hands.right.state == "empty", "Both slots taken: the hand did not let go")
+	let_go.call("left", WEAPON, 0, air_left)
+	check(inventory.holster == full and inventory._slot_of(WEAPON, 0) == -1, "Both slots taken: the weapon did not go back to the backpack: %s" % [inventory.holster])
+	# 4. A weapon let go in the air is put away (unequipped) while it hangs at the hip.
+	inventory.holster = [{}, {}]
+	inventory.take_requests()
+	inventory.native_weapon = 2
+	let_go.call("right", WEAPON, 2, air)
+	check(inventory._slot_of(WEAPON, 2) == 1, "The drawn weapon let go in the air did not go to a slot")
+	check(inventory.take_requests().weapon == -1, "The drawn weapon let go in the air was not put away")
+	inventory.native_weapon = -1
+	# The held item is switched off as before.
+	inventory.holster = [{}, {}]
+	inventory.native_item = 14
+	let_go.call("left", ITEM, 14, air_left)
+	check(inventory._slot_of(ITEM, 14) == 0 and inventory.take_requests().item == -1, "The item let go in the air was not switched off in its slot")
+	inventory.native_item = -1
+	# 5. At a hip slot: that slot, even when the other one is free (unchanged behaviour).
+	inventory.holster = [{}, {}]
+	let_go.call("right", ITEM, 13, inventory._hip(0))
+	check(inventory.holster == [{"side": ITEM, "id": 13}, {}], "Let go at the left hip, the item went elsewhere: %s" % [inventory.holster])
+	# 6. Taken from a slot and let go in the air: back to its own slot, not the other free one.
+	inventory.holster = [{"side": ITEM, "id": 13}, {}]
+	let_go.call("right", ITEM, 13, air, "hip")
+	check(inventory.holster == [{"side": ITEM, "id": 13}, {}], "Taken from the left slot, let go in the air: not back in its slot: %s" % [inventory.holster])
+	# 7. At the body's places: back to the backpack, both slots left free.
+	var places := {
+		"backpack (on the back)": eye + Vector3(0, -0.5, 0.25),
+		"radar tablet": eye + Vector3(0, -0.1, 0.22),
+		"face": eye + Vector3(0, 0, -0.1),
+		"mouth": inventory.zone_point("mouth"),
+		"chest": inventory.zone_point("chest"),
+		"magazine pouch": inventory.zone_point("pouch"),
+	}
+	for place in places:
+		var at: Vector3 = places[place]
+		check(inventory._at_body_place("right", at), "%s is not a body place" % place)
+		for object in [[ITEM, 13], [WEAPON, 1]]:
+			inventory.holster = [{}, {}]
+			let_go.call("right", object[0], object[1], at)
+			check(inventory.holster == [{}, {}], "Let go at the %s, %s went to a slot: %s" % [place, "a weapon" if object[0] == WEAPON else "an item", inventory.holster])
+			check(inventory.hands.right.state == "empty", "Let go at the %s, the hand still holds it" % place)
+	# The open backpack screen the other hand holds: into the backpack.
+	var panel_before: Transform3D = inventory.backpack.transform
+	inventory.backpack.transform = Transform3D(Basis(), air)
+	inventory.hands.left.state = "backpack"
+	check(inventory._at_body_place("right", air), "The open backpack screen is not a body place")
+	inventory.holster = [{}, {}]
+	let_go.call("right", ITEM, 13, air)
+	check(inventory.holster == [{}, {}], "Let go at the open backpack screen, the item went to a slot: %s" % [inventory.holster])
+	# Only the other hand's screen counts: the hand holding the backpack is not "at" it.
+	inventory.hands.left.state = "empty"
+	inventory.hands.right.state = "backpack"
+	check(not inventory._at_body_place("right", air), "The hand's own open backpack counted as a body place")
+	inventory.hands.right.state = "empty"
+	inventory.backpack.transform = panel_before
+	# 8. Put away without a hand: a thrown grenade empties the hand, not into a slot.
+	inventory.holster = [{}, {}]
+	inventory.hands.right.merge({"state": "object", "side": WEAPON, "id": 2, "source": "backpack"}, true)
+	inventory.empty_weapon_hand()
+	check(inventory.hands.right.state == "empty" and inventory.holster == [{}, {}], "A thrown grenade went to a slot: %s" % [inventory.holster])
+	# A weapon not allowed under water is put away into the backpack, not a slot.
+	inventory.underwater = true
+	inventory.hands.left.merge({"state": "object", "side": WEAPON, "id": 0, "source": "backpack"}, true)
+	inventory._enforce_limits()
+	check(inventory.hands.left.state == "empty" and inventory.holster == [{}, {}], "A weapon put away under water went to a slot: %s" % [inventory.holster])
+	inventory.underwater = false
+	# 9. The air point is relative to the body: turned around, the same arm-length reach works.
+	inventory.holster = [{}, {}]
+	var behind_eye: Vector3 = eye + Vector3(0.35, -0.3, 0.55)
+	var turned: Vector3 = inventory.body_forward
+	inventory.body_forward = Vector3.BACK
+	check(not inventory._at_body_place("right", behind_eye), "Turned around, the air in front is a body place")
+	let_go.call("left", ITEM, 13, behind_eye)
+	check(inventory.holster == [{"side": ITEM, "id": 13}, {}], "Turned around, the item let go in the air did not go to a slot: %s" % [inventory.holster])
+	inventory.body_forward = turned
+	inventory.take_requests()
+	inventory.holster = saved_holster
+	for pair in [[inventory.hands.left, saved_left], [inventory.hands.right, saved_right]]:
+		(pair[0] as Dictionary).clear()
+		(pair[0] as Dictionary).merge(pair[1])

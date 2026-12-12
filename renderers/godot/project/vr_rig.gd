@@ -918,6 +918,17 @@ func _update_turn(delta: float) -> void:
 func _pressed(controller: XRController3D, action: StringName) -> bool:
 	return controller.is_button_pressed(action)
 
+## Buttons that skip a cutscene (native demo): A and B on the right controller, X and Y on the
+## left. Only the face buttons (user's choice, 2026-12-12): the trigger and the grip hold the
+## guns, and squeezing one as a scene started skipped it by accident.
+const CUTSCENE_SKIP_BUTTONS: Array[StringName] = [&"ax_button", &"by_button"]
+
+## The controller asks to skip the cutscene. Untyped, so a test can pass a stand-in controller.
+static func skips_cutscene(controller) -> bool:
+	for action in CUTSCENE_SKIP_BUTTONS:
+		if controller.is_button_pressed(action): return true
+	return false
+
 ## The thumb rests on the controller: on a face button, the stick or the thumb rest (touch
 ## sensors, see openxr_action_map.tres), or presses one of them.
 func _thumb_down(controller: XRController3D) -> bool:
@@ -975,12 +986,10 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 	if not gameplay:
 		if a and not wall_hold: bits |= PAD_CIRCLE
 		if b: bits |= PAD_CROSS
-		# Cutscenes (native demos): any button skips.
+		# Cutscenes (native demos): A, B, X or Y skips (skips_cutscene).
 		if native_flags & VIEW_CUTSCENE and not _flat_menu():
 			for controller in [left, right]:
-				for action in [&"ax_button", &"by_button"]:
-					if _pressed(controller, action): bits |= PAD_START
-				if controller.get_float(&"trigger") > 0.6 or controller.get_float(&"grip") > 0.6: bits |= PAD_START
+				if skips_cutscene(controller): bits |= PAD_START
 		var grip_closed := right.get_float(&"grip") > 0.6
 		if not grip_closed: grip_triangle_armed = true
 		elif grip_triangle_armed: bits |= PAD_TRIANGLE

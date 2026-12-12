@@ -141,6 +141,16 @@ var recoil := 0.0
 var request := KEEP
 var awaiting := KEEP
 var awaiting_frames := 0
+## The game puts the drawn gun away by itself while the hand still holds it (Snake knocked
+## down, sna_init.c keeps it in field_A3A and draws it again when he stands up): the gun's
+## chamber and magazine are kept here and given back when the same gun returns, instead of
+## starting over (the Stinger and Nikita came back empty, the rifles refilled).
+var kept: Dictionary = {}
+var kept_seated := false
+## Frames after such a return in which the game's own re-created magazine count (the weapon
+## actor's init fills it) is overridden by the one the hand left.
+var restored_frames := 0
+const RESTORE_FRAMES := 90
 var world_parent: Node3D
 var world_scale := 1.0
 var left_grip_was := false
@@ -241,6 +251,14 @@ func setup(vr_layer: int, camera: XRCamera3D, left_controller: XRController3D, r
 ## Native weapon state from the VR exchange.
 func set_native(next_weapon: int, next_magazine: int, next_max: int, next_ammo: int) -> void:
 	if next_weapon != weapon:
+		if next_weapon < 0 and weapon >= 0 and held and VrGuns.has_model(weapon):
+			kept = {"weapon": weapon, "chambered": chambered, "seated": seated != null, "rounds": seated_rounds if seated != null else 0,
+				"slide_locked": slide_locked, "cocked": cocked}
+		var saved := kept
+		var back := next_weapon >= 0 and int(saved.get("weapon", -1)) == next_weapon
+		if next_weapon >= 0: kept = {}
+		kept_seated = false
+		restored_frames = 0
 		_drop_gun()
 		# A magazine count still on its way belonged to the old gun: the new one starts clean
 		# (otherwise its first shots were read as that reply and never counted).
@@ -257,6 +275,15 @@ func set_native(next_weapon: int, next_magazine: int, next_max: int, next_ammo: 
 		slide_locked = false
 		cocked = true
 		_reset_action()
+		if back:
+			# The same gun back in the hand after the game put it away: as the hand left it.
+			chambered = bool(saved.chambered) and next_ammo > 0
+			seated_rounds = clampi(int(saved.rounds), 0, maxi(next_ammo - (1 if chambered else 0), 0))
+			kept_seated = bool(saved.seated)
+			slide_locked = bool(saved.slide_locked)
+			cocked = bool(saved.cocked)
+			restored_frames = RESTORE_FRAMES
+			return
 		# Launchers have no native magazine: a fresh draw has an empty tube until the hand
 		# loads one, and the native side is told so.
 		if next_max <= 0 and VrGuns.has_model(weapon):
@@ -282,6 +309,16 @@ func set_native(next_weapon: int, next_magazine: int, next_max: int, next_ammo: 
 		ammo = next_ammo
 		native_magazine = next_magazine if awaiting == KEEP else native_magazine
 		return
+	# The gun just came back: the game's weapon actor filled its own magazine when it was
+	# re-created; the hand's count wins (a rise is never a shot).
+	if restored_frames > 0:
+		restored_frames -= 1
+		if gun != null and VrGuns.has_model(weapon) and next_magazine > _desired():
+			magazine_max = next_max
+			ammo = next_ammo
+			native_magazine = next_magazine
+			_sync()
+			return
 	# Rounds that left the native magazine are shots: take them from the chamber, then let
 	# the action cycle the next round from the magazine.
 	if next_magazine < native_magazine and VrGuns.has_model(weapon):
@@ -447,6 +484,12 @@ func zoom_hand(side: String) -> bool:
 func fires() -> bool:
 	return held and chambered and not slide_locked
 
+## The off hand keeps the action from closing: pulled back past a quarter of its travel, or,
+## on guns whose slide / charging handle rides with every shot (vr_guns "handle_rides": SOCOM,
+## FA-MAS), merely held, since the hand stops it cycling. Nothing fires then.
+func _action_held() -> bool:
+	return racking and (action > 0.25 or bool(settings.get("handle_rides", false)))
+
 func _capacity() -> int:
 	return maxi(magazine_max - 1, 1)
 
@@ -558,7 +601,7 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 	elif not slide_locked and cycle < 0.0: slide_back = move_toward(slide_back, 0.0, delta * 1.2)
 	_update_trigger()
 	_update_cycle(delta)
-	var open := racking and action > 0.25
+	var open := _action_held()
 	if open != out_of_battery:
 		out_of_battery = open
 		_sync()
@@ -648,9 +691,10 @@ func _build_gun() -> void:
 	gun.name = "Firearm"
 	gun.add_child(parts.model)
 	add_child(gun)
-	if seated_rounds > 0 or chambered:
+	if seated_rounds > 0 or chambered or kept_seated:
 		seated = guns.magazine(parts, layer)
 		gun.add_child(seated)
+	kept_seated = false
 	pouch = guns.magazine(parts, layer)
 	add_child(pouch)
 	pouch_fit = _fit_scale(pouch, POUCH_SIZE)
@@ -795,7 +839,7 @@ func _reset_action() -> void:
 ## Trigger travel as the controller reports it; an empty chamber only drops the hammer.
 func _update_trigger() -> void:
 	trigger_pull = clampf(right.get_float(&"trigger"), 0.0, 1.0)
-	if trigger_pull >= TRIGGER_BREAK and trigger_was < TRIGGER_BREAK and not chambered and cocked and not slide_locked and action < 0.1 and settings.has("calibre"):
+	if trigger_pull >= TRIGGER_BREAK and trigger_was < TRIGGER_BREAK and not chambered and cocked and not slide_locked and not out_of_battery and action < 0.1 and settings.has("calibre"):
 		cocked = false
 		right.trigger_haptic_pulse(&"haptic", 0.0, 0.25, 0.02, 0.0)
 	trigger_was = trigger_pull

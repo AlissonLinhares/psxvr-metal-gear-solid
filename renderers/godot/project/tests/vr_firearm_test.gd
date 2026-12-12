@@ -119,10 +119,12 @@ func run() -> void:
 	_both_rifles(gun)
 	_launchers(gun)
 	_action(gun)
+	_hand_on_action(gun)
 	_cartridges()
 	_laser(gun, right)
 	_two_hands(gun)
 	_weapon_switch(gun)
+	_knocked_down(gun)
 	origin.free()
 	print("MGS_VR_FIREARM_TEST failures=%d" % failures)
 	quit(1 if failures else 0)
@@ -294,6 +296,57 @@ func _action(gun) -> void:
 		gun._drop_gun()
 	gun.guns.very_easy = false
 
+## The off hand on the slide / charging handle. SOCOM slide and FA-MAS lever ride with every
+## real shot: merely held, they stop the gun firing until let go. The MP5 and PSG1 handles stay
+## put when firing: held at rest, the gun still fires; pulled back, it does not.
+func _hand_on_action(gun) -> void:
+	var guns := [[0, 13, false, true], [1, 26, false, true], [1, 31, true, false], [9, 6, false, false]]
+	for entry in guns:
+		gun.guns.very_easy = entry[2]
+		gun.set_native(-1, 0, 0, 0)
+		gun.awaiting = gun.KEEP
+		gun.set_native(entry[0], entry[1], entry[1], 120)
+		gun._build_gun()
+		gun.take_request()
+		var name := "%s%s" % [entry[0], " MP5" if entry[2] else ""]
+		var blocks: bool = entry[3]
+		check(bool(gun.settings.get("handle_rides", false)) == blocks, "Gun %s handle_rides setting wrong" % name)
+		var loaded: int = gun._desired()
+		check(gun.chambered and loaded > 0, "Gun %s not loaded before the hand test" % name)
+		# Hand closes on the handle at rest (not pulled).
+		gun.racking = true
+		gun.rack_start = 0.0
+		gun.rack_armed = false
+		gun._update_rack(gun.gun.global_transform * Vector3.ZERO, 0.0)
+		gun._update_cycle(0.01)
+		check(gun._action_held() == blocks, "Gun %s: holding the handle at rest %s" % [name, "did not block firing" if blocks else "blocked firing"])
+		gun.out_of_battery = gun._action_held()
+		gun._sync()
+		check(gun._desired() == (0 if blocks else loaded), "Gun %s: wrong rounds offered with the hand on the handle (%d)" % [name, gun._desired()])
+		if blocks:
+			check(gun.take_request() == 0, "Gun %s: native side still allowed to fire with the handle held" % name)
+			# A shot fired just before the hand closed: the cycle stops, no case thrown later.
+			gun.cycle = 0.0
+			gun._update_cycle(0.01)
+			check(gun.cycle < 0.0, "Gun %s: action kept cycling under the hand" % name)
+		# Pulled back past a quarter: every gun is out of battery.
+		gun._update_rack(gun.gun.global_transform * Vector3(0, 0, gun.settings.slide_travel * 0.5), 0.0)
+		gun._update_cycle(0.01)
+		check(gun._action_held(), "Gun %s: handle pulled back still let it fire" % name)
+		# Let go without racking it fully: the round stays, the gun fires again.
+		gun._update_rack(gun.gun.global_transform * Vector3.ZERO, 0.0)
+		gun.racking = false
+		gun._finish_rack()
+		gun._update_cycle(0.01)
+		check(not gun._action_held(), "Gun %s: still blocked after letting go of the handle" % name)
+		gun.out_of_battery = false
+		gun._sync()
+		check(gun.chambered and gun._desired() == loaded, "Gun %s: rounds lost by holding the handle (%d of %d)" % [name, gun._desired(), loaded])
+		if blocks: check(gun.take_request() == loaded, "Gun %s: native side not given its rounds back after letting go" % name)
+		gun.rounds.clear()
+		gun._drop_gun()
+	gun.guns.very_easy = false
+
 ## Closed, outward-facing cartridge meshes of real length.
 func _cartridges() -> void:
 	var rounds = load("res://vr_rounds.gd")
@@ -393,3 +446,69 @@ func _weapon_switch(gun) -> void:
 	for shot in 3:
 		gun.set_native(1, 25 - shot, 26, 119 - shot)
 	check(gun.seated_rounds == before - 3 and gun.chambered, "First FA-MAS shots after the switch not counted: %d -> %d" % [before, gun.seated_rounds])
+
+## Snake knocked down with a gun in the hand: the game puts the weapon away (GM_Weapon -1) and
+## draws it again when he stands up, its weapon actor refilling the magazine. The gun comes
+## back as the hand left it: a loaded launcher stays loaded, a part-used magazine is not refilled.
+func _knocked_down(gun) -> void:
+	for entry in [[0, 13], [1, 26], [9, 11]]:
+		var id: int = entry[0]
+		var full: int = entry[1]
+		gun.set_native(-1, 0, 0, 0)
+		gun.set_native(id, full, full, 100)
+		gun._build_gun()
+		gun.take_request()
+		# Five shots: chamber + magazine down to full - 6.
+		for shot in 5: gun.set_native(id, full - 1 - shot, full, 99 - shot)
+		var left_in: int = gun.seated_rounds
+		check(gun.chambered and left_in == full - 6, "Gun %d: shots before the fall not counted (%d)" % [id, left_in])
+		gun.held = true
+		gun.set_native(-1, 0, 0, 0)
+		gun.held = false
+		gun._drop_gun()
+		# He stands up: the game re-creates the gun with a full magazine.
+		gun.set_native(id, full, full, 95)
+		check(gun.chambered and gun.seated_rounds == left_in, "Gun %d: magazine changed by the fall (%d -> %d)" % [id, left_in, gun.seated_rounds])
+		gun._build_gun()
+		check(gun.seated != null, "Gun %d: magazine gone after the fall" % id)
+		check(gun.take_request() == left_in + 1, "Gun %d: native side not given the hand's count after the fall" % id)
+		# The game's actor overwrote that request: once it is settled the count is asked again.
+		for frame in 25: gun.set_native(id, full, full, 95)
+		check(gun.take_request() == left_in + 1, "Gun %d: game's refilled magazine kept after the fall" % id)
+		gun.set_native(id, left_in + 1, full, 95)
+		gun.set_native(id, left_in, full, 94)
+		check(gun.chambered and gun.seated_rounds == left_in - 1, "Gun %d: first shot after the fall not counted" % id)
+		gun._drop_gun()
+	for id in [3, 4]:
+		gun.set_native(-1, 0, 0, 0)
+		gun.set_native(id, 0, 0, 5)
+		gun.take_request()
+		gun._build_gun()
+		gun.seated = gun.guns.magazine(gun.parts, 1)
+		gun.gun.add_child(gun.seated)
+		gun.seated_rounds = 0
+		gun.chambered = true
+		gun._sync()
+		check(gun.take_request() == 1, "Launcher %d not loaded before the fall" % id)
+		gun.held = true
+		gun.set_native(-1, 0, 0, 0)
+		gun.held = false
+		gun._drop_gun()
+		gun.set_native(id, 0, 0, 5)
+		check(gun.chambered, "Launcher %d unloaded by the fall" % id)
+		check(gun.take_request() != 0, "Launcher %d told the game its tube is empty after the fall" % id)
+		gun._build_gun()
+		check(gun.seated != null and gun._desired() == 1, "Launcher %d missile gone after the fall" % id)
+		gun.set_native(id, 0, 0, 4)
+		check(not gun.chambered, "Launcher %d did not fire after the fall" % id)
+		gun._drop_gun()
+	# Put away by the hand (not held any more): a fresh draw, as before.
+	gun.set_native(-1, 0, 0, 0)
+	gun.set_native(4, 0, 0, 5)
+	gun.take_request()
+	gun.chambered = true
+	gun.held = false
+	gun.set_native(-1, 0, 0, 0)
+	gun.set_native(4, 0, 0, 5)
+	check(not gun.chambered and gun.take_request() == 0, "Holstered launcher came back loaded")
+	gun._drop_gun()

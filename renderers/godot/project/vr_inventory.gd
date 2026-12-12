@@ -14,8 +14,11 @@ extends Node3D
 ##    an entry to take it.
 ##  - Slots: one on each hip, both alike: any weapon or item fits in either. While an object is
 ##    held their green edges blink. Dropping it in a slot keeps it there (replacing what was
-##    in it, which goes back to the backpack); dropping it anywhere else returns it to the
-##    backpack. Weapons hang barrel down, grip to the back; items sit fitted inside the slot.
+##    in it, which goes back to the backpack). Let go in the air (away from the backpack, the
+##    tablet, the face, mouth, chest and pouch) it goes to a free slot, the hand's side first;
+##    with both slots taken, or let go at one of those places, it returns to the backpack.
+##    Put away without a hand (a grenade thrown, a weapon not allowed under water) it returns
+##    to the backpack too. Weapons hang barrel down, grip to the back; items sit fitted inside the slot.
 ##  - Prone (crawling, also in ducts): the Nikita and the Stinger cannot be held (put away if in
 ##    a hand); every other weapon and item, the backpack, the hip slots and the radar tablet work
 ##    as standing (the tablet is black where the game shows no radar).
@@ -1503,6 +1506,12 @@ func _release(side: String, position: Vector3) -> void:
 			pass # back to its slot
 		else:
 			_unstow(object_side, id)
+			# Let go in the air (not at the body's places): into a free slot, the hand's own
+			# side first; with both slots taken it goes back to the backpack.
+			var free := _free_slot(side) if position.is_finite() and not _at_body_place(side, position) else -1
+			if free >= 0:
+				holster[free] = {"side": object_side, "id": id}
+				(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.2, 0.04, 0.0)
 		# The hand is left empty: put the weapon away, switch the held item off (not worn ones).
 		if object_side == WEAPON and _equipped(WEAPON) == id:
 			if keep_weapon.is_valid() and bool(keep_weapon.call()): pending_unequip = id
@@ -1514,6 +1523,24 @@ func _release(side: String, position: Vector3) -> void:
 				if int(on) != id: back_on = int(on)
 			_queue("equip", ITEM, back_on)
 	hand.state = "empty"
+
+## A free hip slot for an object let go in the air: the releasing hand's side first (left hand,
+## left hip), else the other one; -1 with both taken.
+func _free_slot(side: String) -> int:
+	for index in ([0, 1] if side == "left" else [1, 0]):
+		if (holster[index] as Dictionary).is_empty(): return index
+	return -1
+
+## Let go at one of the body's places that do something with a hand: the backpack (on the back,
+## or its screen the other hand holds open), the radar tablet, the face, the mouth, the chest
+## and the magazine pouch. There the object goes back to the backpack, never to a free slot.
+func _at_body_place(side: String, position: Vector3) -> bool:
+	var other := "left" if side == "right" else "right"
+	if hands[other].state == "backpack" and VrBackpackPanel.near(_on_backpack(position)): return true
+	if _behind_body(position) or _at_shoulder(position) or _on_head(position): return true
+	for name in ["mouth", "face_use", "chest", "pouch"]:
+		if position.distance_to(zone_point(name)) < _reach(name): return true
+	return false
 
 ## ---------------------------------------------------------------- fitted items
 

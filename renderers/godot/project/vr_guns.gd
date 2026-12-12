@@ -16,6 +16,8 @@ const VrRounds = preload("res://vr_rounds.gd")
 ## chambered cartridge, "eject" = ejection port, "magazine_round" = top round in the magazine.
 ## Guns with a "bolt" part show it in the port: it cycles on every shot and follows the
 ## charging handle, which stays still while firing. Without one the slide itself cycles.
+## "handle_rides": the slide / charging handle moves with every real shot (SOCOM, FA-MAS), so a
+## hand holding it stops the gun firing; without it (MP5, PSG1) only pulling it back does.
 ## "native_flash": the game itself burns a flash at the VR muzzle (patches/mgs-vr-muzzle-flash.patch);
 ## vr_firearm.gd then draws no second one of its own.
 const MODELS := {
@@ -33,6 +35,8 @@ const MODELS := {
 		# Mk23 slide travel is about 5 cm; it is racked at the rear serrations.
 		"slide": "Slide", "slide_frame": Transform3D(Basis.IDENTITY, Vector3(0, 0.0163067, 0.0042981)), "slide_travel": 0.05,
 		"slide_pose": Transform3D(Basis.IDENTITY, Vector3(0, 0, -0.189062)), "slide_anim": "slide",
+		# The slide is the action: a hand holding it keeps the gun from firing (vr_firearm.gd).
+		"handle_rides": true,
 		"slide_grab": Vector3(0.0, 0.042, 0.06),
 		# Palm 3.6 cm under the magazine base (as on the nxr Glock).
 		"magazine": "Magazine", "well": Vector3(0.0, -0.121, 0.069), "mag_anim": "mag",
@@ -61,6 +65,8 @@ const MODELS := {
 		"slide": "Charging_Handle", "slide_frame": Transform3D(Basis.IDENTITY, Vector3(0, 0.072, -0.022)), "slide_travel": 0.09,
 		"slide_pose": Transform3D.IDENTITY, "slide_anim": "charging_handle",
 		"slide_grab": Vector3(0.0, 0.072, -0.022),
+		# The cocking lever rides with the bolt on every shot: held, it keeps the rifle from firing.
+		"handle_rides": true,
 		"magazine": "Magazine", "well": Vector3(0.0, -0.15, 0.233), "mag_anim": "mag",
 		"support": Vector3(0.0, -0.02, -0.083),
 		"calibre": "556", "cycle_scale": 0.65, "bolt": "Bolt", "bolt_travel": 0.05, "chamber": Vector3(0.0135, 0.0040, 0.1878), "eject": Vector3(0.0235, 0.0054, 0.243),
