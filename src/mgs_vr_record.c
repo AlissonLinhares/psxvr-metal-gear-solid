@@ -94,8 +94,12 @@ static int Paths(unsigned segment)
     const wchar_t *dir = _wgetenv(L"MGS_VR_RECORD_DIR");
     if (!dir || !dir[0])
         return 0;
-    _snwprintf(part_path, 1023, L"%ls\%hs%u.part", dir, MGS_VR_RECORD_PREFIX, segment);
-    _snwprintf(wav_path, 1023, L"%ls\%hs%u.wav", dir, MGS_VR_RECORD_PREFIX, segment);
+    /* "\\" is the folder separator: a lone "\%" is not an escape, so the compiler dropped it and
+     * the audio went to "<Videos>\RE-INTEGRAL.mgs-vr-audio-N.wav", where mgs-vr-encoder never
+     * found it (the MP4 got a silent track and the WAV stayed behind). */
+    _snwprintf(part_path, 1023, L"%ls\\%hs%u.part", dir, MGS_VR_RECORD_PREFIX, segment);
+    _snwprintf(wav_path, 1023, L"%ls\\%hs%u.wav", dir, MGS_VR_RECORD_PREFIX, segment);
+    part_path[1023] = wav_path[1023] = 0;
     return 1;
 #else
     (void)segment;
