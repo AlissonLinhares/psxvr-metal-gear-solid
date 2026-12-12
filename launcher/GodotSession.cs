@@ -95,7 +95,6 @@ namespace ReIntegral
             start.EnvironmentVariables["MGS_GODOT_SCENE_VIEW"] = sceneEnabled ? "1" : "0";
             start.EnvironmentVariables["MGS_GODOT_PIXEL_FONTS"] = settings.GodotSharpText ? "0" : "1";
             GameLaunch.ConfigureGodotDithering(start, settings);
-            GameLaunch.ConfigureGodotSmoothColor(start, settings, vr);
             start.EnvironmentVariables["MGS_GODOT_RENDER_SIZE"] = settings.Resolution;
             start.EnvironmentVariables["MGS_GODOT_WIDESCREEN"] = settings.Widescreen ? "1" : "0";
             start.EnvironmentVariables["MGS_GODOT_VR"] = vr ? "1" : "0";

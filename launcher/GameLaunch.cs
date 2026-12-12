@@ -91,13 +91,6 @@ namespace ReIntegral
             start.EnvironmentVariables["MGS_GODOT_DITHER_SCALE"] = settings.GodotDitherScale.ToString(CultureInfo.InvariantCulture);
         }
 
-        public static void ConfigureGodotSmoothColor(ProcessStartInfo start, Settings settings, bool vr)
-        {
-            settings.ValidateDithering();
-            bool smooth = settings.GodotSmoothColor == "on" || settings.GodotSmoothColor == "vr" && vr;
-            start.EnvironmentVariables["MGS_GODOT_SMOOTH_COLOR"] = smooth ? "1" : "0";
-        }
-
         public static async Task ValidateDisc(string executable, string path, int number, string directory)
         {
             if (!File.Exists(path)) throw new FileNotFoundException("Select an existing Disc " + number + " CUE file.", path);

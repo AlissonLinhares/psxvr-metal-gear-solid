@@ -65,7 +65,7 @@ namespace ReIntegral
             {
                 var replay = TasSession.Replay(dataDirectory, movie);
                 activeRenderer = SelectedRenderer;
-                if (!activeRenderer.IsGodot) throw new InvalidOperationException("TAS replays use the Godot renderer; select it in Graphics.");
+                if (!activeRenderer.IsGodot) throw new InvalidOperationException("TAS replays need the Godot renderer, which is not available in this build.");
                 activeSettings = replay.Settings;
                 if (onMonitor) activeSettings.VrMode = false; // Godot only: the engine keeps the recorded --vr
                 activeArguments = replay.Arguments;

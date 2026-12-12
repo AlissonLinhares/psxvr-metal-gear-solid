@@ -2,8 +2,9 @@ extends SceneTree
 
 const Renderer = preload("res://renderer.gd")
 const MATRIX = [-4, 0, -3, 1, 2, -2, 3, -1, -3, 1, -4, 0, 3, -1, 2, -2]
-# [dithering, pattern scale, smooth colour gradients]
-var cases := [["", "", ""], ["1", "0.5", ""], ["1", "1.3", ""], ["1", "1.4", ""], ["0", "1.3", ""], ["1", "", "1"], ["0", "", "1"]]
+# [dithering, pattern scale, smooth colour gradients]. Full colour is always on in sessions, for
+# untextured and textured primitives alike; "0" (test-only) checks the original 5-bit dither path.
+var cases := [["", "", ""], ["0", "", ""], ["", "", "0"], ["1", "0.5", "0"], ["1", "1.3", "0"], ["1", "1.4", "0"], ["0", "1.3", "0"]]
 var renderer: RefCounted
 var failures: Array[String] = []
 var current: Array
@@ -66,6 +67,49 @@ func primitive(dither: bool) -> PackedByteArray:
 		bytes.append_array(element)
 	return bytes
 
+# 16-bit direct textured quad: texel 140 (5-bit 17) modulated by vertex colour 0x60.
+func textured_primitive(dither: bool) -> PackedByteArray:
+	var bytes := PackedInt32Array([4, 6, 0, 0, 16, 8]).to_byte_array()
+	bytes.append_array(PackedFloat32Array([0, 0, 0, 0, 1, 0, 0, 0]).to_byte_array())
+	bytes.append_array(PackedInt32Array([0, 0]).to_byte_array())
+	bytes.append_array(PackedFloat32Array([1]).to_byte_array())
+	bytes.append_array(PackedInt32Array([16]).to_byte_array())
+	for point in [Vector2i(0, 0), Vector2i(16, 0), Vector2i(0, 8), Vector2i(16, 8)]:
+		var vertex := PackedByteArray()
+		vertex.resize(20)
+		vertex.encode_s16(0, point.x)
+		vertex.encode_s16(2, point.y)
+		vertex.encode_u16(4, point.x)
+		vertex.encode_u16(6, point.y)
+		vertex.encode_u16(10, 0x108 | (0x4000 if dither else 0))
+		vertex.encode_u32(12, 0xff606060)
+		bytes.append_array(vertex)
+	for index in [0, 1, 2, 1, 3, 2]:
+		var element := PackedByteArray([0, 0])
+		element.encode_u16(0, index)
+		bytes.append_array(element)
+	return bytes
+
+func upload_texture() -> String:
+	var bytes := PackedInt32Array([512, 0, 16, 8]).to_byte_array()
+	for texel in 16 * 8:
+		bytes.append_array(PackedByteArray([140, 140, 140, 0]))
+	return renderer.execute_command(3, bytes)
+
+func check_textured(bytes: PackedByteArray, active: bool) -> void:
+	var scale := 1.0 if str(current[1]).is_empty() else float(current[1])
+	for y in 16:
+		for x in 32:
+			var dx := int((x + 0.5) / scale) & 3
+			var dy := int((y + 0.5) / scale) & 3
+			var offset: int = MATRIX[dy * 4 + dx] if active and current[0] != "0" else 0
+			# Full colour: floor(140 * 96 / 128) = 105, never the 5-bit levels 12/31 (99) or 13/31 (107).
+			var expected := 105 if current[2] != "0" else (107 if offset >= 2 else 99)
+			var address := (y * 2048 + x) * 4
+			if bytes[address] != expected or bytes[address + 1] != expected or bytes[address + 2] != expected:
+				failures.append("textured %s pixel(%d,%d): expected %d, got %s" % [current, x, y, expected, bytes.slice(address, address + 4)])
+				return
+
 func check_pixels(bytes: PackedByteArray, native_scale: int, active: bool, label: String, custom: bool = false) -> void:
 	var scale := 1.0 if str(current[1]).is_empty() else float(current[1])
 	for y in 16:
@@ -73,8 +117,8 @@ func check_pixels(bytes: PackedByteArray, native_scale: int, active: bool, label
 			var dx := int((x + 0.5) / (native_scale * scale)) & 3
 			var dy := int((y + 0.5) / (native_scale * scale)) & 3
 			var offset: int = MATRIX[dy * 4 + dx] if active and current[0] != "0" else 0
-			# Smooth colour keeps the exact 8-bit 0x80 instead of the 5-bit 123/132 levels.
-			var expected := 128 if custom or current[2] == "1" else (123 if offset < 0 else 132)
+			# Smooth colour shows 8-bit 0x80 as 128/248 (132) without the 5-bit 123/132 dither levels.
+			var expected := 128 if custom else (132 if current[2] != "0" else (123 if offset < 0 else 132))
 			var address := (y * 2048 + x) * 4
 			if bytes[address] != expected or bytes[address + 1] != expected or bytes[address + 2] != expected:
 				failures.append("%s %s pixel(%d,%d): expected %d, got %s" % [label, current, x, y, expected, bytes.slice(address, address + 4)])
@@ -85,6 +129,13 @@ func check_rendering() -> void:
 		var error: String = renderer.draw(primitive(active))
 		if not error.is_empty(): failures.append(error)
 		check_pixels(renderer.rd.texture_get_data(renderer.scaled.target, 0), 1, active, "primitive")
+	var upload_error := upload_texture()
+	if not upload_error.is_empty(): failures.append(upload_error)
+	for active in [true, false]:
+		var error: String = renderer.draw(textured_primitive(active))
+		if not error.is_empty(): failures.append(error)
+		check_textured(renderer.rd.texture_get_data(renderer.scaled.target, 0), active)
+	renderer.release_transient()
 	var depth_format := RDTextureFormat.new()
 	depth_format.width = 1
 	depth_format.height = 1

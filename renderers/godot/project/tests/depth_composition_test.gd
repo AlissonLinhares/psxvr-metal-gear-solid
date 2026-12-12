@@ -174,7 +174,9 @@ func checked_live_uv(_operation: int, _payload: PackedByteArray, pixels: PackedB
 
 func checked_dither(_operation: int, _payload: PackedByteArray, pixels: PackedByteArray, error: String) -> void:
 	if not error.is_empty(): failures.append(error)
-	elif pixels != PackedByteArray([0, 0, 247, 255, 0, 0, 255, 255]):
+	# Smooth colour gradients (always on) keep the PS1-encoded 248 at full brightness without
+	# the 5-bit dither pair 247/255; dithering_test covers the 5-bit path.
+	elif pixels != PackedByteArray([0, 0, 255, 255, 0, 0, 255, 255]):
 		failures.append("WORLD dither flag did not preserve native modulation/quantization: " + str(pixels))
 	quad(Color.YELLOW, Vector3(-0.35, 0, -1), 0.4)
 	await RenderingServer.frame_post_draw

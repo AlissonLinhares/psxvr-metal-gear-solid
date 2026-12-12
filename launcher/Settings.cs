@@ -25,9 +25,6 @@ namespace ReIntegral
         public bool GodotSharpText = true;
         public bool GodotDithering = true;
         public decimal GodotDitherScale = 1.0m;
-        // Smooth colour gradients (8 bits per channel instead of the PS1 5-bit output):
-        // "vr" = only in VR sessions (default), "on" = always, "off" = never.
-        public string GodotSmoothColor = "vr";
         public string DiscOne = "";
         public string DiscTwo = "";
         public string TextPack = "";
@@ -98,8 +95,6 @@ namespace ReIntegral
         {
             if (GodotDitherScale < 0.25m || GodotDitherScale > 4.0m)
                 throw new ArgumentException("Native dithering pattern scale must be between 0.25 and 4.0.");
-            if (GodotSmoothColor != "vr" && GodotSmoothColor != "on" && GodotSmoothColor != "off")
-                throw new ArgumentException("Smooth colour gradients must be vr, on or off.");
         }
     }
 }

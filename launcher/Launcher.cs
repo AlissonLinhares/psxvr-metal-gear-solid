@@ -13,8 +13,6 @@ namespace ReIntegral
         private readonly TextBox textPack = new TextBox(), voicePack = new TextBox();
         private readonly ComboBox resolution = new ComboBox(), mantis = new ComboBox();
         private readonly CheckBox wide = new CheckBox(), fullscreen = new CheckBox();
-        private readonly CheckBox textureCorrection = new CheckBox();
-        private readonly CheckBox geometryPrecision = new CheckBox(), depthBuffer = new CheckBox();
         private readonly CheckBox bonus = new CheckBox(), invulnerable = new CheckBox();
         private readonly CheckBox autoCard = new CheckBox(), overlay = new CheckBox();
         private readonly CheckBox allWeapons = new CheckBox();
@@ -83,7 +81,6 @@ namespace ReIntegral
             tabs.SetBounds(16, 188, 688, 365);
             Controls.Add(tabs);
             BuildDisplay();
-            BuildGraphics();
             BuildGameplay();
             BuildVr();
             BuildLanguages();
@@ -271,9 +268,6 @@ namespace ReIntegral
             textPack.Text = value.TextPack; voicePack.Text = value.VoicePack;
             resolution.Text = value.Resolution; wide.Checked = value.Widescreen;
             fullscreen.Checked = value.Fullscreen; bonus.Checked = value.BonusItems;
-            textureCorrection.Checked = value.TextureCorrection;
-            geometryPrecision.Checked = value.GeometryPrecision;
-            depthBuffer.Checked = value.DepthBuffer;
             invulnerable.Checked = value.Invulnerable; autoCard.Checked = value.AutoCard;
             fastLoading.Checked = value.FastLoading; codecTurbo.Checked = value.CodecTurbo;
             vrMode.Checked = value.VrMode; vrRoomScale.Checked = value.VrRoomScale; vrLens.Checked = value.VrPhysicalLenses;
@@ -286,21 +280,14 @@ namespace ReIntegral
             overlay.Checked = value.DebugOverlay; allWeapons.Checked = value.AllWeapons; mantis.Text = value.MantisMemory;
             stage.Text = value.Stage; frames.Text = value.Frames; advanced.Text = value.Advanced;
             mods.LoadMods(value.Mods);
-            godotMode.SelectedIndex = value.GodotLegacyRendering ? 1 : 0;
-            sharpText.Checked = value.GodotSharpText;
-            nativeDithering.Checked = value.GodotDithering;
-            ditherScale.Value = value.GodotDitherScale;
-            smoothColor.SelectedIndex = Math.Max(0, Array.IndexOf(SmoothColorModes, value.GodotSmoothColor));
-            LoadRenderers(value.RendererId);
+            LoadRenderers();
         }
 
         private Settings ReadSettings()
         {
-            return new Settings { DiscOne = AbsolutePath(discOne.Text), DiscTwo = AbsolutePath(discTwo.Text),
+            var settings = new Settings { DiscOne = AbsolutePath(discOne.Text), DiscTwo = AbsolutePath(discTwo.Text),
                 TextPack = AbsolutePath(textPack.Text), VoicePack = AbsolutePath(voicePack.Text),
                 Resolution = resolution.Text.Trim(), Widescreen = wide.Checked, Fullscreen = fullscreen.Checked,
-                TextureCorrection = textureCorrection.Checked,
-                GeometryPrecision = geometryPrecision.Checked, DepthBuffer = depthBuffer.Checked,
                 BonusItems = bonus.Checked, Invulnerable = invulnerable.Checked, AutoCard = autoCard.Checked,
                 FastLoading = fastLoading.Checked, CodecTurbo = codecTurbo.Checked,
                 VrMode = vrMode.Checked, VrRoomScale = vrRoomScale.Checked, VrPhysicalLenses = vrLens.Checked,
@@ -309,9 +296,9 @@ namespace ReIntegral
                 VrTurn = (string)vrTurn.SelectedItem ?? "smooth",
                 DebugOverlay = overlay.Checked, AllWeapons = allWeapons.Checked, MantisMemory = mantis.Text.Trim(), Stage = stage.Text.Trim(),
                 Frames = frames.Text.Trim(), Advanced = advanced.Text.Replace("\r", " ").Replace("\n", " "),
-                RendererId = SelectedRenderer.Id, GodotLegacyRendering = godotMode.SelectedIndex == 1,
-                GodotSharpText = sharpText.Checked, GodotDithering = nativeDithering.Checked,
-                GodotDitherScale = ditherScale.Value, GodotSmoothColor = SmoothColorModes[Math.Max(0, smoothColor.SelectedIndex)], Mods = mods.ReadMods() };
+                Mods = mods.ReadMods() };
+            ApplyFixedGraphics(settings, SelectedRenderer);
+            return settings;
         }
 
         private static string AbsolutePath(string value)

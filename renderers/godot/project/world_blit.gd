@@ -40,8 +40,10 @@ void main() {
     const int dither[16] = int[16](-4, 0, -3, 1, 2, -2, 3, -1, -3, 1, -4, 0, 3, -1, 2, -2);
     ivec2 pixel = ivec2(gl_FragCoord.xy / (float(options.y) * uintBitsToFloat(options.z)));
     float offset = options.x != 0u ? float(dither[(pixel.y & 3) * 4 + (pixel.x & 3)]) : 0.0;
-    // options.w: smooth colour gradients keep the 8-bit world instead of the PS1 5-bit output.
-    vec3 rgb = (flags & 2u) != 0u && options.w == 0u ? clamp(floor((source.rgb * 255.0 + offset) / 8.0), 0.0, 31.0) / 31.0 : source.rgb;
+    // options.w: smooth colour gradients keep the 8-bit world instead of the PS1 5-bit output;
+    // PS1-encoded colour c (0..248) still maps to c / 248 so white stays white.
+    vec3 rgb = (flags & 2u) == 0u ? source.rgb : options.w != 0u ? min(source.rgb * (255.0 / 248.0), vec3(1.0))
+        : clamp(floor((source.rgb * 255.0 + offset) / 8.0), 0.0, 31.0) / 31.0;
     rgb += texelFetch(destination, ivec2(gl_FragCoord.xy), 0).rgb * (1.0 - source.a);
     color = vec4(rgb, float(force_mask | (flags & 1u)));
 }
