@@ -3,6 +3,7 @@ extends SceneTree
 ## backpack, equal hip slots, prone limits, tablet behind the shoulder, backpack entries for the hand that holds the backpack, model fitting.
 
 const VrGrips = preload("res://vr_grips.gd")
+const VrItems = preload("res://vr_items.gd")
 
 var failures := 0
 
@@ -575,6 +576,29 @@ func run() -> void:
 	check(inventory.take_requests().item == 7, "Letting go of the rope did not put the worn gas mask on again")
 	inventory.worn.clear()
 	inventory.native_item = -1
+	# The terminals (s16d): the PAL key is equipped while a hand holds it, and that hand's
+	# trigger is the "use" button, as an empty hand's at the elevators (vr_rig.gd use_pressed,
+	# native libhzd/trap.c ExecVrPalEvent puts it in the terminal Snake stands at).
+	inventory.take_requests()
+	check(inventory.hand_uses("right"), "An empty hand's trigger is no longer the use button")
+	inventory._hold("right", inventory.ITEM, VrItems.PAL_KEY, "backpack")
+	check(inventory.take_requests().item == VrItems.PAL_KEY, "Holding the PAL key did not equip it")
+	inventory.native_item = VrItems.PAL_KEY
+	check(inventory.hand_uses("right"), "The trigger of the hand with the PAL key is not the use button")
+	inventory._release("right", Vector3(INF, INF, INF))
+	check(inventory.take_requests().item == -1, "Letting go of the PAL key left it equipped")
+	inventory.native_item = -1
+	inventory._hold("left", inventory.ITEM, inventory.MINE_DETECTOR, "backpack")
+	check(not inventory.hand_uses("left"), "The mine detector's trigger became the use button")
+	inventory._release("left", Vector3(INF, INF, INF))
+	inventory.take_requests()
+	inventory._hold("left", inventory.WEAPON, 1, "backpack")
+	check(not inventory.hand_uses("left"), "A weapon's trigger became the use button (it fires)")
+	inventory._release("left", Vector3(INF, INF, INF))
+	inventory.take_requests()
+	var rig_source := FileAccess.get_file_as_string("res://vr_rig.gd")
+	check(rig_source.contains("inventory.hand_uses(pair[1])") and rig_source.contains("use_pressed = true"),
+		"vr_rig.gd does not take the PAL key hand's trigger as the use button")
 	# The detector beeps over a mine: straight over it fully, beside or high above it not at all.
 	inventory.world_scale = 1.0
 	inventory.mines = [Vector3(2.0, 0.0, -1.0)]

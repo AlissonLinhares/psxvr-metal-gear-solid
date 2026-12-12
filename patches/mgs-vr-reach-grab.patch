@@ -101,10 +101,10 @@ index a5c43a2..cb8ed16 100644
              p->vy /= 4;
              p->vz /= 4;
 diff --git a/source/game/item.c b/source/game/item.c
-index 71489ee..84476b7 100644
+index 71489ee..fda89a8 100644
 --- a/source/game/item.c
 +++ b/source/game/item.c
-@@ -13,6 +13,12 @@
+@@ -13,6 +13,19 @@
  #include "libgcl/libgcl.h"
  #include "game/game.h"
  #include "strcode.h"
@@ -113,11 +113,18 @@ index 71489ee..84476b7 100644
 +
 +/* VR: Snake stands under the player's head, so items are picked up from a bit further away. */
 +#define VR_PICKUP_RANGE 900
++/*
++ * VR: a hand that touches an item picks it up too (box about 30 cm each way around it), while
++ * Snake is still near enough (so a hand through a wall does not take what lies behind it).
++ */
++#define VR_TOUCH_XZ   300
++#define VR_TOUCH_Y    450
++#define VR_TOUCH_BODY 1500
 +#endif
  
  /*---------------------------------------------------------------------------*/
  
-@@ -172,6 +178,14 @@ static int in_pickup_range(Work *work)
+@@ -172,6 +185,14 @@ static int in_pickup_range(Work *work)
  {
      SVECTOR vec;
      int     diff;
@@ -132,9 +139,18 @@ index 71489ee..84476b7 100644
  
      if (!(work->map & GM_PlayerMap))
      {
-@@ -194,13 +208,13 @@ static int in_pickup_range(Work *work)
+@@ -193,14 +214,22 @@ static int in_pickup_range(Work *work)
+ 
      vec.vy = work->control.mov.vy;
  
++#ifdef MGS_NATIVE
++    if (MgsVrEnabled() && MgsVrHandTouches(&work->control.mov.vx, VR_TOUCH_XZ, VR_TOUCH_Y) &&
++        abs(work->control.mov.vx - vec.vx) <= VR_TOUCH_BODY && abs(work->control.mov.vz - vec.vz) <= VR_TOUCH_BODY)
++    {
++        return 1;
++    }
++#endif
++
      diff = work->control.mov.vx - vec.vx;
 -    if (abs(diff) > 500)
 +    if (abs(diff) > range)
@@ -148,8 +164,28 @@ index 71489ee..84476b7 100644
      {
          return 0;
      }
+@@ -310,7 +339,18 @@ static void Act(Work *work)
+         }
+     }
+ 
+-    if ((work->state == 0) && (work->body.objs->bound_mode == 0) && (work->alive_time <= 0))
++    if ((work->state == 0) && (work->body.objs->bound_mode == 0) && (work->alive_time <= 0)
++#ifdef MGS_NATIVE
++        /*
++         * VR: bound_mode says whether the item is in the native first-person view, which follows
++         * the head, or the tube while the Stinger aims (game/camera.c), or the PSG1 scope. An item
++         * at Snake's feet is then off that view, and the original skipped the pick-up below for
++         * it: with the Stinger raised nothing could be picked up. The headset draws every item
++         * itself, so one in reach is picked up whether the native view sees it or not.
++         */
++        && !(MgsVrEnabled() && in_pickup_range(work))
++#endif
++       )
+     {
+         return;
+     }
 diff --git a/source/libhzd/bind.c b/source/libhzd/bind.c
-index 3d6198d..2f72660 100644
+index 3d6198dc..0494b010 100644
 --- a/source/libhzd/bind.c
 +++ b/source/libhzd/bind.c
 @@ -7,6 +7,17 @@
@@ -197,7 +233,7 @@ index 3d6198d..2f72660 100644
          {
              return 0;
          }
-@@ -369,6 +391,43 @@ void HZD_ExecEvent(HZD_HDL *hzd, HZD_EVT *event, int mode)
+@@ -369,6 +391,99 @@ void HZD_ExecEvent(HZD_HDL *hzd, HZD_EVT *event, int mode)
      }
  }
  
@@ -236,16 +272,72 @@ index 3d6198d..2f72660 100644
 +        }
 +    }
 +}
++
++/*
++ * VR: the trigger was pulled with the PAL key equipped (held), and Snake is inside or near
++ * trap event->object. The terminals that take the key (s16d: ntrap <terminal> snake -m enter
++ * -d <dir> -s 0, no button) run their enter bind once, when Snake stands in the trap facing
++ * the screen; the bind's proc then checks GM_Item == IT_PalKey and the key's shape. In the
++ * headset the key is taken out in front of the terminal, after that one run went by with no
++ * key equipped, so the pull runs the enter bind again, as walking out and in would, without
++ * the facing and standing condition. Only binds of a named trap that wait for a facing or a
++ * stance (and no button) count. run 0 only counts them. Inside the trap the bind is marked
++ * as run, so the check in HZD_ExecEvent does not run it a second time this frame.
++ */
++int HZD_ExecVrPal(HZD_HDL *hzd, HZD_EVT *event, int inside, int run)
++{
++    HZD_BND *pBind;
++    int      count, found;
++
++    if (GM_Item != IT_PalKey || (GM_PlayerStatus & PLAYER_NOT_PLAYABLE))
++    {
++        return 0;
++    }
++
++    found = 0;
++    pBind = Bind;
++    for (count = N_Binds; count > 0; pBind++, count--)
++    {
++        if (!(pBind->field_B_param_e & 0x3) || (pBind->field_B_param_e & 0x4))
++        {
++            continue;
++        }
++
++        if (pBind->field_4 == 0 || pBind->field_4 != event->object || !(pBind->map & hzd->map))
++        {
++            continue;
++        }
++
++        if (!HashMatch(pBind->field_0, event->name) || !HashMatch(pBind->field_2_param_m, HASH_ENTER))
++        {
++            continue;
++        }
++
++        found++;
++        if (!run)
++        {
++            continue;
++        }
++
++        if (inside && !(pBind->field_B_param_e & 0x40))
++        {
++            pBind->field_8_param_i_c_flags |= 0x80;
++        }
++        HZD_ExecBind(pBind, event, HASH_ENTER, 0);
++    }
++
++    return found;
++}
 +#endif
 +
  //HZD_ExecEventSub ?
  STATIC void HZD_8002A090(HZD_HDL *hzd, HZD_EVT *event, int flags, int hash)
  {
 diff --git a/source/libhzd/trap.c b/source/libhzd/trap.c
-index 8240057..d324666 100644
+index 82400577..1ea6b7c8 100644
 --- a/source/libhzd/trap.c
 +++ b/source/libhzd/trap.c
-@@ -3,6 +3,16 @@
+@@ -3,6 +3,17 @@
  #include "mgstype.h"
  #include "strcode.h"
  #include "game/game.h"
@@ -254,6 +346,7 @@ index 8240057..d324666 100644
 +
 +extern int HZD_VrUse;
 +void HZD_ExecVrReach( HZD_HDL *hzd, HZD_EVT *ev );
++int HZD_ExecVrPal( HZD_HDL *hzd, HZD_EVT *ev, int inside, int run );
 +
 +/* VR: an action button trap (elevator call) also answers from this much further away. */
 +#define VR_REACH_XZ 600
@@ -262,7 +355,7 @@ index 8240057..d324666 100644
  
  typedef	struct {
      HZD_VEC from;
-@@ -122,6 +132,42 @@ static void ExecEnterEvent( HZD_HDL *hzd, HZD_EVT *ev )
+@@ -122,6 +133,96 @@ static void ExecEnterEvent( HZD_HDL *hzd, HZD_EVT *ev )
      ev->n_inside = n_inside;
  }
  
@@ -300,12 +393,66 @@ index 8240057..d324666 100644
 +        HZD_ExecVrReach( hzd, ev );
 +    }
 +}
++
++/* How far Snake is outside the current trap, across the floor (0 inside its box). */
++static inline int TrapGap( void )
++{
++    int dx, dz;
++
++    dx = FROM->x < CURRENT->p1.x ? CURRENT->p1.x - FROM->x : FROM->x >= CURRENT->p2.x ? FROM->x - CURRENT->p2.x : 0;
++    dz = FROM->z < CURRENT->p1.z ? CURRENT->p1.z - FROM->z : FROM->z >= CURRENT->p2.z ? FROM->z - CURRENT->p2.z : 0;
++    return dx + dz;
++}
++
++/*
++ * VR, Snake only: the trigger pulled with the PAL key in hand (equipped) puts it in the
++ * terminal: the enter bind of the one terminal trap he is in, else of the nearest one in
++ * reach, runs again (bind.c HZD_ExecVrPal). One trap only: the three terminals' procs share
++ * their flags, and a second one would answer the same pull with its own message.
++ */
++static void ExecVrPalEvent( HZD_HDL *hzd, HZD_EVT *ev )
++{
++    HZD_GRP *grp;
++    HZD_TRP *trap, *best;
++    int i, gap, best_gap, inside, best_inside;
++
++    if ( !HZD_VrUse || GM_Item != IT_PalKey ) return;
++
++    grp = hzd->grp;
++    trap = (HZD_TRP *)grp->triggers;
++    best = NULL;
++    best_gap = 0x7fffffff;
++    best_inside = 0;
++    for ( i = grp->n_triggers - hzd->n_cameras; i > 0; i--, trap++ )
++    {
++        *CURRENT = *(HZD_SEG *)trap;
++        inside = InsideTrap();
++        if ( !inside && !NearTrap() ) continue;
++
++        ev->object = trap->name_id;
++        if ( !HZD_ExecVrPal( hzd, ev, inside, 0 ) ) continue;
++
++        gap = inside ? -1 : TrapGap();
++        if ( gap < best_gap )
++        {
++            best = trap;
++            best_gap = gap;
++            best_inside = inside;
++        }
++    }
++
++    if ( best )
++    {
++        ev->object = best->name_id;
++        HZD_ExecVrPal( hzd, ev, best_inside, 1 );
++    }
++}
 +#endif
 +
  static void ExecLeaveEvent( HZD_HDL *hzd, HZD_EVT *ev )
  {
      u_short *inside;
-@@ -153,6 +199,17 @@ void HZD_EnterTrap( HZD_HDL *hzd, HZD_EVT *ev )
+@@ -153,6 +254,19 @@ void HZD_EnterTrap( HZD_HDL *hzd, HZD_EVT *ev )
          *to++ = *from++;
      }
  
@@ -313,6 +460,8 @@ index 8240057..d324666 100644
 +    if ( MgsVrEnabled() && GM_PlayerControl && ev == &GM_PlayerControl->evt )
 +    {
 +        HZD_VrUse = MgsVrTakeUse();
++        /* Before the enter check: a terminal run here is marked, not run twice. */
++        ExecVrPalEvent( hzd, ev );
 +        ExecEnterEvent( hzd, ev );
 +        ExecVrReachEvent( hzd, ev );
 +        HZD_VrUse = 0;

@@ -17,7 +17,7 @@ enum { QUEUE_LIMIT = 256 };
 typedef struct {
     uint32_t operation, bytes;
     void (*complete)(const void *);
-    uint32_t data[32];
+    uint32_t data[MGS_GODOT_REPLY_WORDS];
 } HeldReply;
 
 static HeldReply queue[QUEUE_LIMIT];
@@ -74,7 +74,7 @@ static void Flush(void)
 
 static void Apply(unsigned operation, const void *data, unsigned bytes)
 {
-    uint32_t result[32] = {0};
+    uint32_t result[MGS_GODOT_REPLY_WORDS] = {0};
     void (*complete)(const void *) = MgsGodotRequestCallback(operation);
 
     if (!complete || bytes > sizeof(result))

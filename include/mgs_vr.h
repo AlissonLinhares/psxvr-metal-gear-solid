@@ -32,7 +32,7 @@ enum {
     MGS_VR_SCOPED = 2048u,      /* the eye is at the PSG1 scope: hand[]/aim[] are its line of sight */
     MGS_VR_LENS_RAY = 4096u,    /* photo camera at the eye: lob_from = lens, lob_step = direction * zoom */
     MGS_VR_SHUTTER = 8192u,     /* event: the photo camera's shutter was pressed */
-    MGS_VR_USE = 16384u,        /* event: an empty hand pulled the trigger (elevator buttons, ...) */
+    MGS_VR_USE = 16384u,        /* event: an empty hand (or the PAL key's) pulled the trigger (elevator buttons, PAL terminals) */
     MGS_VR_RECORD = 32768u      /* gameplay recording on; (flags >> 16) & 0x3fff = video part (mgs_vr_record.h) */
 };
 /* Top pose flag (outside the enum's int range): the card key is in a hip holster, doors take it as equipped. */
@@ -51,8 +51,12 @@ enum {
     MGS_VR_VIEW_SUPPRESSED = 128u, /* the suppressor is fitted on the SOCOM */
     MGS_VR_VIEW_UNDERWATER = 256u, /* Snake's head is under water: no weapon can be held */
     MGS_VR_VIEW_TORTURE = 512u,    /* Ocelot's torture: fixed first-person eye, floating life/time panel */
-    MGS_VR_VIEW_TORTURE_SCENE = 1024u /* anywhere in the torture scene (cinema too): no hands */
+    MGS_VR_VIEW_TORTURE_SCENE = 1024u, /* anywhere in the torture scene (cinema too): no hands */
+    MGS_VR_VIEW_PAL_HOT = 2048u,   /* the PAL key's shape (GM_ShapeKeyState, menu/item.c): hot ... */
+    MGS_VR_VIEW_PAL_COLD = 4096u   /* ... or cold; neither = normal. The VR card follows it. */
 };
+/* PAL key shape in the view flags: (flags >> MGS_VR_VIEW_PAL_SHIFT) & 3 = SHAPE_STATE_* (0 normal, 1 hot, 2 cold). */
+#define MGS_VR_VIEW_PAL_SHIFT 11
 
 typedef struct {
     unsigned flags;
@@ -67,7 +71,10 @@ typedef struct {
     int requests[4];    /* weapon, item, item to use, magazine count; MGS_VR_KEEP = none */
     float lob_from[3];  /* grenade release point, native world units */
     float lob_step[3];  /* grenade velocity, native units per game frame */
+    unsigned head_flags; /* MGS_VR_HEAD_VALID: head[] holds the headset position */
+    float head[3];      /* headset (eye centre) position, native world units */
 } MgsVrPose;
+#define MGS_VR_HEAD_VALID 1u
 
 void MgsVrConfigure(int enabled);
 int MgsVrEnabled(void);
@@ -116,6 +123,24 @@ int MgsVrAimRay(float direction[3], int position[3]);
 int MgsVrLob(int from[3], int step[3]);
 /* Same gravity as bullet/tenage.c: the arc drops 16 units per frame, every frame. */
 #define MGS_VR_LOB_GRAVITY 16
+
+/*
+ * VR hands touch pickups (game/item.c): while no grenade arc (MGS_VR_LOB_VALID) and no photo lens
+ * (MGS_VR_LENS_RAY) is aimed, lob_from and lob_step carry the left and the right hand's touch
+ * point (native world units). A hand that is not tracked is sent far outside the map (|v| > 32000).
+ * MgsVrHandPoints copies the tracked ones and returns how many (0..MGS_VR_HANDS);
+ * MgsVrHandTouches is 1 when one of them is within reach_xz (x and z) and reach_y (y) of position.
+ */
+#define MGS_VR_HANDS 2
+int MgsVrHandPoints(int points[MGS_VR_HANDS * 3]);
+int MgsVrHandTouches(const short position[3], int reach_xz, int reach_y);
+
+/*
+ * Headset position in native world units (the player's real head, which may lean or walk away
+ * from Snake's eye); 0 when the renderer sent none. The renderer darkens the headset when this
+ * point is behind or inside the map's walls (mgs_godot_vr.c CheckHeadWall, vr_wall_blackout.gd).
+ */
+int MgsVrHeadPosition(int head[3]);
 
 /* Head direction in native angle units (0..4095); 0 when no pose is available. */
 int MgsVrHeadDirection(int *yaw, int *pitch);
@@ -175,6 +200,8 @@ int MgsVrTakeShutter(void);
 /*
  * One-shot: an empty hand pulled the trigger (MGS_VR_USE). Stage traps that wait for an action
  * button (elevator call buttons) accept it, and from a little further away (libhzd/trap.c).
+ * Pulled by the hand holding the PAL key (equipped), it puts the key in the terminal Snake
+ * stands at or next to (s16d): that trap's enter bind runs again (libhzd/bind.c HZD_ExecVrPal).
  */
 int MgsVrTakeUse(void);
 /*

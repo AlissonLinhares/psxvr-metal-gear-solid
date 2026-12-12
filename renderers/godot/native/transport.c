@@ -282,7 +282,7 @@ static bool ReplyReady(void) {
 
 /* Reads the oldest outstanding reply; blocks until Godot sends it. */
 static void ReceiveNext(void) {
-    uint32_t result[32];
+    uint32_t result[MGS_GODOT_REPLY_WORDS];
     if (!reply_sent) Fail("reply expected for an unsent command");
     const uint32_t operation = replies[0].operation, bytes = replies[0].result_bytes;
     transfer_operation = operation;
@@ -344,7 +344,7 @@ double MgsGodotTakeExchangeTimeUs(void) {
 
 void MgsGodotRequest(uint32_t operation, const void *header, uint32_t header_bytes,
                      uint32_t result_bytes, void (*complete)(const void *)) {
-    if (result_bytes > 32 * sizeof(uint32_t) || !complete) Fail("invalid deferred reply");
+    if (result_bytes > MGS_GODOT_REPLY_WORDS * sizeof(uint32_t) || !complete) Fail("invalid deferred reply");
     if (operation < MGS_REQUEST_OPERATIONS) request_callbacks[operation] = complete;
     if (reply_count == MGS_REPLY_LIMIT) {
         /* Repeated scene captures without a present (loading): settle what is queued. */

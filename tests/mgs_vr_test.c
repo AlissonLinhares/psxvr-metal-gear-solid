@@ -189,5 +189,58 @@ int main(void)
         assert(labels[1].style == 1 && labels[1].text[MGS_VR_LABEL_TEXT - 1] == 0);
         assert(MgsVrGetLabels(labels, 23) == 0);
     }
+    {
+        /* Hands touching items: sent in the grenade arc's place, never while an arc or a lens is aimed. */
+        const short box[3] = {1000, -200, 3000};
+        int points[MGS_VR_HANDS * 3];
+
+        pose = Pose(0.0f, 0.0f, 1.0f, 0.0f, 0.0f);
+        pose.flags = MGS_VR_POSE_VALID;
+        pose.lob_from[0] = 1e6f; pose.lob_from[1] = 1e6f; pose.lob_from[2] = 1e6f; /* left not tracked */
+        pose.lob_step[0] = 1250.0f; pose.lob_step[1] = 100.0f; pose.lob_step[2] = 2800.0f;
+        MgsVrSetPose(&pose);
+        assert(MgsVrHandPoints(points) == 1 && points[0] == 1250 && points[1] == 100 && points[2] == 2800);
+        assert(MgsVrHandTouches(box, 300, 450));
+        assert(!MgsVrHandTouches(box, 200, 450) && !MgsVrHandTouches(box, 300, 250));
+        pose.lob_from[0] = 1000.0f; pose.lob_from[1] = -200.0f; pose.lob_from[2] = 3000.0f;
+        MgsVrSetPose(&pose);
+        assert(MgsVrHandPoints(points) == 2 && points[3] == 1250 && MgsVrHandTouches(box, 10, 10));
+        pose.flags |= MGS_VR_LOB_VALID;
+        MgsVrSetPose(&pose);
+        assert(MgsVrHandPoints(points) == 0 && !MgsVrHandTouches(box, 300, 450));
+        pose.flags = MGS_VR_POSE_VALID | MGS_VR_LENS_RAY;
+        MgsVrSetPose(&pose);
+        assert(!MgsVrHandTouches(box, 300, 450));
+        pose.flags = MGS_VR_POSE_VALID;
+        pose.lob_step[1] = NAN;
+        MgsVrSetPose(&pose);
+        assert(MgsVrHandPoints(points) == 1 && points[0] == 1000);
+        pose.flags = 0;
+        MgsVrSetPose(&pose);
+        assert(MgsVrHandPoints(points) == 0);
+    }
+    {
+        /* Headset position for the wall check: only when flagged, finite and inside the map's range. */
+        int head[3] = {0, 0, 0};
+
+        pose = Pose(0.0f, 0.0f, 1.0f, 0.0f, 0.0f);
+        pose.flags = MGS_VR_POSE_VALID;
+        pose.head[0] = 1200.4f; pose.head[1] = 1650.0f; pose.head[2] = -800.6f;
+        MgsVrSetPose(&pose);
+        assert(!MgsVrHeadPosition(head)); /* not flagged: an older renderer, or no tracking */
+        pose.head_flags = MGS_VR_HEAD_VALID;
+        MgsVrSetPose(&pose);
+        assert(MgsVrHeadPosition(head) && head[0] == 1200 && head[1] == 1650 && head[2] == -801);
+        pose.head[1] = NAN;
+        MgsVrSetPose(&pose);
+        assert(!MgsVrHeadPosition(head));
+        pose.head[1] = 40000.0f;
+        MgsVrSetPose(&pose);
+        assert(!MgsVrHeadPosition(head));
+        pose.head[1] = 1650.0f;
+        pose.flags = 0;
+        MgsVrSetPose(&pose);
+        assert(!MgsVrHeadPosition(head)); /* no pose at all */
+    }
     return 0;
 }

@@ -112,8 +112,11 @@ const MINE_DETECTOR := 19
 ## Weapon id of the claymore (WEAPON_NAMES).
 const CLAYMORE := 5
 const ROPE := 21
-# On while held, off when let go: mine detector, rope.
-const HELD_ON := [MINE_DETECTOR, ROPE]
+# On while held, off when let go: mine detector, rope, PAL key.
+const HELD_ON := [MINE_DETECTOR, ROPE, VrItems.PAL_KEY]
+# Held items whose trigger is the "use" button, as an empty hand's (vr_rig.gd use_pressed):
+# the PAL key, equipped while held, goes into the terminal Snake stands at (libhzd/trap.c).
+const USED_BY_TRIGGER := [VrItems.PAL_KEY]
 # Thrown from the hand along the aimed arc by the trigger (the game's own item use).
 const TIME_BOMB := 18
 const THROWN_ITEMS := [TIME_BOMB]
@@ -302,6 +305,10 @@ var hand_views := {}
 # Card key views (hands, holsters, backpack): their label follows the owned level.
 var card_views: Array = []
 var card_level := 1
+## PAL key models made so far and the shape they show (VrItems.show_pal_shape; vr_rig.gd
+## passes the game's GM_ShapeKeyState through set_pal_shape).
+var pal_views: Array = []
+var pal_shape := 0
 
 func setup(vr_layer: int, view: Node3D, inventory_actions: Node, texture: Texture2D, camera: XRCamera3D, left: XRController3D, right: XRController3D) -> void:
 	holster_saves.name_of = _name
@@ -713,6 +720,13 @@ func _hand_position(side: String) -> Vector3:
 	var scale := maxf(world_scale, 1e-3)
 	return (controllers[side] as XRController3D).transform * (VrGrips.hand_touch(side, (palms[side] as Vector3) / scale) * scale)
 
+## Where the hand touches items on the ground (origin-local), null while it is not tracked:
+## vr_rig.gd sends it to the game, which picks up what it touches (game/item.c).
+func touch_point(side: String) -> Variant:
+	var controller: XRController3D = controllers.get(side)
+	if controller == null or not controller.get_has_tracking_data(): return null
+	return _hand_position(side)
+
 ## ---------------------------------------------------------------- building
 
 func set_radar_texture(texture: Texture2D) -> void:
@@ -787,6 +801,10 @@ func _make_view(side: int, id: int) -> Node3D:
 		VrItems.show_card_level(model, card_level)
 		card_views = card_views.filter(func(view) -> bool: return is_instance_valid(view))
 		card_views.append(model)
+	elif side == ITEM and id == VrItems.PAL_KEY and model != null:
+		VrItems.show_pal_shape(model, pal_shape)
+		pal_views = pal_views.filter(func(view) -> bool: return is_instance_valid(view))
+		pal_views.append(model)
 	elif side == WEAPON and VrGuns.has_model(id): model = guns.display(id, layer)
 	elif side == WEAPON and VrOrdnance.has_model(id): model = ordnance_models.display(id, layer)
 	if model == null:
@@ -822,6 +840,14 @@ func _follow_card_level() -> void:
 	card_level = level
 	card_views = card_views.filter(func(view) -> bool: return is_instance_valid(view))
 	for view in card_views: VrItems.show_card_level(view, card_level)
+
+## The PAL key changes shape with the room's temperature in the game (GM_ShapeKeyState: 0
+## normal, 1 hot, 2 cold); every PAL key model, in a hand, a holster or the inventory, follows.
+func set_pal_shape(shape: int) -> void:
+	if shape == pal_shape: return
+	pal_shape = shape
+	pal_views = pal_views.filter(func(view) -> bool: return is_instance_valid(view))
+	for view in pal_views: VrItems.show_pal_shape(view, pal_shape)
 
 static func _name(side: int, id: int) -> String:
 	if side == WEAPON and id == 1 and VrGuns.very_easy: return "MP5 SD"
@@ -1831,6 +1857,12 @@ func grabbing() -> bool:
 
 func hand_empty(side: String) -> bool:
 	return hands[side].state == "empty"
+
+## The trigger of this hand is the "use" button: the hand is empty, or holds the PAL key.
+func hand_uses(side: String) -> bool:
+	var hand: Dictionary = hands[side]
+	if hand.state == "empty": return true
+	return hand.state == "object" and int(hand.get("side", -1)) == ITEM and USED_BY_TRIGGER.has(int(hand.get("id", -1)))
 
 ## A grenade was thrown: the hand that held it is left empty (as if let go away from the hip
 ## slots), so the next one is taken again from the backpack, or from the hip slot it came from.

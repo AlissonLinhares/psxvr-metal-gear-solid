@@ -19,8 +19,9 @@ typedef struct MgsInputSample
 /*
  * A renderer reply that changes game state (VR pose, Godot menu actions): replayed at the
  * same input sample it was delivered at while recording. Written as "R <operation> <hex>".
+ * Movies recorded with the older 128-byte VR pose still replay (the rest reads as zero).
  */
-#define MGS_INPUT_REPLY_BYTES 128
+#define MGS_INPUT_REPLY_BYTES 144
 typedef struct MgsInputReply
 {
     unsigned operation;

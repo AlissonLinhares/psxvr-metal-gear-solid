@@ -26,11 +26,14 @@
  *                   torture panel (MGS_VR_VIEW_TORTURE): life, life maximum, time left, round length,
  *                   whole-screen flash (rgb | mode << 24), labels: count, then 4 x position (3), colour,
  *                   style, text (24 bytes, NUL-terminated), stage depth fog (start | width << 8 | 1 << 16),
- *                   scrolling wall textures: 8 x (texture id | offset << 16 | rows << 24), 0 = empty
+ *                   scrolling wall textures: 8 x (texture id | offset << 16 | rows << 24), 0 = empty,
+ *                   head against the map (CheckHeadWall): flags (MGS_VR_WALL_*), the head position tested (3),
+ *                   from it to the nearest wall at head height (x, z)
  *   Godot -> native: schema, pose flags, head forward (3), move reference (2), stick (2),
  *                   room-scale body shift (2), right-hand aim (3) and muzzle (3), grab facing (2), punch fist (3),
  *                   requests: weapon, item, use item, magazine count (-2 = none),
- *                   grenade release point (3) and velocity per game frame (3)
+ *                   grenade release point (3) and velocity per game frame (3),
+ *                   head flags (MGS_VR_HEAD_VALID) and headset position (3)
  * Both directions use native world axes; Godot converts to and from its own space.
  */
 typedef struct {
@@ -58,7 +61,17 @@ typedef struct {
     MgsVrLabel labels[MGS_VR_LABELS]; /* texts printed beside objects (item names, "FULL") */
     uint32_t fog;                     /* stage depth fog: start | width << 8 | 1 << 16; 0 = none */
     uint32_t tex_scroll[MGS_VR_TEX_SCROLLS]; /* wall textures rotated in VRAM (takabe/tex_scrl.c) */
+    uint32_t wall;                    /* MGS_VR_WALL_*: the headset against the map (CheckHeadWall) */
+    int32_t wall_head[3];             /* the headset position that was tested */
+    int32_t wall_near[2];             /* from wall_head to the nearest wall at head height (x, z) */
 } VrState;
+
+/* The line from Snake to the headset crosses a wall, a floor or a closed door. */
+#define MGS_VR_WALL_BLOCKED 1u
+/* wall_near holds the nearest wall within WALL_NEAR_RADIUS of the headset. */
+#define MGS_VR_WALL_NEAR 2u
+/* How far around the headset walls are looked for (native units, ~30 cm). */
+#define WALL_NEAR_RADIUS 300
 
 typedef struct {
     uint32_t schema, flags;
@@ -73,10 +86,16 @@ typedef struct {
     int32_t requests[4];
     float lob_from[3];
     float lob_step[3];
+    uint32_t head_flags;
+    float head[3];
 } VrReply;
 
-/* The reply fills the transport's whole deferred result buffer (32 words). */
-_Static_assert(sizeof(MgsVrLabel) == 44 && sizeof(VrState) == 624 && sizeof(VrReply) == 128, "VR wire layout");
+/* The reply fills the transport's whole deferred result buffer (MGS_GODOT_REPLY_WORDS). */
+_Static_assert(sizeof(MgsVrLabel) == 44 && sizeof(VrState) == 648 && sizeof(VrReply) == 144 &&
+                   sizeof(VrReply) == MGS_GODOT_REPLY_WORDS * sizeof(uint32_t),
+               "VR wire layout");
+/* vr_wall_blackout.gd reads the head-against-map result at bytes 624..647. */
+_Static_assert(offsetof(VrState, wall) == 624 && offsetof(VrState, wall_near) == 640, "VR wall offset");
 /* vr_rig.gd reads the stage fog at byte 588. */
 _Static_assert(offsetof(VrState, fog) == 588, "VR fog offset");
 /* vr_rig.gd reads the scrolling wall textures at bytes 592..623. */
@@ -114,6 +133,8 @@ static void ReceivePose(const void *data)
     pose.requests[0] = MgsFamasRequest(pose.requests[0]);
     memcpy(pose.lob_from, reply.lob_from, sizeof(pose.lob_from));
     memcpy(pose.lob_step, reply.lob_step, sizeof(pose.lob_step));
+    pose.head_flags = reply.head_flags;
+    memcpy(pose.head, reply.head, sizeof(pose.head));
     MgsVrSetPose(&pose);
 }
 
@@ -163,6 +184,51 @@ static int32_t PredictLob(int32_t land[3])
         step[1] -= MGS_VR_LOB_GRAVITY;
     }
     return 0;
+}
+
+/*
+ * The player's real head against the map: the headset view rides on Snake, but the head can
+ * lean or walk away from him, and the native collision only ever stops Snake. Two lines from
+ * Snake to the headset are checked against walls, floors and closed doors (dynamic segments):
+ * level from his body at head height (walls, crates, desks) and from his eye (floors and
+ * ceilings). Either one crossing means the head is behind or inside something; the headset
+ * then goes black (vr_wall_blackout.gd). The nearest wall around the head is sent as well, so
+ * the headset can follow the head towards it between native frames. Walls that do not stop
+ * Snake (HZD_SEG_NO_COLLIDE) are ignored, as for his own movement.
+ */
+static uint32_t CheckHeadWall(unsigned flags, const int32_t eye[3], int32_t tested[3], int32_t nearest[2])
+{
+    HZD_HDL *hzd;
+    SVECTOR  head, from, near[2];
+    int      position[3];
+
+    if (!(flags & MGS_VR_VIEW_GAMEPLAY) || (flags & MGS_VR_VIEW_TORTURE) || !GM_PlayerControl ||
+        !GM_PlayerControl->map || !(hzd = GM_PlayerControl->map->hzd) || !MgsVrHeadPosition(position))
+        return 0;
+    head.vx = ClampShort(position[0]);
+    head.vy = ClampShort(position[1]);
+    head.vz = ClampShort(position[2]);
+    tested[0] = head.vx;
+    tested[1] = head.vy;
+    tested[2] = head.vz;
+    from.vx = GM_PlayerControl->mov.vx;
+    from.vy = head.vy;
+    from.vz = GM_PlayerControl->mov.vz;
+    if ((from.vx != head.vx || from.vz != head.vz) &&
+        HZD_OnlineHazardCheck(hzd, &from, &head, HZD_CHK_ALL, HZD_SEG_NO_COLLIDE))
+        return MGS_VR_WALL_BLOCKED;
+    from.vx = ClampShort(eye[0]);
+    from.vy = ClampShort(eye[1]);
+    from.vz = ClampShort(eye[2]);
+    if ((from.vx != head.vx || from.vy != head.vy || from.vz != head.vz) &&
+        HZD_OnlineHazardCheck(hzd, &from, &head, HZD_CHK_ALL, HZD_SEG_NO_COLLIDE))
+        return MGS_VR_WALL_BLOCKED;
+    if (!HZD_NearHazardCheck(hzd, &head, WALL_NEAR_RADIUS, HZD_CHK_SEGMENT, HZD_SEG_NO_COLLIDE))
+        return 0;
+    HZD_GetNearVector(near);
+    nearest[0] = near[0].vx;
+    nearest[1] = near[0].vz;
+    return MGS_VR_WALL_NEAR;
 }
 
 /*
@@ -248,6 +314,11 @@ void MgsGodotPublishVr(void)
     MgsVrGetTexScroll(state.tex_scroll);
     if (MgsVrTortureScene(GV_Time))
         flags |= MGS_VR_VIEW_TORTURE_SCENE;
+    /* The PAL key's shape exactly as the game keeps it (menu/item.c: warms and cools with the
+     * room temperature GM_EnvironTemp); the VR card shows the same one. */
+    if (GM_ShapeKeyState == 1 || GM_ShapeKeyState == 2)
+        flags |= (unsigned)GM_ShapeKeyState << MGS_VR_VIEW_PAL_SHIFT;
+    state.wall = CheckHeadWall(flags, state.eye, state.wall_head, state.wall_near);
     state.flags = flags;
     MgsGodotRequest(MGS_GODOT_VR, &state, sizeof(state), sizeof(VrReply), ReceivePose);
 }

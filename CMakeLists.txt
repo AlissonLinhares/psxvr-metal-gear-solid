@@ -531,6 +531,8 @@ if(BUILD_TESTING)
     add_test(NAME mgs_vr_tex_scroll_test COMMAND mgs_vr_tex_scroll_test)
     add_test(NAME vr_tex_scroll_wiring COMMAND "${Python3_EXECUTABLE}" -m unittest tests.test_vr_tex_scroll_wiring)
     set_tests_properties(vr_tex_scroll_wiring PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_test(NAME vr_pal_terminal_wiring COMMAND "${Python3_EXECUTABLE}" -m unittest tests.test_vr_pal_terminal_wiring)
+    set_tests_properties(vr_pal_terminal_wiring PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     foreach(fork_fixture IN ITEMS smoke_script xa_decoder)
         execute_process(COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/prepare_${fork_fixture}_test.py"

@@ -47,7 +47,13 @@ const VIEW_UNDERWATER := 256
 const VIEW_TORTURE := 512
 # The whole torture scene, its cinema shots included (sent by native; the gloves follow VIEW_TORTURE).
 const VIEW_TORTURE_SCENE := 1024
-const REPLY_BYTES := 128
+# The PAL key's shape, GM_ShapeKeyState (0 normal, 1 hot, 2 cold): (flags >> 11) & 3
+# (MGS_VR_VIEW_PAL_HOT / _COLD). The VR card shows the same shape (vr_inventory.gd set_pal_shape).
+const VIEW_PAL_SHIFT := 11
+const REPLY_BYTES := 144
+# Reply bytes 128..143: the headset position (native units) is valid; the native side checks it
+# against the map (mgs_godot_vr.c CheckHeadWall, vr_wall_blackout.gd).
+const HEAD_VALID := 1
 # Muzzle: bullets leave this far in front of the right controller.
 const MUZZLE_DISTANCE := 0.15
 # Punch: a closed fist (trigger + grip) moving faster than this pulses Circle (punch/kick combo,
@@ -77,6 +83,7 @@ const VrRecorder = preload("res://vr_recorder.gd")
 const VrPerf = preload("res://vr_perf.gd")
 const VrTorture = preload("res://vr_torture.gd")
 const VrMenuNav = preload("res://vr_menu_nav.gd")
+const VrWallBlackout = preload("res://vr_wall_blackout.gd")
 const DEAD_ZONE := 0.15
 # Cinema screen only: how far the head may lean from its centre before the centre follows.
 const MAX_HEAD_OFFSET := 0.45
@@ -135,6 +142,8 @@ var scene_view: Node3D
 var effects := VrEffects.new()
 ## Stun flash and item texts the game draws only on the flat window (vr_overlays.gd).
 var overlays := VrOverlays.new()
+## Black view while the real head is behind or inside a wall or an object (vr_wall_blackout.gd).
+var wall_blackout := VrWallBlackout.new()
 
 var move_reference := OS.get_environment("MGS_VR_MOVE").to_lower()
 var snap_turn := OS.get_environment("MGS_VR_TURN").to_lower() == "snap"
@@ -256,7 +265,8 @@ var radar_texture: Texture2D
 # Returns the game inventory artwork (icons) once the inventory UI is loaded.
 var inventory_art := Callable()
 var punched := false
-# An empty hand pulled the trigger this frame: calls elevators (native libhzd/trap.c).
+# An empty hand (or the PAL key's) pulled the trigger this frame: calls elevators, puts the
+# PAL key in its terminal (native libhzd/trap.c).
 var use_pressed := false
 var punch_position := Vector3.ZERO
 var throw_pending := false
@@ -330,6 +340,7 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 	overlays.name = "Overlays"
 	viewport.add_child(overlays)
 	overlays.setup(VR_LAYER, head)
+	wall_blackout.setup(VR_LAYER, head)
 	effects.setup(VR_LAYER)
 	viewport.add_child(torture)
 	torture.setup(VR_LAYER, head)
@@ -405,9 +416,11 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		VrGuns.suppressed = (native_flags & VIEW_SUPPRESSED) != 0
 		weapon_handler.set_suppressed(VrGuns.suppressed)
 		inventory.underwater = (native_flags & VIEW_UNDERWATER) != 0
+		inventory.set_pal_shape((native_flags >> VIEW_PAL_SHIFT) & 3)
 		torture_active = (native_flags & VIEW_GAMEPLAY) != 0 and (native_flags & VIEW_TORTURE) != 0
 		# Whole-screen flash and texts beside objects, read in any view (shown in gameplay only).
 		overlays.read_state(payload, 404)
+		wall_blackout.read_state(payload)
 		# Snowfield (s12a-s12c): the game's fog is off, reference.gdshader draws a light one.
 		var fog := payload.decode_u32(588) if payload.size() >= 592 else 0
 		if fog != native_fog:
@@ -547,6 +560,11 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		flags |= LENS_RAY
 		lob_from = _to_native((photo as Transform3D).origin) * 1000.0
 		lob_step = _to_native(-(photo as Transform3D).basis.z).normalized() * inventory.lens.zoom()
+	elif not ordnance.lob_active():
+		# Neither arc nor lens: the hands' touch points, so a hand picks up the item it touches
+		# (game/item.c, MgsVrHandPoints). Untracked hands go far off the map.
+		lob_from = _native_touch("left")
+		lob_step = _native_touch("right")
 	if inventory.shutter:
 		flags |= SHUTTER
 		inventory.shutter = false
@@ -616,6 +634,11 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 	for axis in 3:
 		reply.encode_float(104 + axis * 4, lob_from[axis])
 		reply.encode_float(116 + axis * 4, lob_step[axis])
+	# The headset position, checked against the map on the native side (vr_wall_blackout.gd).
+	if flags & POSE_VALID:
+		var head_native := _to_native(head.global_transform.origin) * 1000.0
+		reply.encode_u32(128, HEAD_VALID)
+		for axis in 3: reply.encode_float(132 + axis * 4, head_native[axis])
 	return reply
 
 ## The gun and the charges follow the hand that holds the weapon (the last one while empty).
@@ -624,6 +647,12 @@ func _set_weapon_hand() -> void:
 	if side.is_empty(): return
 	weapon_handler.set_main(side)
 	ordnance.set_main(side)
+
+## A hand's touch point in native world units; far outside the map while it is not tracked.
+func _native_touch(side: String) -> Vector3:
+	var point = inventory.touch_point(side)
+	if point == null: return Vector3(1e6, 1e6, 1e6)
+	return _to_native(origin.global_transform * (point as Vector3)) * 1000.0
 
 static func _to_native(direction: Vector3) -> Vector3:
 	return Vector3(direction.x, -direction.y, -direction.z)
@@ -784,6 +813,8 @@ func _process_rig(delta: float) -> void:
 	head.cull_mask = VR_LAYER if theater else (world_mask | VR_LAYER | vision.extra_layers())
 	torture.update(gameplay and torture_active and not theater, head.global_transform, facing, up, origin.world_scale)
 	overlays.update(gameplay and not theater, up)
+	wall_blackout.update(gameplay and not theater and not torture_active,
+		_to_native(head.global_transform.origin) * 1000.0, delta)
 	VrPerf.add("torture", t)
 	var show_screen := theater
 	if show_screen and not screen.visible:
@@ -972,9 +1003,10 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 				punch_face.y = 0
 				punch_face_until = now + PUNCH_FACE_TIME
 		# The trigger of an empty hand is the "use" button: an elevator call button answers it.
+		# So does the trigger of the hand holding the PAL key: the terminal takes the key.
 		var use_key: String = str(pair[1]) + "_use"
 		var trigger_down := (pair[0] as XRController3D).get_float(&"trigger") > 0.6
-		if trigger_down and not ui_state.get(use_key, false) and gameplay and not torture_active and inventory.hand_empty(pair[1]) and not inventory.grabbing() and not weapon_handler.zoom_hand(str(pair[1])):
+		if trigger_down and not ui_state.get(use_key, false) and gameplay and not torture_active and inventory.hand_uses(pair[1]) and not inventory.grabbing() and not weapon_handler.zoom_hand(str(pair[1])):
 			use_pressed = true
 		ui_state[use_key] = trigger_down
 	if now >= punch_press_until and punch_queue > 0 and now >= punch_next_at:

@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define VR_PI 3.14159265358979323846f
@@ -123,7 +124,20 @@ void MgsVrSetPose(const MgsVrPose *next)
             pose.punch[index] = 0.0f;
         if (!Finite(pose.lob_from[index]) || !Finite(pose.lob_step[index]))
             pose.flags &= ~(MGS_VR_LOB_VALID | MGS_VR_LENS_RAY);
+        if (!Finite(pose.head[index]) || pose.head[index] < -32000.0f || pose.head[index] > 32000.0f)
+            pose.head_flags &= ~MGS_VR_HEAD_VALID;
     }
+}
+
+int MgsVrHeadPosition(int head[3])
+{
+    unsigned index;
+
+    if (!MgsVrGetPose(NULL) || !(pose.head_flags & MGS_VR_HEAD_VALID))
+        return 0;
+    for (index = 0; index < 3; ++index)
+        head[index] = (int)lrintf(pose.head[index]);
+    return 1;
 }
 
 int MgsVrLob(int from[3], int step[3])
@@ -141,6 +155,47 @@ int MgsVrLob(int from[3], int step[3])
             step[index] = (int)lrintf(Clamp(pose.lob_step[index], -400.0f, 400.0f));
     }
     return 1;
+}
+
+int MgsVrHandPoints(int points[MGS_VR_HANDS * 3])
+{
+    const float *hands[MGS_VR_HANDS];
+    unsigned     hand, axis;
+    int          count = 0;
+
+    if (!MgsVrGetPose(NULL) || (pose.flags & (MGS_VR_LOB_VALID | MGS_VR_LENS_RAY)))
+        return 0;
+    hands[0] = pose.lob_from;
+    hands[1] = pose.lob_step;
+    for (hand = 0; hand < MGS_VR_HANDS; ++hand)
+    {
+        for (axis = 0; axis < 3; ++axis)
+            if (!Finite(hands[hand][axis]) || hands[hand][axis] > 32000.0f || hands[hand][axis] < -32000.0f)
+                break;
+        if (axis < 3)
+            continue; /* not tracked */
+        for (axis = 0; axis < 3; ++axis)
+            points[count * 3 + axis] = (int)lrintf(hands[hand][axis]);
+        ++count;
+    }
+    return count;
+}
+
+int MgsVrHandTouches(const short position[3], int reach_xz, int reach_y)
+{
+    int points[MGS_VR_HANDS * 3];
+    int count, index;
+
+    count = MgsVrHandPoints(points);
+    for (index = 0; index < count; ++index)
+    {
+        const int *point = &points[index * 3];
+
+        if (abs(point[0] - position[0]) <= reach_xz && abs(point[2] - position[2]) <= reach_xz &&
+            abs(point[1] - position[1]) <= reach_y)
+            return 1;
+    }
+    return 0;
 }
 
 void MgsVrTakeRequests(int out[4])
