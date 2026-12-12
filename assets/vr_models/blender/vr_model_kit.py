@@ -46,6 +46,10 @@ PALETTE = {
     "engrave": ((178, 180, 178), 0.6, 0.0),
     "black_rubber": ((30, 30, 31), 0.9, 0.0),
     "watch_steel": ((50, 51, 54), 0.35, 0.55),   # watch screws, pushers, buckle: blackened steel
+    "pal_black": ((14, 14, 15), 0.82, 0.0),      # PAL key: matt black card
+    "pal_yellow": ((250, 196, 12), 0.35, 0.0),   # PAL key shapes: normal, hot, cold (glossy enamel)
+    "pal_red": ((228, 58, 50), 0.35, 0.0),
+    "pal_cyan": ((40, 178, 204), 0.35, 0.0),
 }
 ORDER = list(PALETTE.keys())
 
@@ -443,12 +447,13 @@ def suppressor(y0, z0=0.0, thread=False):
     return parts
 
 
-def text(name, body, centre, size, depth, color, rotation=(math.radians(90), 0, 0)):
-    """Raised lettering (factual markings such as warning text)."""
+def text(name, body, centre, size, depth, color, rotation=(math.radians(90), 0, 0), bold=0.0):
+    """Raised lettering (factual markings such as warning text); bold thickens the strokes (m)."""
     curve = bpy.data.curves.new(name, 'FONT')
     curve.body = body
     curve.size = size
     curve.extrude = depth
+    curve.offset = bold
     curve.align_x = 'CENTER'
     curve.align_y = 'CENTER'
     obj = bpy.data.objects.new(name, curve)

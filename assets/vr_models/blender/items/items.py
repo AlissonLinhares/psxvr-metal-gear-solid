@@ -503,49 +503,160 @@ def disc():
         parts.append(_box("BackBorder", (-W / 2 + 0.005, -T / 2 - 0.0009, H / 2 + side * 0.054 - 0.0008), (W / 2 - 0.005, -T / 2 - 0.0004, H / 2 + side * 0.054 + 0.0008), "green"))
     return [kit.join("Disc", *parts)]
 
-def keycard(color, notch=False):
-    """Level card: CARD KEY LV1, contact chip and a black magnetic stripe across the front.
-    PAL card: printed-circuit look (traces, pads, black chips) with a black bar on the left."""
+def keycard(color):
+    """Level card: CARD KEY LV1, contact chip and a black magnetic stripe across the front."""
     card = _stack("Card", [(0.0425, 0.0267, 0.0030, -0.0004), (0.0428, 0.0270, 0.0032, -0.0002), (0.0428, 0.0270, 0.0032, 0.0002), (0.0425, 0.0267, 0.0030, 0.0004)], color)
     card.data.transform(Matrix.Translation((0, 0, 0.027)) @ Matrix.Rotation(math.radians(90), 4, 'X'))
-    if notch:
-        kit.cut(card, _box("Notch", (0.030, -0.01, 0.046), (0.045, 0.01, 0.060), color))
     parts = [card]
     parts.append(_box("ChipBase", (-0.034, 0.0003, 0.012), (-0.022, 0.0007, 0.022), "brass"))
     for i in range(3):
         parts.append(_box("ChipLine", (-0.034, 0.0006, 0.014 + i * 0.003), (-0.022, 0.0008, 0.0145 + i * 0.003), "polymer"))
-    if notch:
-        # Black bar along the left edge, front and back.
-        parts.append(_box("EdgeBar", (-0.0428, -0.0007, 0.0030), (-0.0368, 0.0007, 0.0510), "polymer"))
-        _circuit(parts, -0.018, 0.040, 0.006, 0.036, 0.00045, seed=7, color="green")
-        for x, z, w, h in ((-0.004, 0.018, 0.012, 0.008), (0.014, 0.024, 0.008, 0.008), (0.026, 0.012, 0.010, 0.006), (0.006, 0.008, 0.006, 0.005)):
-            parts.append(_box("ICChip", (x - w / 2, 0.0004, z - h / 2), (x + w / 2, 0.0011, z + h / 2), "polymer"))
-            for k in range(3):
-                zk = z - h / 2 + 0.0015 + k * (h - 0.003) / 2
-                for sx in (-1, 1):
-                    xl = x + sx * (w / 2 + 0.0008)
-                    parts.append(_box("ICLeg", (xl - 0.0004, 0.0004, zk - 0.0003), (xl + 0.0004, 0.0007, zk + 0.0003), "aluminium"))
-        parts.append(kit.text("Label", "PAL KEY", (0.010, 0.0006, 0.047), 0.006, 0.0002, "white", rotation=(math.radians(90), 0, math.radians(180))))
-    else:
-        # Chip frame and contact pads, printed lines, a level bar and the signature panel.
-        parts.append(_box("ChipFrame", (-0.0346, 0.0002, 0.0114), (-0.0214, 0.0005, 0.0226), "polymer"))
-        parts += [_box("ChipLineV", (x, 0.0006, 0.0120), (x + 0.0004, 0.0008, 0.0220), "polymer") for x in (-0.0305, -0.0262)]
-        parts += [_box("PrintLine", (x0, 0.0003, z), (x1, 0.0005, z + 0.0012), "polymer") for x0, x1, z in ((-0.012, 0.034, 0.0170), (0.004, 0.034, 0.0135), (-0.004, 0.034, 0.0100))]
-        parts += [_box("LevelBar", (0.0100 + k * 0.0052, 0.0003, 0.0045), (0.0140 + k * 0.0052, 0.0006, 0.0075), "red" if k == 4 else "white" if k < 0 else "aluminium") for k in range(5)]
-        parts.append(_box("Accent", (-0.0395, 0.0003, 0.0030), (0.0060, 0.0005, 0.0046), "blue"))
-        parts.append(_box("Signature", (-0.034, -0.0006, 0.0240), (0.020, -0.0003, 0.0330), "cloth"))
-        parts += [_box("BackLine", (-0.034, -0.0006, 0.0170 - k * 0.0040), (0.030 - k * 0.010, -0.0003, 0.0180 - k * 0.0040), "polymer") for k in range(3)]
-        # Magnetic stripe across the top of the front face (and the back, as on real cards).
-        parts.append(_box("Stripe", (-0.0428, 0.0003, 0.040), (0.0428, 0.0008, 0.049), "polymer"))
-        parts.append(_box("StripeBack", (-0.0428, -0.0008, 0.040), (0.0428, -0.0003, 0.049), "polymer"))
-        # One label per card level (LV1..LV7), separate objects: the game shows the one it owns
-        # (vr_items.gd show_card_level); only Level1 is rendered in the preview.
-        labels = [kit.text("Level%d" % level, "CARD KEY LV%d" % level, (0.008, 0.0006, 0.027), 0.0075, 0.0002, "polymer", rotation=(math.radians(90), 0, math.radians(180)))
-                  for level in range(1, 8)]
-        for label in labels[1:]:
-            label.hide_render = True
-        return [kit.join("Keycard", *parts)] + labels
-    return [kit.join("Keycard", *parts)]
+    # Chip frame and contact pads, printed lines, a level bar and the signature panel.
+    parts.append(_box("ChipFrame", (-0.0346, 0.0002, 0.0114), (-0.0214, 0.0005, 0.0226), "polymer"))
+    parts += [_box("ChipLineV", (x, 0.0006, 0.0120), (x + 0.0004, 0.0008, 0.0220), "polymer") for x in (-0.0305, -0.0262)]
+    parts += [_box("PrintLine", (x0, 0.0003, z), (x1, 0.0005, z + 0.0012), "polymer") for x0, x1, z in ((-0.012, 0.034, 0.0170), (0.004, 0.034, 0.0135), (-0.004, 0.034, 0.0100))]
+    parts += [_box("LevelBar", (0.0100 + k * 0.0052, 0.0003, 0.0045), (0.0140 + k * 0.0052, 0.0006, 0.0075), "red" if k == 4 else "white" if k < 0 else "aluminium") for k in range(5)]
+    parts.append(_box("Accent", (-0.0395, 0.0003, 0.0030), (0.0060, 0.0005, 0.0046), "blue"))
+    parts.append(_box("Signature", (-0.034, -0.0006, 0.0240), (0.020, -0.0003, 0.0330), "cloth"))
+    parts += [_box("BackLine", (-0.034, -0.0006, 0.0170 - k * 0.0040), (0.030 - k * 0.010, -0.0003, 0.0180 - k * 0.0040), "polymer") for k in range(3)]
+    # Magnetic stripe across the top of the front face (and the back, as on real cards).
+    parts.append(_box("Stripe", (-0.0428, 0.0003, 0.040), (0.0428, 0.0008, 0.049), "polymer"))
+    parts.append(_box("StripeBack", (-0.0428, -0.0008, 0.040), (0.0428, -0.0003, 0.049), "polymer"))
+    # One label per card level (LV1..LV7), separate objects: the game shows the one it owns
+    # (vr_items.gd show_card_level); only Level1 is rendered in the preview.
+    labels = [kit.text("Level%d" % level, "CARD KEY LV%d" % level, (0.008, 0.0006, 0.027), 0.0075, 0.0002, "polymer", rotation=(math.radians(90), 0, math.radians(180)))
+              for level in range(1, 8)]
+    for label in labels[1:]:
+        label.hide_render = True
+    return [kit.join("Keycard", *parts)] + labels
+
+# PAL key: matt black card the size of the card key (85.6 x 54 mm) with raised enamel shapes.
+# Face coordinates (u, v): metres from the front's bottom-left corner as seen from the front
+# (+Y); u grows to the viewer's right, which is -X.
+PAL_W, PAL_H = 0.0856, 0.054
+PAL_GROOVE = 0.0010                      # black grooves between the raised pieces
+PAL_SYMBOL = (0.0050, 0.0509, 0.0210)    # top-left corner (u, v) and size of the small symbol
+PAL_PANEL = (0.0594, PAL_H - 0.0007, PAL_W - 0.0007 - 0.0594, PAL_H - 0.0014)  # left, top, width, height
+PAL_SHAPES = (("ShapeNormal", "pal_yellow"), ("ShapeHot", "pal_red"), ("ShapeCold", "pal_cyan"))
+
+
+def _pal_plate(name, points, color, y0=0.0002, y1=0.0007):
+    """Raised flat piece on the PAL key's front: polygon of face points (u, v)."""
+    mesh = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    lo = [bm.verts.new((PAL_W / 2 - u, y0, v)) for u, v in points]
+    hi = [bm.verts.new((PAL_W / 2 - u, y1, v)) for u, v in points]
+    n = len(points)
+    bm.faces.new(lo)
+    bm.faces.new(hi)
+    for i in range(n):
+        bm.faces.new((lo[i], lo[(i + 1) % n], hi[(i + 1) % n], hi[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return kit.paint(obj, color)
+
+
+def _pal_symbol(strokes, color, width=0.075):
+    """Small outlined symbol (top left): strokes are polylines in the symbol's unit square
+    (x right, y down), drawn width wide with square caps so the joints close."""
+    u0, v0, size = PAL_SYMBOL
+    half = width * size / 2
+    parts = []
+    for line in strokes:
+        points = [(u0 + x * size, v0 - y * size) for x, y in line]
+        for (ua, va), (ub, vb) in zip(points, points[1:]):
+            length = math.hypot(ub - ua, vb - va)
+            du, dv = (ub - ua) / length * half, (vb - va) / length * half
+            ua, va, ub, vb = ua - du, va - dv, ub + du, vb + dv
+            parts.append(_pal_plate("Symbol", [(ua + dv, va - du), (ub + dv, vb - du), (ub - dv, vb + du), (ua - dv, va + du)], color))
+    return parts
+
+
+def _pal_panel(pieces, color, slits=()):
+    """Coloured panel on the right: pieces are polygons in the panel's unit square (x right,
+    y down) that tile it; each is shrunk so black grooves show between them. slits: grooves
+    (x0, x1, y) cut into the pieces. The panel's corners follow the card's rounded corners."""
+    left, top, width, height = PAL_PANEL
+    parts = []
+    for piece in pieces:
+        points = kit.inset([(left + x * width, top - y * height) for x, y in piece], PAL_GROOVE / 2)
+        parts.append(_pal_plate("Panel", points, color))
+    panel = kit.join("Panel", *parts)
+    for x0, x1, y in slits:
+        u0, u1, v = left + x0 * width, left + x1 * width + 0.001, top - y * height
+        kit.cut(panel, _box("Slit", (PAL_W / 2 - u1, 0.0, v - PAL_GROOVE / 2), (PAL_W / 2 - u0, 0.001, v + PAL_GROOVE / 2), color))
+    edge = _stack("Edge", [(0.0428 - 0.0007, 0.0270 - 0.0007, 0.0024, -0.002), (0.0428 - 0.0007, 0.0270 - 0.0007, 0.0024, 0.002)], color)
+    edge.data.transform(Matrix.Translation((0, 0, 0.027)) @ Matrix.Rotation(math.radians(90), 4, 'X'))
+    mod = panel.modifiers.new("edge", 'BOOLEAN')
+    mod.operation = 'INTERSECT'
+    mod.solver = 'EXACT'
+    mod.object = edge
+    edge.hide_set(True)
+    kit.apply_modifiers(panel)
+    bpy.data.objects.remove(edge, do_unlink=True)
+    return panel
+
+
+def pal_key():
+    """PAL key (Permissive Action Link key): matt black card, white "Permissive Action Link Key"
+    lettering, a small outlined symbol top left and a raised coloured panel on the right. The
+    key has three shapes, separate meshes: yellow "ShapeNormal", red "ShapeHot", cyan
+    "ShapeCold"; vr_items.gd show_pal_shape shows the one the game has (GM_ShapeKeyState).
+    Only the normal shape is rendered in the main preview."""
+    card = _stack("Card", [(0.0425, 0.0267, 0.0030, -0.0004), (0.0428, 0.0270, 0.0032, -0.0002), (0.0428, 0.0270, 0.0032, 0.0002), (0.0425, 0.0267, 0.0030, 0.0004)], "pal_black")
+    card.data.transform(Matrix.Translation((0, 0, 0.027)) @ Matrix.Rotation(math.radians(90), 4, 'X'))
+    label = kit.text("Label", "Permissive Action Link Key", (PAL_W / 2 - 0.0285, 0.0004, 0.0047), 0.0064, 0.00015, "white", rotation=(math.radians(90), 0, math.radians(180)), bold=0.00012)
+    # Condensed lettering: squeeze the line to the width left of the panel.
+    xs = [v.co.x for v in label.data.vertices]
+    middle, scale = (min(xs) + max(xs)) / 2, 0.0510 / (max(xs) - min(xs))
+    for v in label.data.vertices:
+        v.co.x = middle + (v.co.x - middle) * scale
+    body = kit.join("PalKey", card, label)
+    h = 0.075 / 2
+    frame = [[(h, h), (1 - h, h), (1 - h, 1 - h), (h, 1 - h), (h, h)]]
+    designs = {
+        # Normal: nested L corners and a short bar (a squared "G").
+        "ShapeNormal": (frame + [[(0.22, 1 - h), (0.22, 0.22), (1 - h, 0.22)], [(0.52, 0.60), (1 - h, 0.60)]],
+                        [[(0, 0), (1, 0), (1, 0.06), (0.14, 0.06), (0.14, 1), (0, 1)],
+                         [(0.14, 0.06), (1, 0.06), (1, 0.135), (0.34, 0.135), (0.34, 1), (0.14, 1)],
+                         [(0.34, 0.135), (1, 0.135), (1, 1), (0.34, 1)]],
+                        [(0.60, 1.0, 0.575)]),
+        # Hot: bars top and bottom, a diagonal between them.
+        "ShapeHot": (frame + [[(h, 0.22), (1 - h, 0.22)], [(h, 0.80), (1 - h, 0.80)], [(h + 0.03, 0.31), (1 - h - 0.03, 0.72)]],
+                     [[(0, 0), (1, 0), (1, 0.065), (0, 0.065)],
+                      [(0, 0.065), (1, 0.065), (1, 0.935)],
+                      [(0, 0.065), (1, 0.935), (0, 0.935)],
+                      [(0, 0.935), (1, 0.935), (1, 1), (0, 1)]], []),
+        # Cold: long triangles pointing up and down (a "W").
+        "ShapeCold": (frame + [[(0.17, h + 0.02), (0.33, 1 - h - 0.03), (0.5, h + 0.02), (0.67, 1 - h - 0.03), (0.83, h + 0.02)]],
+                      [[(0, 0), (0.25, 1), (0, 1)],
+                       [(0, 0), (0.5, 0), (0.25, 1)],
+                       [(0.5, 0), (0.75, 1), (0.25, 1)],
+                       [(0.5, 0), (1, 0), (0.75, 1)],
+                       [(1, 0), (1, 1), (0.75, 1)]], []),
+    }
+    shapes = []
+    for name, color in PAL_SHAPES:
+        strokes, pieces, slits = designs[name]
+        shape = kit.join(name, _pal_panel(pieces, color, slits), *_pal_symbol(strokes, color))
+        shape.hide_render = name != "ShapeNormal"
+        shapes.append(shape)
+    return [body] + shapes
+
+
+def _pal_key_previews(out):
+    """Front renders of the hot and cold shapes too (the main previews show the normal one)."""
+    view = dict(distance=None, azimuth=90, elevation=6)
+    for shown, _ in PAL_SHAPES[1:]:
+        for name, _ in PAL_SHAPES:
+            bpy.data.objects[name].hide_render = name != shown
+        kit.render_preview(os.path.join(out, "vr_item_pal_key_preview_%s.png" % shown[5:].lower()), **view)
+    for name, _ in PAL_SHAPES:
+        bpy.data.objects[name].hide_render = name != "ShapeNormal"
+
 
 def medicine():
     """Medicine case: rounded white box with moulded ribs, red cross in a frame on both faces,
@@ -1584,7 +1695,7 @@ ITEMS = {
     "box_a": lambda: cardboard("A"), "box_b": lambda: cardboard("B"), "box_c": lambda: cardboard("C"),
     "nvg": lambda: goggles(False), "thermal": lambda: goggles(True), "gas_mask": gas_mask, "body_armor": body_armor,
     "ketchup": ketchup, "stealth": stealth, "bandana": bandana, "camera": camera, "ration": ration,
-    "medicine": medicine, "diazepam": diazepam, "pal_key": lambda: keycard("blue", notch=True), "card": lambda: keycard("white"),
+    "medicine": medicine, "diazepam": diazepam, "pal_key": pal_key, "card": lambda: keycard("white"),
     "time_bomb": time_bomb, "mine_detector": mine_detector, "disc": disc, "rope": rope, "handkerchief": handkerchief,
     "suppressor": suppressor, "tablet": tablet, "backpack": backpack, "watch": watch,
 }
@@ -1596,7 +1707,8 @@ PREVIEWS = {
               ("closeup", dict(target=(0.011, 0.006, 0.010), distance=0.075, azimuth=-35, elevation=34)),
               ("strap", dict(target=(0, 0, -0.03), distance=0.20, azimuth=-120, elevation=-38))],
 }
-PREVIEW_SETUP = {"watch": _watch_preview_screen}
+PREVIEWS["pal_key"] = [("normal", dict(distance=None, azimuth=90, elevation=6)), ("view", dict(distance=None, azimuth=125, elevation=25))]
+PREVIEW_SETUP = {"watch": _watch_preview_screen, "pal_key": _pal_key_previews}
 
 wanted = [a for a in sys.argv[sys.argv.index("--") + 2:] if not a.startswith("--")] if "--" in sys.argv else []
 for name, build in ITEMS.items():

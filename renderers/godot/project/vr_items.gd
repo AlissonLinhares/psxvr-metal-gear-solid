@@ -60,6 +60,20 @@ static func show_card_level(model: Node, level: int) -> void:
 		var label := model.find_child("Level%d" % index, true, false) as Node3D
 		if label != null: label.visible = index == shown
 
+## The PAL key's model holds its three shapes (meshes "ShapeNormal", "ShapeHot", "ShapeCold",
+## items.py pal_key): shows the one the game has now. Shape numbers are the game's
+## GM_ShapeKeyState (menu/item.c): 0 normal (yellow), 1 hot (red), 2 cold (cyan).
+const PAL_KEY := 16
+const PAL_SHAPES := ["ShapeNormal", "ShapeHot", "ShapeCold"]
+static func pal_shape_name(shape: int) -> String:
+	return PAL_SHAPES[shape] if shape >= 0 and shape < PAL_SHAPES.size() else PAL_SHAPES[0]
+
+static func show_pal_shape(model: Node, shape: int) -> void:
+	var shown := pal_shape_name(shape)
+	for name in PAL_SHAPES:
+		var mesh := model.find_child(name, true, false) as Node3D
+		if mesh != null: mesh.visible = name == shown
+
 ## Tablet display rectangle in the tablet's frame: centre and half size (x, y).
 static func tablet_screen(model: Node3D) -> Dictionary:
 	var centre := model.find_child("Screen", true, false) as Node3D
