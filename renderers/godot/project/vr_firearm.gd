@@ -11,6 +11,7 @@ extends Node3D
 const VrLens = preload("res://vr_lens.gd")
 const VrGuns = preload("res://vr_guns.gd")
 const VrGrips = preload("res://vr_grips.gd")
+const VrHand = preload("res://vr_hand.gd")
 const VrLauncher = preload("res://vr_launcher.gd")
 const VrRounds = preload("res://vr_rounds.gd")
 const VrLaser = preload("res://vr_laser.gd")
@@ -828,11 +829,15 @@ func _drop_gun() -> void:
 	_reset_action()
 
 func _place_gun(delta: float) -> void:
-	var frame := right.global_transform * VrGuns.gun_in_hand(weapon, main_side)
+	# The gun sits in the glove on the controller (vr_hand.gd rest), at any world scale.
+	var in_hand := VrGuns.gun_in_hand(weapon, main_side)
+	in_hand.origin *= world_scale
+	var frame := right.global_transform * in_hand
 	var two_hands := false
 	if support and settings.get("two_handed", false):
 		# Two hands: aim from the right hand's grip towards the left hand on the handguard.
-		var grip := right.global_transform.origin
+		# Both points are on the gloves (VrHand.fit), so the barrel keeps its line between the hands.
+		var grip := right.global_transform * (VrHand.fit(main_side) * world_scale)
 		var target := _left_palm()
 		if (target - grip).length() > 0.05:
 			frame = Transform3D(_two_hand_basis(frame.basis.orthonormalized(), (target - grip).normalized(), delta), frame.origin)

@@ -10,6 +10,7 @@ extends RefCounted
 ## grab_point / *_pose / *_anim below are the fallback when the file has no entry.
 
 const VrGrips = preload("res://vr_grips.gd")
+const VrHand = preload("res://vr_hand.gd")
 const VrRounds = preload("res://vr_rounds.gd")
 
 ## Action (vr_firearm.gd animates it): "calibre" (vr_rounds.gd), "chamber" = centre of the
@@ -277,7 +278,7 @@ static func gun_in_hand(weapon: int, side: String = "right") -> Transform3D:
 		return VrGrips.mirrored(gun_in_hand(weapon).affine_inverse()).affine_inverse()
 	var aim = VrGrips.aim(config(weapon).get("grips", ""))
 	if aim is Transform3D: return (aim as Transform3D).affine_inverse()
-	return (config(weapon).grab_point as Transform3D).affine_inverse()
+	return Transform3D(Basis.IDENTITY, VrHand.FIT) * (config(weapon).grab_point as Transform3D).affine_inverse()
 
 ## nxr finger pose animation by name from the gun's pose library.
 static func pose_animation(weapon: int, name: String) -> Animation:

@@ -75,6 +75,8 @@ func run() -> void:
 	check(item_ids.size() >= 15, "Too few item models found (%d)" % item_ids.size())
 	for scale in [1.0, 0.6, 1.4]:
 		inventory.world_scale = scale
+		# As vr_rig.gd: the gloves scale with everything else.
+		for glove in [left_glove, right_glove]: glove.set_world_scale(scale)
 		for id in item_ids:
 			var real: float = _real_size(inventory, inventory.ITEM, id)
 			check(real > 0.01, "%s model is empty or tiny (%f m)" % [inventory._name(0, id), real])
@@ -101,6 +103,7 @@ func run() -> void:
 					inventory.hands[side].state = "empty"
 					inventory._place_hand_view(side)
 	inventory.world_scale = 1.0
+	for glove in [left_glove, right_glove]: glove.set_world_scale(1.0)
 
 	# The real flow: one hand holds the open backpack, the other takes the entry from its card
 	# (Nikita, the mine detector and every other item / weapon owned).

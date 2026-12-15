@@ -14,8 +14,14 @@ const OFFSET := Vector3(0.0, 0.0, 0.160566)
 # nxr_player.tscn: HandRight PhysicsHand. The left hand is its exact mirror image across the
 # controller's YZ plane (OpenXR controller poses are mirror-symmetric and our left glove is a
 # mirrored mesh), so the palm sits in the same place relative to each real hand.
-const REST_RIGHT := Transform3D(Basis(Vector3(0.96266, -0.132707, 0.235956), Vector3(0.0989945, 0.983804, 0.149432), Vector3(-0.251965, -0.120494, 0.960206)), Vector3(0, -0.048, 0))
-const REST_LEFT := Transform3D(Basis(Vector3(0.96266, 0.132707, -0.235956), Vector3(-0.0989945, 0.983804, 0.149432), Vector3(0.251965, -0.120494, 0.960206)), Vector3(0, -0.048, 0))
+# FIT moves it from there onto the controller's handle (right hand, metres; mirrored for the
+# left): nxr's own offset leaves the glove beside the Touch controller, about 5 cm towards the
+# body's middle and low, while the real palm holds it. The hand is the reference: vr_grips.json
+# ("rest", "palm", "aim", "hand_collider") has the same offset, so guns, items and the touch ball
+# sit in this palm and the hand never moves to them.
+const FIT := Vector3(0.047, 0.024, 0.008)
+const REST_RIGHT := Transform3D(Basis(Vector3(0.96266, -0.132707, 0.235956), Vector3(0.0989945, 0.983804, 0.149432), Vector3(-0.251965, -0.120494, 0.960206)), Vector3(FIT.x, FIT.y - 0.048, FIT.z))
+const REST_LEFT := Transform3D(Basis(Vector3(0.96266, 0.132707, -0.235956), Vector3(-0.0989945, 0.983804, 0.149432), Vector3(0.251965, -0.120494, 0.960206)), Vector3(-FIT.x, FIT.y - 0.048, FIT.z))
 
 # Finger curl blend per finger group (0 open .. 1 closed).
 enum { FINGER_OTHER, FINGER_INDEX, FINGER_THUMB }
@@ -53,6 +59,15 @@ var cloak_material: ShaderMaterial
 var cloak := 0.0
 var glove_meshes: Array = []
 var legacy_material: StandardMaterial3D
+
+## The rest on the controller at the current world scale (the hand node's local transform): the
+## whole offset scales, as the tracked controller does, so the palm stays on the handle.
+func rest_local() -> Transform3D:
+	return Transform3D(rest.basis, rest.origin * world_scale).scaled_local(Vector3.ONE * world_scale)
+
+## How far FIT puts the glove of `side` from nxr's offset (controller frame, metres).
+static func fit(side: String) -> Vector3:
+	return Vector3(-FIT.x, FIT.y, FIT.z) if side == "left" else FIT
 
 func load_hand(side: String, layer: int) -> String:
 	var path := "res://vr_hand_%s.gltf" % side
@@ -160,8 +175,7 @@ func hold_fingers_at_rest(fingers: Dictionary) -> void:
 ## The hand node's rest pose in global space (on the controller, world scale applied).
 func rest_global() -> Transform3D:
 	var parent := get_parent_node_3d()
-	var local := rest.scaled_local(Vector3.ONE * world_scale)
-	return parent.global_transform * local if parent != null else local
+	return parent.global_transform * rest_local() if parent != null else rest_local()
 
 func begin_frame() -> void:
 	claimed = false
@@ -193,10 +207,10 @@ func set_cloak(on: bool, delta: float) -> void:
 func set_world_scale(value: float) -> void:
 	if is_equal_approx(value, world_scale): return
 	world_scale = value
-	if not holding: transform = rest.scaled_local(Vector3.ONE * world_scale)
+	if not holding: transform = rest_local()
 
 func release_pose() -> void:
-	transform = rest.scaled_local(Vector3.ONE * world_scale)
+	transform = rest_local()
 	if not holding: return
 	holding = false
 	posed = null

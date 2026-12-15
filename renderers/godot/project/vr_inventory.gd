@@ -48,6 +48,7 @@ const ITEM := 0
 const VrGuns = preload("res://vr_guns.gd")
 const VrItems = preload("res://vr_items.gd")
 const VrGrips = preload("res://vr_grips.gd")
+const VrHand = preload("res://vr_hand.gd")
 const VrOrdnance = preload("res://vr_ordnance.gd")
 const VrLens = preload("res://vr_lens.gd")
 const VrBackpackPanel = preload("res://vr_backpack_panel.gd")
@@ -939,7 +940,7 @@ static func _slot_pose(view: Node3D, object_side: int, id: int, index := 1) -> T
 	elif object_side == WEAPON:
 		var turn := Basis(Vector3.RIGHT, deg_to_rad(-90))
 		var anchor := bounds.get_center()
-		if VrGuns.has_model(id): anchor = VrGuns.gun_in_hand(id).affine_inverse().origin
+		if VrGuns.has_model(id): anchor = VrGuns.gun_in_hand(id).affine_inverse() * VrHand.FIT
 		pose = Transform3D(turn, -(turn * anchor))
 	elif object_side == ITEM and id == MINE_DETECTOR:
 		# Only the control box with its bar display shows in the slot, at real size (the whole
@@ -2166,7 +2167,9 @@ func _place_hand_view(side: String) -> void:
 		if hand_views[side] != null:
 			var view: Node3D = hand_views[side]
 			if VrGuns.has_model(id):
-				view.transform = VrGuns.gun_in_hand(id, side).scaled_local(Vector3.ONE * world_scale)
+				# As vr_firearm.gd _place_gun puts it: in the glove, at any world scale.
+				var in_hand := VrGuns.gun_in_hand(id, side)
+				view.transform = Transform3D(in_hand.basis, in_hand.origin * world_scale).scaled_local(Vector3.ONE * world_scale)
 				# The Nikita's monitor shows static: no guidance signal here (chaff, jamming).
 				if id == NIKITA and view.find_child("NoSignal", true, false) == null: _add_no_signal(view)
 			else:
@@ -2180,7 +2183,7 @@ func _place_hand_view(side: String) -> void:
 			# vr_grips.json: real size, in the glove at its grip pose, fingers posed.
 			var glove: Node3D = gloves[side]
 			glove.hold_fingers_at_rest(VrGrips.fingers(grip, side))
-			(hand_views[side] as Node3D).transform = glove.rest.scaled_local(Vector3.ONE * world_scale) * VrGrips.hand(grip).affine_inverse()
+			(hand_views[side] as Node3D).transform = glove.rest_local() * VrGrips.hand(grip).affine_inverse()
 		else:
 			# In the palm of the glove, not in front of the controller.
 			(hand_views[side] as Node3D).transform = Transform3D.IDENTITY
@@ -2228,7 +2231,7 @@ func _place_static(now: float) -> void:
 		if not grip.is_empty():
 			var glove: Node3D = gloves[radar_hand]
 			glove.hold_fingers_at_rest(VrGrips.fingers(grip, radar_hand))
-			radar.transform = controller.transform * glove.rest.scaled_local(Vector3.ONE * world_scale) * VrGrips.hand(grip).affine_inverse()
+			radar.transform = controller.transform * glove.rest_local() * VrGrips.hand(grip).affine_inverse()
 		else:
 			radar.transform = (controller.transform * Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-35)), (palms[radar_hand] as Vector3) + Vector3(0, 0.03, -0.09) * world_scale)).scaled_local(Vector3.ONE * world_scale)
 	radar_material.set_shader_parameter("powered", not radar_hand.is_empty())
