@@ -26,3 +26,13 @@ assets/vr_models/**/*_preview_*.png
 
 # Local texture folder (Desktop\MGS\texture), never committed
 texture/
+
+# Crash and exit dumps the game writes
+/logs/
+
+# Godot import output: sidecars it recreates, textures it extracts from the glb/gltf models.
+# Sidecars already in git stay tracked; use "git add -f" to add a new one.
+renderers/godot/project/**/*.import
+renderers/godot/project/**/*.uid
+renderers/godot/project/vr_hand_*_vr_hand_*.png
+renderers/godot/project/vr_models/**/vr_*_vr_*.png
