@@ -11,7 +11,8 @@ assets/vr_models/
     vr_model_kit.py         shared helpers: shapes, palette texture, export, preview renders
     weapons/                one script per weapon
       socom_mk23.py famas_f1.py mp5sd.py psg1.py nikita.py stinger.py
-      grenades.py c4.py claymore.py
+      grenades.py c4.py claymore.py m60.py
+    tests/m60_glb_test.py   checks the built M60 .glb (parts, markers, length, trigger, seamless fire loop)
     items/items.py          all inventory items + tablet + backpack + wrist watch (one function each)
     items/vr_item_watch_display.png   capture of the live watch display, used by its preview renders
     hands/                  glove mesh/texture scripts (see hands/README.md)
@@ -56,6 +57,11 @@ powershell -File assets/vr_models/build.ps1 -Install -Preview
   live display; its preview renders show a capture of that display
   (`blender/items/vr_item_watch_display.png`). Build it alone with
   `blender -b --factory-startup --python blender/items/items.py -- build watch --preview`.
+- Animated models (so far the M60) export one glTF animation per NLA track name (`fire_cycle`,
+  `trigger_pull`, `idle`). Godot's importer drops tracks that never leave the rest pose unless
+  `remove_immutable_tracks` is off, so `idle` only resets anything with that setting off.
+  Check the M60 after a build with
+  `blender -b --factory-startup --python blender/tests/m60_glb_test.py -- build/vr_gun_m60.glb <rifle .glb>...`.
 - Guns keep their trigger and grip where the godot-nxr hand poses expect them (pistol:
   Glock grip; rifles and launchers: M4A1 trigger), so the existing hand poses fit.
 
@@ -72,6 +78,7 @@ powershell -File assets/vr_models/build.ps1 -Install -Preview
 | Weapon 5 Claymore | vr_claymore | claymore.py | trigger plants it |
 | Weapon 6 C4 | vr_c4 | c4.py | trigger sets it; remote in the other hand (cover, button) |
 | Weapon 9 PSG1 | vr_gun_psg1 | psg1.py | HK cocking lever, no hold-open |
+| M60 (unlock M60T1) | vr_gun_m60 | m60.py | belt-fed, infinite ammo, no reload |
 | Items (vr_items.gd FILES) | vr_item_* | items.py | held / worn / used as before |
 | Radar tablet | vr_item_tablet | items.py | the radar shows on its screen |
 | Wrist watch | vr_item_watch | items.py | on the left glove (vr_watch.gd); live display on its `Screen` mesh |

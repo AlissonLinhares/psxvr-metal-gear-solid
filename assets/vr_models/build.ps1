@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string[]]$Models = @('socom_mk23', 'famas_f1', 'mp5sd', 'psg1', 'nikita', 'stinger', 'grenades', 'c4', 'claymore', 'items'),
+    [string[]]$Models = @('socom_mk23', 'famas_f1', 'mp5sd', 'psg1', 'nikita', 'stinger', 'grenades', 'c4', 'claymore', 'm60', 'items'),
     [string]$OutDir = (Join-Path $PSScriptRoot 'build'),
     [switch]$Preview,
     [switch]$Install,

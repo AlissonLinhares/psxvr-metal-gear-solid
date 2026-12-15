@@ -50,6 +50,9 @@ PALETTE = {
     "pal_yellow": ((250, 196, 12), 0.35, 0.0),   # PAL key shapes: normal, hot, cold (glossy enamel)
     "pal_red": ((228, 58, 50), 0.35, 0.0),
     "pal_cyan": ((40, 178, 204), 0.35, 0.0),
+    "copper": ((176, 96, 56), 0.3, 1.0),          # bullet jackets (M60 belt)
+    "canvas": ((84, 88, 58), 0.95, 0.0),          # olive drab canvas (M60 ammo pouch)
+    "parkerized": ((44, 46, 44), 0.7, 0.35),      # phosphated steel (M60 receiver)
 }
 ORDER = list(PALETTE.keys())
 
@@ -351,9 +354,10 @@ def assign_material(mat):
             obj.data.materials.append(mat)
 
 
-def export_glb(path):
+def export_glb(path, **options):
+    """options: extra glTF exporter settings (e.g. export_animation_mode='NLA_TRACKS')."""
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_yup=True,
-                              export_apply=True, export_extras=True, use_visible=False)
+                              export_apply=True, export_extras=True, use_visible=False, **options)
 
 
 def report():
@@ -462,15 +466,16 @@ def text(name, body, centre, size, depth, color, rotation=(math.radians(90), 0, 
     return _to_mesh(obj, color)
 
 
-def finish(prefix, out_dir, previews=(), before_preview=None):
+def finish(prefix, out_dir, previews=(), before_preview=None, export_options=None):
     """Palette material, report, .blend + .glb, optional preview renders [(suffix, kwargs)].
-    before_preview(out_dir) may dress the scene for the renders only (after the export)."""
+    before_preview(out_dir) may dress the scene for the renders only (after the export);
+    export_options go to the glTF exporter (animated models)."""
     import os
     images = palette_images(prefix, out_dir)
     assign_material(palette_material(prefix + "_palette", images))
     report()
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out_dir, prefix + ".blend"))
-    export_glb(os.path.join(out_dir, prefix + ".glb"))
+    export_glb(os.path.join(out_dir, prefix + ".glb"), **(export_options or {}))
     import sys
     if "--preview" in sys.argv:
         if before_preview is not None:
