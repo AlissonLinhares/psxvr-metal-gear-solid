@@ -86,6 +86,7 @@ Test-GodotScript 'vr_hand_grip_fit_test'
 Test-GodotScript 'startup_chime_test'
 Test-GodotScript 'vr_wall_blackout_test'
 Test-GodotScript 'vr_cutscene_skip_test'
+Test-GodotScript 'vr_scene_end_heading_test' -TimeoutSeconds 60
 Test-GodotScript 'mod_contract_test'
 Test-GodotScript 'map_overlay_test'
 Test-GodotScript 'map_composition_test'

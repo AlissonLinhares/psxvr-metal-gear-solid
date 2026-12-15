@@ -62,6 +62,10 @@ Godot owns the OpenXR session.
 - **Recentre.** Automatic when gameplay starts; right stick click or the runtime's own
   recentre at any time. It aligns the view to Snake's facing and maps the current head
   height to Snake's eye height (works seated or standing).
+- **After a scene.** The view faces where Snake faces as soon as his eyes are back; the left
+  stick is ignored for the first 3 game frames (0.1 s) so it cannot walk him along the old view.
+  A camera cut that neither turned nor moved him keeps the player's view. Ocelot's torture has
+  its own recentre.
 
 ## Controls
 

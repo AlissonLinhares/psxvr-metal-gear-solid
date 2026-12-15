@@ -259,6 +259,23 @@ const HEIGHT_WAIT := 2.0
 var height_samples: Array = []
 var height_measured := true
 var height_wait_until := 0.0
+# Back in Snake's eyes after a scene, the view faces where he faces at once, without waiting for
+# his height (user's choice, 2026-12-15). The game's camera runs before Snake, so its first frames
+# can still carry his old heading: the view follows it for ALIGN_TICKS game frames, and the stick
+# is withheld until then (it walked Snake along the old view, which turned him back to it).
+const ALIGN_TICKS := 3
+var align_ticks := 0
+# The heading the view was turned to in this return (zero: not yet, or the player's view is kept).
+var aligned_facing := Vector3.ZERO
+# The view already has its heading: the recentre that follows the height leaves it alone.
+var heading_set := false
+# Snake's heading and eye before the scene, and whether a cutscene or the title was shown in it.
+var facing_before := Vector3.ZERO
+var eye_before := Vector3.ZERO
+var scene_shown := true
+# A camera cut that left Snake within these (and no cutscene) keeps the player's own view.
+const KEEP_VIEW_ANGLE := deg_to_rad(10.0)
+const KEEP_VIEW_DISTANCE := 0.3
 # Launcher "height adjustment": positive values lower the game floor (raise the player).
 var height_offset := _number("MGS_VR_HEIGHT_CM", 0.0) * 10.0
 var held_id := 0
@@ -451,7 +468,7 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		if scale_of_scene != scene_scale_now:
 			# The world is rescaled (and recentred) at once for the new scene.
 			scene_scale_now = scale_of_scene
-			needs_recenter = true
+			recenter()
 		inventory.set_pal_shape((native_flags >> VIEW_PAL_SHIFT) & 3)
 		torture_active = (native_flags & VIEW_GAMEPLAY) != 0 and (native_flags & VIEW_TORTURE) != 0
 		# Whole-screen flash and texts beside objects, read in any view (shown in gameplay only).
@@ -484,7 +501,14 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 			RenderingServer.global_shader_parameter_set(&"mgs_tex_scroll_rows1", Vector4i(rows[4], rows[5], rows[6], rows[7]))
 		if torture_active and payload.size() >= 404:
 			torture.set_values(payload.decode_s32(388), payload.decode_s32(392), payload.decode_s32(396), payload.decode_s32(400))
+		if align_ticks > 0:
+			align_ticks -= 1
+			if align_ticks == 0: scene_shown = false
 		if native_flags & VIEW_GAMEPLAY and payload.size() >= 40:
+			var returning := not have_eye
+			if returning:
+				facing_before = facing
+				eye_before = eye_current
 			var native_eye := Vector3(payload.decode_s32(8), payload.decode_s32(12), payload.decode_s32(16))
 			var native_facing := Vector3(payload.decode_s32(20), 0, payload.decode_s32(24))
 			if native_facing.length_squared() > 0: facing = (native_facing * NATIVE_TO_GODOT).normalized()
@@ -507,6 +531,8 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 				ground = float(floor) - standing_height * (0.8 if stance == 2 else 0.42 if stance == 1 else 0.0)
 			var anchor := Vector3(payload.decode_s32(32), ground + height_offset, payload.decode_s32(36))
 			_push_eye(anchor * NATIVE_TO_GODOT)
+			if returning: _start_align()
+			if align_ticks > 0: _align_view()
 			held_id = payload.decode_u32(40) if payload.size() >= 44 else 0
 			if payload.size() >= 60:
 				var native_weapon := VrGuns.from_native(payload.decode_s32(44), (native_flags & VIEW_FAMAS) != 0)
@@ -560,6 +586,8 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		else:
 			have_eye = false
 			held_id = 0
+			align_ticks = 0
+			if native_flags & VIEW_CUTSCENE or title_active: scene_shown = true
 	var reply := PackedByteArray()
 	reply.resize(REPLY_BYTES)
 	reply.encode_u32(0, 1)
@@ -571,7 +599,8 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 	if interface != null and interface.is_initialized() and forward.length_squared() > 0.5:
 		flags |= POSE_VALID
 	# In menus the stick is the virtual D-pad only: the raw stick to the game moved its cursor too.
-	var stick := Vector2.ZERO if _menu_input() else _left_stick()
+	# Nor before the view faces Snake after a scene (ALIGN_TICKS).
+	var stick := Vector2.ZERO if _menu_input() or align_ticks > 0 else _left_stick()
 	# Walking: a grab now is the original judo throw (vr_inventory.gd).
 	inventory.moving = stick != Vector2.ZERO
 	var native_shift := Vector3.ZERO
@@ -847,6 +876,36 @@ func _photo_on_camera() -> bool:
 
 func recenter() -> void:
 	needs_recenter = true
+	heading_set = false
+
+## Snake's eyes are back. Ocelot's torture keeps its own recentre (_process_rig, _apply_recenter).
+func _start_align() -> void:
+	aligned_facing = Vector3.ZERO
+	heading_set = not torture_active
+	align_ticks = 0 if torture_active else ALIGN_TICKS
+	if torture_active: return
+	var local_head := head.transform
+	center = Vector3(local_head.origin.x, 0, local_head.origin.z)
+	seated_height = local_head.origin.y
+
+## One game frame of the return: turn the view to Snake, then follow his heading. A camera cut
+## that neither turned nor moved him leaves the view as the player had it: the headset never turns
+## Snake's body, so it may well point away from where the player was looking.
+func _align_view() -> void:
+	if facing.length_squared() == 0.0: return
+	var yaw := _local_yaw(flip.inverse() * facing)
+	if aligned_facing != Vector3.ZERO:
+		# On the jeep _ride_turn follows the heading once it runs.
+		if is_nan(ride_yaw): turn_yaw += ride_step(_local_yaw(flip.inverse() * aligned_facing), yaw)
+		aligned_facing = facing
+		return
+	var moved := eye_current - eye_before
+	moved -= up * moved.dot(up)
+	if not scene_shown and facing_before.length_squared() > 0.0 and moved.length() < KEEP_VIEW_DISTANCE \
+			and absf(ride_step(_local_yaw(flip.inverse() * facing_before), yaw)) < KEEP_VIEW_ANGLE:
+		return
+	aligned_facing = facing
+	turn_yaw = yaw - _local_yaw(-head.transform.basis.z)
 
 ## Manning the jeep: its turns turn the view with it (Snake's facing there is the jeep's
 ## heading plus the fixed gun angle, the stick no longer swings it).
@@ -901,7 +960,7 @@ func _apply_recenter(gameplay: bool) -> void:
 	center = Vector3(local_head.origin.x, 0, local_head.origin.z)
 	seated_height = local_head.origin.y
 	screen_yaw = _local_yaw(-local_head.basis.z)
-	if gameplay and facing.length_squared() > 0:
+	if gameplay and facing.length_squared() > 0 and not heading_set:
 		var head_forward := -local_head.basis.z
 		# Ocelot's torture starts mid-shock, maybe with the head looking straight down (or up): the
 		# top of the head then tells where the face is turned (no effect when looking level).
@@ -945,7 +1004,8 @@ func _process_rig(delta: float) -> void:
 		height_measured = false
 		# Ocelot's torture switches to the eye in Snake's head mid-shock: recentre at once (the
 		# height from earlier gameplay stands), or the view sits turned away for HEIGHT_WAIT.
-		height_wait_until = Time.get_ticks_usec() / 1000000.0 + (0.0 if torture_active else HEIGHT_WAIT)
+		# On the jeep his height is never measured (_measure_height): nothing to wait for.
+		height_wait_until = Time.get_ticks_usec() / 1000000.0 + (0.0 if torture_active or native_flags & VIEW_M60_GUNNER else HEIGHT_WAIT)
 	if gameplay and not height_measured and Time.get_ticks_usec() / 1000000.0 >= height_wait_until: height_measured = true
 	# The view is recentred (and the world rescaled) once the fresh height is known.
 	if needs_recenter and (height_measured or not gameplay): _apply_recenter(gameplay)
