@@ -2,6 +2,7 @@
 extends Control
 
 const Layout = preload("title_layout.gd")
+const StartupChime = preload("res://startup_chime.gd")
 signal native_state_changed(state: Dictionary)
 @export_enum("Press Start", "Main menu", "Difficulty", "Special") var preview_page := 0:
 	set(value):
@@ -34,8 +35,20 @@ func connect_provider(value: Node) -> void:
 		_buttons.append(node)
 		node.pressed.connect(_request.bind(node.native_action,node.native_target))
 
+func _startup_chime() -> Node:
+	# Lives on the tree root so it keeps playing when the title scene closes for the opening.
+	if Engine.is_editor_hint() or not is_inside_tree(): return null
+	var chime := get_tree().root.get_node_or_null("StartupChime")
+	if chime == null:
+		chime = StartupChime.new()
+		chime.name = "StartupChime"
+		get_tree().root.add_child.call_deferred(chime)
+	return chime
+
 func _provider_changed(state: Dictionary) -> void:
 	_state = state
+	var chime := _startup_chime()
+	if chime != null: chime.observe.call_deferred(state)
 	var mode: int = state.get("mode",0)
 	provider.capture_input(bool(state.get("active",false)) and provider.supported and mode in [0,1,4,5,6,7,18,19,21])
 	_refresh_actions()

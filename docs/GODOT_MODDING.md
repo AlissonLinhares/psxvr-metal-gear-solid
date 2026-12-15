@@ -655,6 +655,15 @@ after changing maps. Do not merge them based on matching 16-bit hashes. Content
 SHA-256 identifies a revision, not an asset. Actor lifetime IDs are inspection
 handles for one simulation run; they are not persistent mod targets.
 
+## Optional startup chime
+
+The Integral disc plays no sound on the Konami logo. A player can add their own sound for that
+logo: put `startup_chime.ogg`, `startup_chime.mp3` or `startup_chime.wav` in Godot's user data
+folder for the renderer (`%APPDATA%\Godot\app_userdata\MGS Integral — Godot renderer prototype`).
+It starts once when the cold-start Konami logo appears and fades out when the title presentation
+begins. The project ships no such file and none may be committed: only use audio you have the
+right to use. Without the file the logo stays silent. Code: `renderers/godot/project/startup_chime.gd`.
+
 ## Local examples
 
 The authored lighting example can be enabled directly:
