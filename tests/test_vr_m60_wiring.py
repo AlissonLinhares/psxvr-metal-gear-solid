@@ -49,7 +49,7 @@ check('"flash": 3.0' in guns and '"endless": true' in guns, "vr_guns.gd M60 not 
 
 # Vendor hooks.
 m60 = read(VENDOR / "chara" / "snake" / "vr_m60.c")
-check("MGS_VR_M60_SE" in m60 and "MGS_VR_M60_FLASH_SCALE" in m60, "vr_m60.c lacks the sound / flash")
+check("MGS_VR_M60_SE" in m60 and "AN_SetFlashScale(MgsVrM60FlashScale(GV_Time));" in m60, "vr_m60.c lacks the sound / the flash sized for the scene")
 sna = read(VENDOR / "chara" / "snake" / "sna_init.c")
 m60_at = sna.find("MgsVrM60Act(&work->control)")
 dual_at = sna.find("MgsVrDualAct(&work->control")

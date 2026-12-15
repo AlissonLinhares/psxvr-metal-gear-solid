@@ -17,7 +17,8 @@ Run (headless Blender):
   while still at the port); the Charging_Handle is not moved by fire_cycle;
 - the charging handle is full size: >= 30 mm in at least one direction and standing >= 30 mm out of
   the receiver's right side; the ChargingGrab marker exists inside its grip; the charge animation
-  (0.6 s) moves the Charging_Handle >= 0.12 m straight back and home again and carries the Bolt back.
+  (0.6 s) moves the Charging_Handle >= 0.12 m straight back and home again and carries the Bolt back;
+- triangle budget: <= 24000 triangles of mesh data in the glb and <= 28000 drawn (belt copies included).
 Prints M60_TEST PASS or M60_TEST FAIL (and exits 1) on the last line.
 """
 import json
@@ -312,6 +313,23 @@ if pull:
     if r:
         angle = 2 * math.degrees(math.acos(min(1.0, abs(sum(x * y for x, y in zip(r[1], r[2]))))))
         print(f"TRIGGER pull {angle:.1f} deg")
+
+# Triangle budget (the user asked for a lighter mesh, 2026-12-14): unique mesh data in the glb and
+# what is drawn (every node's mesh, so the 15 belt rounds and links count 15 times).
+def mesh_tris(mesh):
+    total = 0
+    for prim in doc["meshes"][mesh]["primitives"]:
+        acc = prim["indices"] if "indices" in prim else prim["attributes"]["POSITION"]
+        total += doc["accessors"][acc]["count"] // 3
+    return total
+
+
+UNIQUE_MAX, DRAWN_MAX = 24000, 28000
+unique = sum(mesh_tris(i) for i in range(len(doc["meshes"])))
+drawn = sum(mesh_tris(n["mesh"]) for n in doc["nodes"] if "mesh" in n)
+print(f"TRIANGLES glb {unique} (max {UNIQUE_MAX}), drawn {drawn} (max {DRAWN_MAX})")
+check(unique <= UNIQUE_MAX, f"glb has {unique} triangles, budget {UNIQUE_MAX}")
+check(drawn <= DRAWN_MAX, f"{drawn} triangles drawn, budget {DRAWN_MAX}")
 
 print("M60_TEST", "PASS" if not failures else f"FAIL ({len(failures)})")
 sys.stdout.flush()

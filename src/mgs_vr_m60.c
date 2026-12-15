@@ -38,6 +38,21 @@ unsigned MgsVrM60ViewFlags(int tick)
            (gunner && gunner_half ? MGS_VR_VIEW_M60_HALF : 0u);
 }
 
+static int HalfScene(int tick)
+{
+    return MgsVrM60Gunner(tick) && gunner_half;
+}
+
+int MgsVrM60FlashScale(int tick)
+{
+    return HalfScene(tick) ? MGS_VR_M60_FLASH_SCALE / 2 : MGS_VR_M60_FLASH_SCALE;
+}
+
+int MgsVrM60SmokeAhead(int tick)
+{
+    return HalfScene(tick) ? 250 : 500;
+}
+
 int MgsVrM60RoadShown(int relative, int vr)
 {
     int more = vr ? MGS_VR_M60_ROAD_MORE : 0;

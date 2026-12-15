@@ -56,6 +56,12 @@ unsigned MgsVrM60ViewFlags(int tick);
 #define MGS_VR_M60_ROAD_MORE 2
 int MgsVrM60RoadShown(int relative, int vr);
 
+/* The M60's native flash size (percent) and how far ahead its smoke starts (native units) at
+ * frame `tick`: halved in the half-size tunnel, so the flame keeps its real size there
+ * (Alisson 2026-12-15: "in the jeep the flame is almost the size of the screen"). */
+int MgsVrM60FlashScale(int tick);
+int MgsVrM60SmokeAhead(int tick);
+
 /* Rounds the M60 fired, given the second weapon the renderer named: at most MGS_VR_M60_SHOTS_MAX
  * of them; 0 when that is not the M60. take() consumes the reported rounds (MgsVrTakeSecondShots). */
 int MgsVrM60Shots(int second_weapon, int (*take)(void));

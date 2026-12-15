@@ -125,8 +125,33 @@ static void TestRoad(void)
     assert(ahead == 6 && behind == 6);
 }
 
+/* Regression (Alisson 2026-12-15: "in the jeep the flame is almost the size of the screen"):
+ * the native flash is drawn in native units; in the half-size tunnel one unit stands for twice
+ * as much, so the flash is halved there: its real size (native size / the scene's scale) is the same on foot, in the garage and in the tunnel. */
+static void TestFlashSize(void)
+{
+    struct { int marked, half; double scene; } places[] = {{0, 0, 1.0}, {1, 0, 1.0}, {1, 1, 0.5}};
+    double real[3];
+
+    for (int i = 0; i < 3; ++i)
+    {
+        MgsVrM60Reset();
+        if (places[i].marked)
+            MgsVrM60MarkGunner(100, places[i].half);
+        real[i] = MgsVrM60FlashScale(100) / places[i].scene;
+        assert(MgsVrM60SmokeAhead(100) / places[i].scene == 500.0);
+    }
+    assert(real[0] == MGS_VR_M60_FLASH_SCALE && real[1] == real[0] && real[2] == real[0]);
+    /* The tunnel left behind: full size again. */
+    MgsVrM60Reset();
+    MgsVrM60MarkGunner(100, 1);
+    assert(MgsVrM60FlashScale(105) == MGS_VR_M60_FLASH_SCALE && MgsVrM60SmokeAhead(105) == 500);
+    MgsVrM60Reset();
+}
+
 int main(void)
 {
+    TestFlashSize();
     TestRoad();
     TestAvailable();
     TestHalfScale();
