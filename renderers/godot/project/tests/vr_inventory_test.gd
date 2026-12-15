@@ -30,17 +30,15 @@ func run() -> void:
 	var inventory = load("res://vr_inventory.gd").new()
 	origin.add_child(inventory)
 	inventory.setup(1 << 16, null, null, ImageTexture.create_from_image(Image.create(8, 8, false, Image.FORMAT_RGBA8)), head, left, right)
-	# Neck snap: pumping the held guard (hand 55 cm out, then 20 cm from the head) three times
-	# gives the presses the game needs (10 after the grab); small arm moves around the grab
-	# point, or dragging him (head and hand together), give none beyond the automatic ones.
+	# Choke: each pull of the holding hand in past the middle between the grab and the head is
+	# one Square press (a tap); the hand must go back out past it for the next. Holding still,
+	# small arm moves or staying close press nothing beyond the grab's own hold.
 	var hand: Dictionary = inventory.hands.right
 	var eye := head.transform.origin
 	var pump := func(reaches: Array, frames_each: int) -> int:
 		hand.state = "grab"
 		hand.grab_since = 0.0
-		for key in ["judo", "pumps", "pump_out", "reach_max", "taps", "tap_until", "tap_ticks_until", "tap_up"]: hand.erase(key)
-		# Automatic squeezes done already (the hold has choked him out).
-		hand.auto_squeezes = inventory.AUTO_SQUEEZES
+		for key in ["judo", "squeeze_from", "squeeze_armed", "squeezes", "taps", "tap_until", "tap_ticks_until", "tap_up"]: hand.erase(key)
 		var count := 0
 		var before := 0
 		var at := 0.2
@@ -57,13 +55,23 @@ func run() -> void:
 			if bits and not before: count += 1
 			before = bits
 		return count
-	# The first press is the grab's own hold; the snap needs 2 more after 8 automatic ones.
-	var presses: int = pump.call([0.45, 0.55, 0.2, 0.55, 0.2, 0.55, 0.2], 20)
-	check(presses >= 3, "Three pumps gave only %d Square presses (snap needs 2 more)" % presses)
-	presses = pump.call([0.45, 0.55, 0.2, 0.55, 0.2], 20)
-	check(presses == 1, "Two pumps already pressed Square %d times" % presses)
-	presses = pump.call([0.45, 0.5, 0.38, 0.5, 0.38, 0.5, 0.38, 0.5, 0.38], 6)
+	# The first press is the grab's own hold; the first four pulls in press twice, then once:
+	# the fifth squeeze knocks a guard out (faint 10: grab + 9), the sixth snaps (10 after the grab).
+	var presses: int = pump.call([0.5, 0.2, 0.5, 0.2, 0.5, 0.2], 20)
+	check(presses == 7, "Three pulls in gave %d Square presses, not 1 + 6" % presses)
+	presses = pump.call([0.5, 0.2, 0.5, 0.2, 0.5, 0.2, 0.5, 0.2, 0.5, 0.2], 20)
+	check(presses == 10, "Five pulls in gave %d Square presses, not 1 + 9 (knocked out)" % presses)
+	presses = pump.call([0.5, 0.2, 0.5, 0.2, 0.5, 0.2, 0.5, 0.2, 0.5, 0.2, 0.5, 0.2], 20)
+	check(presses == 11, "Six pulls in gave %d Square presses, not 1 + 10 (neck snapped)" % presses)
+	presses = pump.call([0.5], 360)
+	check(presses == 1, "Holding a guard still pressed Square %d times (no automatic squeezes)" % presses)
+	presses = pump.call([0.5, 0.2], 180)
+	check(presses == 3, "Keeping the hand at the chest pressed %d times, not 1 + 2" % presses)
+	presses = pump.call([0.5, 0.4, 0.5, 0.4, 0.5, 0.4], 10)
 	check(presses == 1, "Small arm moves pressed Square %d times" % presses)
+	# Just past the line and back a hair: no second squeeze before going back out past the margin.
+	presses = pump.call([0.5, 0.24, 0.27, 0.24, 0.27, 0.24], 20)
+	check(presses == 3, "Jitter at the line pressed %d times, not 1 + 2 (one squeeze)" % presses)
 	# Grabbing while walking: one press (the game throws him), then the hand lets go.
 	hand.state = "grab"
 	hand.grab_since = 0.0
@@ -79,7 +87,27 @@ func run() -> void:
 		judo_last = bits
 	check(judo_presses == 1 and hand.state == "empty", "Grab while walking: %d presses, hand %s" % [judo_presses, hand.state])
 	inventory.moving = false
-	for key in ["judo", "pumps", "pump_out", "reach_max"]: hand.erase(key)
+	for key in ["judo", "squeeze_from", "squeeze_armed"]: hand.erase(key)
+	# A boss (Ninja, Liquid): the grab is one press (the game throws him) and the hand lets go.
+	inventory.boss = true
+	inventory.native_weapon = -1
+	inventory.targets = [eye + Vector3(0, -0.5, -0.5)]
+	hand.state = "empty"
+	inventory._reach_grab("right", eye + Vector3(0, -0.4, -0.45), 0.0)
+	check(hand.state == "grab" and bool(hand.get("judo", false)), "Grabbing a boss did not take the throw")
+	judo_presses = 0
+	judo_last = 0
+	t = 0.0
+	for frame in 90:
+		t += 1.0 / 90.0
+		hand.position = eye + Vector3(0, -0.3, -0.2 if frame % 20 < 10 else -0.5)
+		var bits: int = inventory._update_grab("right", hand, t) & (1 << 7) if hand.state == "grab" else 0
+		if bits and not judo_last: judo_presses += 1
+		judo_last = bits
+	check(judo_presses == 1 and hand.state == "empty", "Grabbing a boss: %d presses, hand %s" % [judo_presses, hand.state])
+	inventory.boss = false
+	inventory.targets = []
+	for key in ["judo", "squeeze_from", "squeeze_armed"]: hand.erase(key)
 	# Letting go never throws any more (the judo throw is the walking grab).
 	hand.state = "grab"
 	check(inventory._end_grab("right", hand, 1.0) == 0, "Letting go threw the guard")
@@ -105,34 +133,12 @@ func run() -> void:
 	check(inventory._squeeze_ketchup(ketchup, right, true, 60.0) & (1 << 5) != 0, "The trigger did not squeeze the ketchup again")
 	inventory.native_item = -1
 	inventory.stance = 0
-	# Holding a guard still chokes him out (9 presses: faint 10 -> 0) but never snaps his neck (10).
+	# Squeezes as the pipelined game sees them: native frames (30 Hz) answered in bursts of up
+	# to three, each burst read at once, so the game only sees the buttons of every burst.
+	# Five pulls in still reach it as nine presses after the grab's own.
 	hand.state = "grab"
 	hand.grab_since = 10.0
-	hand.velocity = Vector3.ZERO
-	hand.taps = 0
-	hand.tap_until = 0.0
-	hand.tap_up = false
-	hand.swing_velocity = Vector3.ZERO
-	hand.auto_squeezes = 0
-	hand.next_squeeze = 10.0 + 0.1 + inventory.AUTO_SQUEEZE_EVERY
-	presses = 0
-	last = 0
-	now = 10.0
-	for frame in 360:
-		now += 1.0 / 90.0
-		var held_square: int = inventory._update_grab("right", hand, now) & (1 << 7)
-		if held_square and not last: presses += 1
-		last = held_square
-	check(presses == 9, "Holding a guard still for 4 s gave %d Square presses, not 9" % presses)
-	# The same hold as the pipelined game sees it: native frames (30 Hz) answered in bursts of
-	# up to three, each burst read at once, so the game only sees the buttons of every burst.
-	hand.grab_since = 10.0
-	hand.taps = 0
-	hand.tap_until = 0.0
-	hand.tap_ticks_until = 0
-	hand.tap_up = false
-	hand.auto_squeezes = 0
-	hand.next_squeeze = 10.0 + 0.1 + inventory.AUTO_SQUEEZE_EVERY
+	for key in ["judo", "squeeze_from", "squeeze_armed", "squeezes", "taps", "tap_until", "tap_ticks_until", "tap_up"]: hand.erase(key)
 	inventory.native_ticks = 0
 	presses = 0
 	last = 0
@@ -148,13 +154,16 @@ func run() -> void:
 			sent = int(bursts[burst % bursts.size()])
 			burst += 1
 			owed -= sent
+		# Out 0.4 s, in 0.4 s: five pulls in during the first 4 s, then held out.
+		var phase := int(frame / 36)
+		hand.position = eye + Vector3(0, -0.3, -0.2 if phase % 2 == 1 and phase < 10 else -0.5)
 		var bits: int = inventory._update_grab("right", hand, now) & (1 << 7)
 		if sent > 0:
 			# Answered with these buttons and read in one go: one sample for the game.
 			inventory.native_ticks += sent
 			if bits and not last: presses += 1
 			last = bits
-	check(presses == 9, "Bursty native reads saw %d Square presses of a still hold, not 9" % presses)
+	check(presses == 10, "Bursty native reads saw %d Square presses of five pulls, not 1 + 9" % presses)
 	inventory.native_ticks = -1
 	hand.state = "empty"
 	# Reaching for a guard: his shoulder at arm's length grabs, empty air beside or above him does not.
@@ -182,14 +191,14 @@ func run() -> void:
 	slot.entry = {"side": 1, "id": 0, "quantity": 12}
 	inventory._grab("left", (slot.node as Node3D).position, "right", now)
 	check(inventory.weapon_hand() == "left" and inventory.hands.left.id == 0, "Left hand could not take a weapon from the backpack")
-	# One weapon at a time: the next one goes to the holster.
-	inventory.hands.left.state = "backpack"
-	inventory.hands.right.state = "object"
-	inventory.hands.right.side = 1
-	inventory.hands.right.id = 0
-	slot.entry = {"side": 1, "id": 1, "quantity": 12}
-	inventory._grab("right", (slot.node as Node3D).position, "left", now)
-	check(inventory._slot_of(1, 1) >= 0 and inventory.hands.right.id == 0, "Second weapon did not go to a slot")
+	# Two weapons pair only with a firearm among them (dual wield): beside a grenade the C4 stays
+	# in its hip slot.
+	inventory.hands.left.state = "empty"
+	inventory.hands.right.merge({"state": "object", "side": 1, "id": 2, "source": "backpack"}, true)
+	inventory.holster[0] = {"side": 1, "id": 6}
+	inventory._grab("left", inventory._hip(0), "", now)
+	check(inventory.hands.left.state == "empty" and int(inventory.holster[0].get("id", -1)) == 6, "The C4 was taken beside a grenade")
+	inventory.holster[0] = {}
 	# Items in the right hand, weapons from the hip with the left.
 	inventory.hands.left.state = "empty"
 	inventory.hands.right.state = "empty"
@@ -505,7 +514,8 @@ func run() -> void:
 	check(inventory.armor_guide != null and inventory.armor_guide.visible, "No yellow vest at the chest while the armour is held")
 	check(not inventory._fit_held("right"), "Armour put on away from the chest")
 	right.position = inventory._body_point(inventory.CHEST_SPOT)
-	check(inventory._fit_held("right") and inventory.armor_worn and inventory.hands.right.state == "empty" and inventory.take_requests().item == 8, "Armour not put on at the chest")
+	check(inventory._fit_held("right") and inventory.armor_worn and inventory.hands.right.state == "empty" and inventory.take_requests().item == inventory.KEEP, "Armour not put on at the chest")
+	check(inventory.worn_mask() & (1 << 8) != 0, "Worn armour is not in the worn mask")
 	inventory._update_fit_guides()
 	check(not inventory.armor_guide.visible, "Yellow vest still shown once worn")
 	inventory.native_item = 8
@@ -513,14 +523,11 @@ func run() -> void:
 	inventory._enforce_limits()
 	check(inventory.take_requests().item == inventory.KEEP, "Lying down took the worn armour off")
 	inventory.stance = 0
-	# Another item on (one at a time in the game): the armour goes on again once it is off.
-	inventory.native_item = -1
-	inventory.shot_clock = 20.1
-	inventory._keep_armor_on()
-	check(inventory.take_requests().item == inventory.KEEP, "Armour put on again right after another item was asked for")
+	# Another item on: the armour stays on beside it (worn mask), never asked for as the item.
+	inventory.native_item = 7
 	inventory.shot_clock = 21.0
 	inventory._keep_armor_on()
-	check(inventory.take_requests().item == 8, "Worn armour not put on again once no item is on")
+	check(inventory.take_requests().item == inventory.KEEP and inventory.armor_worn and inventory.worn_mask() & (1 << 8) != 0, "Worn armour juggled with another item")
 	check(inventory._at_chest(inventory._body_point(inventory.CHEST_SPOT)) and not inventory._at_chest(head.position) and not inventory._at_chest(inventory._hip(0)), "Chest zone wrong")
 	inventory.armor_worn = false
 	inventory.native_item = -1
@@ -626,10 +633,15 @@ func run() -> void:
 	inventory._update_mine_detector(40.5)
 	var lit := int(meter.get_meta("lit"))
 	check(lit > 0 and lit < 8 and lit == roundi(inventory.mine_signal * 8), "Detector beside a mine did not light part of its bars")
+	# The held detector is on through the worn mask even while the game's item is another one;
+	# let go it is off.
+	inventory.native_item = 7
+	check(inventory.item_on(inventory.MINE_DETECTOR), "The held detector is not on beside another item")
+	inventory.hands.right.state = "empty"
 	inventory.native_item = -1
 	inventory._update_mine_detector(41.0)
 	check(inventory.mine_signal == 0.0, "Detector that is not switched on beeped")
-	check(int(meter.get_meta("lit")) == 0, "Detector that is not switched on kept its bars lit")
+	# (Let go, the hand view goes and its bars with it.)
 	inventory.hand_views.right = null
 	detector_view.free()
 	inventory.add_child(inventory.beep)
@@ -649,11 +661,15 @@ func run() -> void:
 	check(inventory.take_requests().item == inventory.KEEP, "Letting go of the switched-on stealth took it off")
 	inventory._enforce_limits()
 	check(inventory.take_requests().item == inventory.KEEP, "Stealth switched off without a hand")
-	inventory.native_item = -1
+	# Another item on: the camouflage stays on beside it (worn mask).
+	inventory.native_item = 7
 	inventory.item_asked_at = -10.0
 	inventory.shot_clock = 50.0
-	check(not inventory.cloaked(), "Gloves still cloaked with the stealth off")
+	inventory.update(true, 50.0, 1.0 / 90.0, func(_side): return false)
+	check(inventory.stealth_on and inventory.cloaked() and inventory.worn_mask() & (1 << inventory.STEALTH) != 0, "Another item switched the camouflage off")
 	inventory.stealth_on = false
+	inventory.native_item = -1
+	check(not inventory.cloaked(), "Gloves still cloaked with the stealth off")
 	inventory.gameplay = false
 	inventory.take_requests()
 	# The gloves fade into the cloak and back.

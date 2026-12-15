@@ -104,6 +104,9 @@ var remote_only := false
 const REMOTE_KEEP_AFTER_SET := 3.0
 var flying: Array = []
 var left_grip_was := false
+## Dual wield: the other hand holds a gun, so the grenade hand pulls the pin by itself (its
+## trigger); a new pull, or opening the hand, then throws.
+var one_hand := false
 var left_trigger_was := false
 var right_trigger_was := false
 var _materials: Dictionary = {}
@@ -244,6 +247,7 @@ func filter(bits: int, now: float) -> int:
 func claims(side: String) -> bool:
 	if remote_only: return side == off_side() and remote != null and remote.visible
 	if not held or side != off_side(): return false
+	if _is_grenade() and one_hand: return false
 	if _is_grenade(): return state == "pulling" or (state == "safe" and _ring_near())
 	return remote != null and remote.visible
 
@@ -307,11 +311,23 @@ func _is_grenade() -> bool:
 	return MODELS.has(weapon) and MODELS[weapon].kind == GRENADE
 
 func _update_grenade(now: float) -> void:
-	var left_pinch := left.get_float(&"grip") > 0.6 or left.get_float(&"trigger") > 0.6
+	var left_pinch := (left.get_float(&"grip") > 0.6 or left.get_float(&"trigger") > 0.6) and not one_hand
 	var pressed := left_pinch and not left_grip_was
 	left_grip_was = left_pinch
 	var right_trigger := right.get_float(&"trigger") > 0.6
 	var pin: Node3D = parts.get("Pin")
+	if one_hand and state == "pulling": _pin_back()
+	if one_hand and state == "safe" and pin != null and right_trigger and not right_trigger_was:
+		# One hand: the thumb flicks the pin out; this pull does not throw.
+		state = "armed"
+		armed_at = now
+		next_tick = now + 1.0
+		right_trigger_was = right_trigger
+		_fly(pin, -model.global_transform.basis.x.normalized() * 0.5 * world_scale)
+		parts.erase("Pin")
+		_light_pin(false)
+		right.trigger_haptic_pulse(&"haptic", 0.0, 0.6, 0.06, 0.0)
+		return
 	var hand := _palm(left, left_hand)
 	# The free hand at the ring, not pinching yet: the pin turns green (the guns' guide style).
 	_light_pin(state == "safe" and not left_pinch and pin != null and _ring_near())

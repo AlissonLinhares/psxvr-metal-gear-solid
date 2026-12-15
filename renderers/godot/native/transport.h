@@ -51,7 +51,7 @@ void MgsGodotQueue(uint32_t operation, const void *header, uint32_t header_bytes
 void MgsGodotExchange(uint32_t operation, const void *header, uint32_t header_bytes,
                       void *result, uint32_t result_bytes);
 /* Largest deferred reply, in 32-bit words (the VR pose: src/mgs_godot_vr.c VrReply). */
-#define MGS_GODOT_REPLY_WORDS 36
+#define MGS_GODOT_REPLY_WORDS 45
 /* The next Exchange completes replies in order; callbacks must not use the transport. */
 void MgsGodotRequest(uint32_t operation, const void *header, uint32_t header_bytes,
                      uint32_t result_bytes, void (*complete)(const void *));

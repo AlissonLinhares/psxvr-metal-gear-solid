@@ -57,7 +57,7 @@ set_source_files_properties("${MGS_NATIVE_ROOT}/libsio/dummy.c" PROPERTIES COMPI
 
 add_executable(mgs-integral-native src/main.c src/mgs_disc.c src/mgs_memory.c src/mgs_stages.c src/mgs_overlay.c src/mgs_log.c
     src/mgs_threads.c src/mgs_gte.c src/mgs_math.c src/mgs_gpu.c src/mgs_mods.c src/mgs_sdk.c src/mgs_rotation.c src/mgs_sight.c src/mgs_capture.c src/mgs_probe.c src/mgs_dock_route.c src/mgs_cadence.c src/mgs_player.c src/mgs_pocket_device.c
-    src/mgs_bonus_items.c src/mgs_invulnerability.c src/mgs_game_options.c src/mgs_input_movie.c src/mgs_input_log.c src/mgs_controller_ports.c src/mgs_mantis_memory.c src/mgs_checkpoint.c src/mgs_ending_probe.c
+    src/mgs_bonus_items.c src/mgs_vr_m60.c src/mgs_invulnerability.c src/mgs_game_options.c src/mgs_input_movie.c src/mgs_input_log.c src/mgs_controller_ports.c src/mgs_mantis_memory.c src/mgs_checkpoint.c src/mgs_ending_probe.c
     src/mgs_completed_load_probe.c src/mgs_escape_route.c src/mgs_rex_probe.c src/mgs_liquid_probe.c
     src/mgs_garage_route.c src/mgs_video.c src/mgs_visibility.c src/mgs_frame_timing.c
     src/mgs_texture_correction.c src/mgs_loading.c src/mgs_language.c src/mgs_subtitles.c src/mgs_text_layout.c src/mgs_radar.c src/mgs_save_ui.c src/mgs_save_menu.c)
@@ -531,6 +531,8 @@ if(BUILD_TESTING)
     add_test(NAME mgs_vr_tex_scroll_test COMMAND mgs_vr_tex_scroll_test)
     add_test(NAME vr_tex_scroll_wiring COMMAND "${Python3_EXECUTABLE}" -m unittest tests.test_vr_tex_scroll_wiring)
     set_tests_properties(vr_tex_scroll_wiring PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_test(NAME vr_fist_hits_wiring COMMAND "${Python3_EXECUTABLE}" -m unittest tests.test_vr_fist_hits_wiring)
+    set_tests_properties(vr_fist_hits_wiring PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME vr_pal_terminal_wiring COMMAND "${Python3_EXECUTABLE}" -m unittest tests.test_vr_pal_terminal_wiring)
     set_tests_properties(vr_pal_terminal_wiring PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     foreach(fork_fixture IN ITEMS smoke_script xa_decoder)
@@ -599,6 +601,12 @@ if(BUILD_TESTING)
     target_include_directories(mgs_vr_test PRIVATE include)
     target_compile_options(mgs_vr_test PRIVATE -UNDEBUG)
     add_test(NAME mgs_vr_test COMMAND mgs_vr_test)
+    add_executable(mgs_vr_m60_test tests/mgs_vr_m60_test.c src/mgs_vr_m60.c)
+    target_include_directories(mgs_vr_m60_test PRIVATE include)
+    target_compile_options(mgs_vr_m60_test PRIVATE -UNDEBUG)
+    add_test(NAME mgs_vr_m60_test COMMAND mgs_vr_m60_test)
+    add_test(NAME mgs_vr_m60_wiring_test COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vr_m60_wiring.py")
     add_executable(mgs_input_log_test tests/mgs_input_log_test.c src/mgs_input_log.c)
     target_include_directories(mgs_input_log_test PRIVATE include)
     target_compile_options(mgs_input_log_test PRIVATE -UNDEBUG)

@@ -122,7 +122,10 @@ func run() -> void:
 				var label := "%s taken from the backpack by the %s hand" % [inventory._name(entry_side, id), taker]
 				var held: Dictionary = inventory.hands[taker]
 				check(held.state == "object" and int(held.side) == entry_side and int(held.id) == id, label + " is not in that hand")
-				if entry_side == inventory.WEAPON:
+				if entry_side == inventory.WEAPON and id == VrGuns.M60:
+					# The M60 is never the game's weapon: VR fires it as the second gun (vr_m60_test.gd).
+					check(int(inventory.take_requests().weapon) == inventory.KEEP and inventory.second_hand() == taker, label + " is not fired as the second gun")
+				elif entry_side == inventory.WEAPON:
 					check(int(inventory.take_requests().weapon) == id, label + " was not equipped")
 				else:
 					inventory._place_hand_view(taker)

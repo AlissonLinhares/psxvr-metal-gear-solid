@@ -53,7 +53,8 @@ enum {
     MGS_VR_VIEW_TORTURE = 512u,    /* Ocelot's torture: fixed first-person eye, floating life/time panel */
     MGS_VR_VIEW_TORTURE_SCENE = 1024u, /* anywhere in the torture scene (cinema too): no hands */
     MGS_VR_VIEW_PAL_HOT = 2048u,   /* the PAL key's shape (GM_ShapeKeyState, menu/item.c): hot ... */
-    MGS_VR_VIEW_PAL_COLD = 4096u   /* ... or cold; neither = normal. The VR card follows it. */
+    MGS_VR_VIEW_PAL_COLD = 4096u,  /* ... or cold; neither = normal. The VR card follows it. */
+    MGS_VR_VIEW_BOSS = 8192u       /* a boss that Snake can grab (Ninja, Liquid) is here: a grab throws, never chokes */
 };
 /* PAL key shape in the view flags: (flags >> MGS_VR_VIEW_PAL_SHIFT) & 3 = SHAPE_STATE_* (0 normal, 1 hot, 2 cold). */
 #define MGS_VR_VIEW_PAL_SHIFT 11
@@ -71,10 +72,18 @@ typedef struct {
     int requests[4];    /* weapon, item, item to use, magazine count; MGS_VR_KEEP = none */
     float lob_from[3];  /* grenade release point, native world units */
     float lob_step[3];  /* grenade velocity, native units per game frame */
-    unsigned head_flags; /* MGS_VR_HEAD_VALID: head[] holds the headset position */
+    unsigned head_flags; /* MGS_VR_HEAD_VALID: head[] holds the headset position; MGS_VR_FIST_*: closed fists */
     float head[3];      /* headset (eye centre) position, native world units */
+    unsigned worn;      /* items on beside GM_Item: bit id set = item id is on (MgsVrItemOn) */
+    int second_weapon;  /* firearm in the other hand (weapon id, FA-MAS request bit kept); -1 none */
+    unsigned second_shots; /* rounds that firearm fired since the last reply */
+    float second_aim[3];   /* its barrel direction, native world axes, unit length */
+    float second_hand[3];  /* its muzzle, native world units */
 } MgsVrPose;
 #define MGS_VR_HEAD_VALID 1u
+/* head_flags: the left / right hand is a closed fist in play (empty hand, trigger + grip). */
+#define MGS_VR_FIST_LEFT 2u
+#define MGS_VR_FIST_RIGHT 4u
 
 void MgsVrConfigure(int enabled);
 int MgsVrEnabled(void);
@@ -105,6 +114,9 @@ void MgsVrTakeRequests(int requests[4]);
 int MgsVrPunchDamage(int damage);
 /* Throw request from a fling while choking; valid for a few frames. */
 int MgsVrTakeThrow(void);
+/* A grabbable boss (Ninja, Liquid) lives: MGS_VR_VIEW_BOSS. Set by its actor, cleared when it dies. */
+void MgsVrSetBoss(int boss);
+int MgsVrBoss(void);
 /* Fist position of the punch event (native world units). */
 void MgsVrPunchPosition(int position[3]);
 /* Guards that can be grabbed near Snake (centres, native units), for hand contact in VR. */
@@ -115,6 +127,26 @@ int MgsVrGetTargets(int centres[MGS_VR_TARGETS * 3]);
 int MgsVrFaceDirection(int *yaw);
 /* Full 3D aim ray of the right hand during first-person gameplay: direction and muzzle. */
 int MgsVrAimRay(float direction[3], int position[3]);
+
+/*
+ * VR, two weapons and several items at once (beyond the original's one of each, for VR balance):
+ *  - Worn items: the renderer sends the items that are on beside the equipped one (gas mask,
+ *    body armour, goggles, bandana, camouflage, cigarettes, mine detector, ...). MgsVrWornMask
+ *    is that mask (bit id = item id), 0 without a pose. The game's checks of "item X is on" use
+ *    MgsVrItemOn (chara/snake/vr_dual.c), which also needs the item owned and allowed.
+ *  - Second weapon: a firearm (SOCOM, FA-MAS / MP5, PSG1) in the hand that does not hold the
+ *    native weapon fires its own rounds: the renderer counts them (its own magazine) and sends
+ *    its barrel. MgsVrTakeSecondShots returns the rounds received since the last call (at most
+ *    MGS_VR_SECOND_SHOTS_MAX); while MgsVrAimSecond(1) is set, MgsVrAimRay answers with the
+ *    second barrel, so the game's own bullets leave from that gun.
+ */
+#define MGS_VR_SECOND_SHOTS_MAX 8
+unsigned MgsVrWornMask(void);
+int MgsVrSecondWeapon(void);
+int MgsVrTakeSecondShots(void);
+int MgsVrSecondAimRay(float direction[3], int position[3]);
+void MgsVrAimSecond(int on);
+int MgsVrItemOn(int id);
 
 /*
  * VR grenades leave the hand along the arc the player aimed (dotted in the headset): release
@@ -134,6 +166,54 @@ int MgsVrLob(int from[3], int step[3]);
 #define MGS_VR_HANDS 2
 int MgsVrHandPoints(int points[MGS_VR_HANDS * 3]);
 int MgsVrHandTouches(const short position[3], int reach_xz, int reach_y);
+/* Hand 0 (left) or 1 (right) is a closed fist: 1 and its touch point (native world units). */
+int MgsVrFist(int hand, int point[3]);
+/*
+ * When a fist strikes (game/camera.c): a blow is the fist driven forward, away from the player's
+ * chest, while it touches an enemy. Touch alone never strikes, so a fist that rests on him or
+ * is already inside his body does nothing until it moves. reach is the distance from the chest
+ * to the fist (native units, < 0 = no fist this frame), fed once per game frame.
+ * Distances are per mille of the player's own standing eye height (stature, MgsVrStature), so
+ * they follow the player's size, not fixed centimetres: a blow is reach grown by
+ * MGS_VR_FIST_PUSH within the last MGS_VR_FIST_FRAMES frames. The same fist strikes again only
+ * after it is pulled back MGS_VR_FIST_RETRACT from its furthest point (the bounce at the end of
+ * a punch is shorter) and MGS_VR_FIST_GAP frames have passed.
+ */
+#define MGS_VR_FIST_FRAMES 10
+#define MGS_VR_FIST_PUSH 80     /* 8% of the eye height: ~13 cm for a 1.60 m eye */
+#define MGS_VR_FIST_RETRACT 120 /* 12%: ~19 cm */
+#define MGS_VR_FIST_GAP 12      /* 0.2 s */
+typedef struct MgsVrFistTrack
+{
+    int reach[MGS_VR_FIST_FRAMES];
+    int count;    /* frames held in reach[] (the newest is reach[count - 1]) */
+    int spent;    /* struck: waiting for the pull back */
+    int furthest; /* furthest reach since the blow */
+    int since;    /* frames since the blow */
+    int pulled;   /* pulled back far enough since the blow */
+} MgsVrFistTrack;
+void MgsVrFistReset(MgsVrFistTrack *track);
+/* 1 when this frame's fist (reach, touching an enemy) lands a blow. */
+int MgsVrFistStrike(MgsVrFistTrack *track, int reach, int touching, int stature);
+/*
+ * One fist's frame for game/camera.c: hit follows the blows on an enemy, swing every punch
+ * thrown, hit or not. MGS_VR_FIST_HIT: a blow lands now. MGS_VR_FIST_SOUND: a punch is thrown
+ * now, so its swing sound plays once per punch, also in the air; a blow that lands later in the
+ * same punch (the fist reached him after the swing began) stays silent.
+ */
+#define MGS_VR_FIST_HIT 1
+#define MGS_VR_FIST_SOUND 2
+int MgsVrFistStep(MgsVrFistTrack *hit, MgsVrFistTrack *swing, int reach, int touching, int stature);
+/*
+ * The player's standing eye height in native units, from samples of the headset's height above
+ * Snake's floor while he stands (*stature starts at 0 = MGS_VR_STATURE_DEFAULT). Standing
+ * samples raise it quickly; lower ones (crouching, leaning down) only drag it slowly, so it
+ * settles on the usual standing height. Samples outside MGS_VR_STATURE_MIN..MAX are ignored.
+ */
+#define MGS_VR_STATURE_DEFAULT 1400
+#define MGS_VR_STATURE_MIN 700
+#define MGS_VR_STATURE_MAX 2400
+int MgsVrStature(int *stature, int sample);
 
 /*
  * Headset position in native world units (the player's real head, which may lean or walk away

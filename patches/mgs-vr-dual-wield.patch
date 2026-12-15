@@ -1,0 +1,611 @@
+diff --git a/build/linker_command_file.txt b/build/linker_command_file.txt
+index 951ce719..21dadd39 100644
+--- a/build/linker_command_file.txt
++++ b/build/linker_command_file.txt
+@@ -127,6 +127,7 @@
+     include "{{OBJ_DIR}}\chara\snake\snake.obj"
+ {% if not VR_EXE %}
+     include "{{OBJ_DIR}}\chara\snake\sna_init.obj"
++    include "{{OBJ_DIR}}\chara\snake\vr_dual.obj"
+ {% else %}
+     include "{{OBJ_DIR}}\chara\snake_vr\sna_init.obj"
+ {% endif %}
+diff --git a/source/game/game.h b/source/game/game.h
+index 84f2baab..57612b69 100644
+--- a/source/game/game.h
++++ b/source/game/game.h
+@@ -23,4 +23,15 @@
+ #include "camera.h"
+ #include "strctrl.h"
+ 
++/*
++ * Whether item id is on. The original equips one item at a time (GM_Item == id); in VR the
++ * player wears several together (chara/snake/vr_dual.c MgsVrItemOn).
++ */
++#ifdef MGS_NATIVE
++int MgsVrItemOn(int id);
++#define GM_ItemIsOn(id) MgsVrItemOn(id)
++#else
++#define GM_ItemIsOn(id) (GM_Item == (id))
++#endif
++
+ #endif // __MGS_GAME_H__
+diff --git a/source/chara/snake/vr_dual.c b/source/chara/snake/vr_dual.c
+new file mode 100644
+index 00000000..3d8e90ab
+--- /dev/null
++++ b/source/chara/snake/vr_dual.c
+@@ -0,0 +1,238 @@
++/*
++ * VR (MGS_NATIVE): two weapons and several items at once.
++ *
++ * The original equips one weapon and one item at a time. In VR each hand can hold its own
++ * weapon and the player wears several items together, a deliberate departure for VR balance
++ * (mgs_vr.h, MgsVrWornMask / MgsVrSecondWeapon):
++ *  - Worn items: the renderer sends which items are on beside the equipped one (GM_Item).
++ *    MgsVrItemOn answers the game's checks of "item X is on" (gas mask against gas, body armour
++ *    against bullets, camouflage against eyes and cameras, thermal goggles, the mine detector,
++ *    cigarettes and infrared beams). Items that have an equipment actor (cigarettes, goggles,
++ *    gas mask, body armour, camouflage, bandana) get their own one beside Snake's, run here.
++ *  - Second weapon: a firearm in the hand that does not hold the native weapon (SOCOM, FA-MAS,
++ *    MP5 SD, PSG1). The hand keeps its own magazine; each round it fires leaves here as the
++ *    weapon's own shot would (weapon/socom.c, famas.c, rifle.c): bullet along that gun's
++ *    barrel, sound, noise for the guards, muzzle flash, one round off the weapon's total.
++ */
++#ifdef MGS_NATIVE
++
++#include <sys/types.h>
++#include <libgte.h>
++#include <libgpu.h>
++
++#include "mgstype.h"
++#include "libgv/libgv.h"
++#include "libdg/libdg.h"
++#include "game/game.h"
++#include "anime/animconv/anime.h"
++#include "okajima/bullet.h"
++#include "sound/g_sound.h"
++#include "chara/snake/sna_init.h"
++#include "mgs_vr.h"
++#include "mgs_bonus_items.h"
++
++extern TSnakeEquipFuncion gSnakeEquips_8009EF8C[];
++extern int is_disable_item(int item);
++extern int menu_weapon_isWeaponDisabled_8003DF30(int weaponId);
++
++/* Items whose equipment actor may run beside Snake's own (a second one would clash: the box,
++ * the scope and the camera hold Snake's pose or the view; ketchup is used, not worn). */
++#define WORN_ACTORS ((1u << IT_Cigs) | (1u << IT_NVG) | (1u << IT_ThermG) | (1u << IT_GasMask) | \
++                     (1u << IT_BodyArmor) | (1u << IT_Stealth) | (1u << IT_Bandana))
++#define GOGGLES ((1u << IT_NVG) | (1u << IT_ThermG))
++
++static GV_ACT *worn_actors[IT_Max];
++
++static int ItemAllowed(int id)
++{
++    if (id < 0 || id >= IT_Max || GM_Items[id] <= 0)
++        return 0;
++    if ((GM_GameStatus & STATE_EQUIP_OFF) || GM_CheckPlayerStatusFlag(PLAYER_ITEM_DISABLE))
++        return 0;
++    return !is_disable_item(id);
++}
++
++int MgsVrItemOn(int id)
++{
++    if (GM_Item == id)
++        return 1;
++    if (!MgsVrEnabled() || id < 0 || id >= IT_Max || !(MgsVrWornMask() & (1u << id)))
++        return 0;
++    return ItemAllowed(id);
++}
++
++/*
++ * Runs once per Snake frame after his own item change (sna_init.c sna_800515BC): starts the
++ * equipment actor of each worn item that is not his current one, ends those no longer worn.
++ * control == NULL ends them all (Snake's Die).
++ */
++static void WornActors(CONTROL *control, OBJECT *body, int current)
++{
++    unsigned wanted = 0;
++    int      id;
++
++    if (control && body && MgsVrEnabled() && !(GM_GameStatus & (STATE_DEMO | STATE_PADDEMO)))
++    {
++        wanted = MgsVrWornMask() & WORN_ACTORS;
++        for (id = 0; id < IT_Max; ++id)
++            if ((wanted & (1u << id)) && !ItemAllowed(id))
++                wanted &= ~(1u << id);
++        if (current >= 0 && current < IT_Max)
++            wanted &= ~(1u << current);
++        /* One pair of goggles at a time: none beside Snake's own, else the first one worn. */
++        if ((current == IT_NVG || current == IT_ThermG))
++            wanted &= ~GOGGLES;
++        else if ((wanted & GOGGLES) == GOGGLES)
++            wanted &= ~(1u << IT_ThermG);
++    }
++    for (id = 0; id < IT_Max; ++id)
++    {
++        if (worn_actors[id] && !(wanted & (1u << id)))
++        {
++            GV_DestroyOtherActor(worn_actors[id]);
++            worn_actors[id] = NULL;
++        }
++    }
++    if (!control || !body)
++        return;
++    /* Like the original's item change: not while lying in a duct or on the ground (0x300). */
++    if (GM_CheckPlayerStatusFlag(0x300))
++        return;
++    for (id = 0; id < IT_Max; ++id)
++    {
++        if ((wanted & (1u << id)) && !worn_actors[id] && gSnakeEquips_8009EF8C[id])
++            worn_actors[id] = gSnakeEquips_8009EF8C[id](control, body, 6);
++    }
++}
++
++/* ---------------------------------------------------------------- second weapon */
++
++#define SOCOM_MAGAZINE 12
++#define FAMAS_MAGAZINE 25
++#define RIFLE_MAGAZINE 5
++
++static int IsMp5(int raw)
++{
++    return raw == WP_Famas && GM_GameLevel < 0;
++}
++
++/* Magazine (with the chambered round) of the firearm the renderer may hold as its second
++ * weapon, and its total rounds; 0 when it is not one. */
++int MgsVrSecondMagazine(int raw, int *ammo)
++{
++    const int id = raw & ~MGS_FAMAS_REQUEST;
++
++    *ammo = 0;
++    if (raw < 0)
++        return 0;
++    switch (id)
++    {
++    case WP_Socom:
++        *ammo = GM_Weapons[WP_Socom];
++        return SOCOM_MAGAZINE + 1;
++    case WP_Famas:
++        *ammo = IsMp5(raw) ? 999 : GM_Weapons[WP_Famas];
++        return FAMAS_MAGAZINE + 1;
++    case WP_Rifle:
++        *ammo = GM_Weapons[WP_Rifle];
++        return RIFLE_MAGAZINE + 1;
++    }
++    return 0;
++}
++
++static void SecondShot(int raw, SVECTOR *at)
++{
++    const int id = raw & ~MGS_FAMAS_REQUEST;
++    const int mp5 = IsMp5(raw);
++    MATRIX    world, aimed, muzzle;
++    MATRIX   *flash;
++    int       weapon;
++
++    if (!mp5 && GM_Weapons[id] <= 0)
++    {
++        GM_SeSet(at, SE_KARASHT);
++        GM_SetNoise(5, 2, at);
++        return;
++    }
++    if (!MgsVrSecondAimRay(NULL, NULL))
++        return;
++    world = DG_ZeroMatrix;
++    /* The bullet's damage follows the gun that fires it (bullet.c: the PSG1 hits harder). */
++    weapon = GM_Weapon;
++    GM_Weapon = id;
++    NewBullet(&world, PLAYER_SIDE, 0, id == WP_Rifle ? 2 : 1);
++    GM_Weapon = weapon;
++    switch (id)
++    {
++    case WP_Socom:
++        if (GM_SilencerFlag == 0)
++        {
++            GM_SeSet(at, SE_SOCOM_SUPPRESSED);
++            GM_SetNoise(5, 2, at);
++        }
++        else
++        {
++            GM_SeSet(at, SE_SOCOM_SHOT);
++            GM_SetNoise(200, 2, at);
++        }
++        flash = MgsVrMuzzleWorld(&world, &muzzle, PLAYER_SIDE, 270);
++        AN_SetFlashScale(MGS_VR_FLASH_SCALE);
++        AN_SocomFlash(flash, MgsVrMuzzleWorld(&world, &aimed, PLAYER_SIDE, 0), GM_SilencerFlag == 0);
++        AN_SetFlashScale(100);
++        break;
++    case WP_Famas:
++        if (mp5)
++        {
++            GM_SeSet(at, SE_MP5_SHOT);
++        }
++        else
++        {
++            GM_SeSet(at, SE_FAMAS_SHOT);
++            GM_SetNoise(200, 2, at);
++            AN_SetFlashScale(MGS_VR_FLASH_SCALE);
++            AN_FamasFlash(MgsVrMuzzleWorld(&world, &muzzle, PLAYER_SIDE, 0));
++            AN_SetFlashScale(100);
++        }
++        AN_BulletSmoke(MgsVrMuzzleWorld(&world, &aimed, PLAYER_SIDE, 500), 0);
++        break;
++    case WP_Rifle:
++        AN_SetFlashScale(MGS_VR_FLASH_SCALE);
++        AN_FamasFlash(MgsVrMuzzleWorld(&world, &muzzle, PLAYER_SIDE, 0));
++        AN_SetFlashScale(100);
++        GM_SeSet2(0, 63, SE_PSG1_SHOT);
++        GM_SetNoise(100, 2, at);
++        break;
++    }
++    /* The bandana's endless rounds (equip/bandana.c) cover this gun too. */
++    if (!mp5 && !MgsVrItemOn(IT_Bandana))
++        --GM_Weapons[id];
++}
++
++static void SecondWeapon(CONTROL *control)
++{
++    const int raw = MgsVrSecondWeapon();
++    int       shots = MgsVrTakeSecondShots();
++    const int id = raw & ~MGS_FAMAS_REQUEST;
++
++    if (!control || raw < 0 || shots <= 0)
++        return;
++    if (id != WP_Socom && id != WP_Famas && id != WP_Rifle)
++        return;
++    /* The locks the hands honour for the native weapon (camera.c FirstPersonApplyHandRequests). */
++    if ((GM_GameStatus & (STATE_EQUIP_OFF | STATE_DEMO | STATE_PADDEMO)) ||
++        GM_CheckPlayerStatusFlag(PLAYER_WEAPON_DISABLE) || GM_Weapons[id] < 0 ||
++        menu_weapon_isWeaponDisabled_8003DF30(id))
++        return;
++    MgsVrAimSecond(1);
++    while (shots-- > 0)
++        SecondShot(raw, &control->mov);
++    MgsVrAimSecond(0);
++}
++
++void MgsVrDualAct(CONTROL *control, OBJECT *body, int current_item)
++{
++    WornActors(control, body, current_item);
++    SecondWeapon(control);
++}
++
++#endif
+diff --git a/source/chara/snake/sna_init.c b/source/chara/snake/sna_init.c
+index 2fca3c25..755ae650 100644
+--- a/source/chara/snake/sna_init.c
++++ b/source/chara/snake/sna_init.c
+@@ -27,6 +27,8 @@
+ #include "strcode.h"
+ #ifdef MGS_NATIVE
+ #include "mgs_player.h"
++/* VR: worn items and the second hand's firearm (chara/snake/vr_dual.c). */
++void MgsVrDualAct(CONTROL *control, OBJECT *body, int current_item);
+ #endif
+ 
+ SnaInitWork *SECTION(".sbss") sna_800ABBA0;
+@@ -764,7 +766,7 @@ static inline int sna_update_life_helper_8004F6E8(int health, int item)
+ 
+     if ((health == 0) &&
+         (GM_GameOverTimer == 0) &&
+-        (item == IT_Ration) &&
++        (item == IT_Ration || GM_ItemIsOn(IT_Ration)) &&
+         (GM_Items[IT_Ration] > 0) &&
+         !GM_FrozenItemsState)
+     {
+@@ -784,7 +786,12 @@ static inline int sna_update_life_helper_8004F6E8(int health, int item)
+ 
+         GM_Items[IT_Ration] -= 1;
+ 
++#ifdef MGS_NATIVE
++        /* VR: a ration ready on the hip (worn mask) leaves the equipped item alone. */
++        if (GM_Items[IT_Ration] == 0 && GM_Item == IT_Ration)
++#else
+         if (GM_Items[IT_Ration] == 0)
++#endif
+         {
+             GM_Item = IT_None;
+         }
+@@ -824,7 +831,13 @@ void UpdateLife_8004F6E8(SnaInitWork *work)
+         return;
+     }
+ 
++#ifdef MGS_NATIVE
++    /* VR: the armour also protects while worn beside another item (vr_dual.c). */
++    if ((work->field_9A8_current_item == IT_BodyArmor || MgsVrItemOn(IT_BodyArmor)) &&
++        (work->field_89C_pTarget->a_mode == 1))
++#else
+     if ((work->field_9A8_current_item == IT_BodyArmor) && (work->field_89C_pTarget->a_mode == 1))
++#endif
+     {
+         work->field_89C_pTarget->damage /= 2;
+         work->field_89C_pTarget->vital += work->field_89C_pTarget->damage;
+@@ -936,7 +949,7 @@ int sna_current_item_8004FB38(void)
+ 
+ int sna_ration_available_8004FB4C(void)
+ {
+-    if ((sna_800ABBA0->field_9A8_current_item == IT_Ration) &&
++    if ((sna_800ABBA0->field_9A8_current_item == IT_Ration || GM_ItemIsOn(IT_Ration)) &&
+         (GM_Items[IT_Ration] > 0) &&
+         (GM_FrozenItemsState == 0))
+     {
+@@ -8309,6 +8322,10 @@ void sna_init_main_logic_800596FC(SnaInitWork *work)
+ 
+     sna_weapon_switching_800511BC(work, 1);
+     sna_800515BC(work, 1);
++#ifdef MGS_NATIVE
++    /* VR: worn items beside the equipped one, and the other hand's firearm (vr_dual.c). */
++    MgsVrDualAct(&work->control, &work->body, work->field_9A8_current_item);
++#endif
+ 
+     if ( !GM_CheckPlayerStatusFlag(0x1304) &&
+          ((work->field_9AC & 2) == 0) &&
+@@ -8741,6 +8758,9 @@ static void Die(SnaInitWork *work)
+     {
+         GV_DestroyOtherActor(pItem);
+     }
++#ifdef MGS_NATIVE
++    MgsVrDualAct(NULL, NULL, IT_None);
++#endif
+ 
+     if (GM_PlayerControl == pCtrl)
+     {
+diff --git a/source/bullet/jirai.c b/source/bullet/jirai.c
+index 29219ce0..e33abfc7 100644
+--- a/source/bullet/jirai.c
++++ b/source/bullet/jirai.c
+@@ -296,7 +296,7 @@ static void Act(JiraiWork *work)
+         DG_InvisibleObjs(work->body.objs);
+     }
+ 
+-    if (GM_Item == IT_MineDetector)
++    if (GM_ItemIsOn(IT_MineDetector))
+     {
+         GM_ConfigControlAttribute(control, 0x202D);
+     }
+diff --git a/source/enemy/camera.c b/source/enemy/camera.c
+index 27fe7b5a..d41ff5b3 100644
+--- a/source/enemy/camera.c
++++ b/source/enemy/camera.c
+@@ -149,7 +149,7 @@ int s01a_camera_800D4E08(Work *work)
+     int      dir;
+     int      dir2;
+ 
+-    if (GM_Item == IT_Stealth)
++    if (GM_ItemIsOn(IT_Stealth))
+     {
+         work->field_1DC = 0;
+         return 0;
+diff --git a/source/enemy/enemy.c b/source/enemy/enemy.c
+index 46d6fffe..58e0c478 100644
+--- a/source/enemy/enemy.c
++++ b/source/enemy/enemy.c
+@@ -360,7 +360,7 @@ void s00a_command_800C9E68( WatcherWork* work )
+         }
+     }
+ 
+-    if ( sna_current_item_8004FB38() == IT_Stealth && work->param_blood != 83 )
++    if ( (sna_current_item_8004FB38() == IT_Stealth || GM_ItemIsOn(IT_Stealth)) && work->param_blood != 83 )
+     {
+         flag[0] = 0;
+     }
+diff --git a/source/enemy/merylenemy.c b/source/enemy/merylenemy.c
+index ee7eb41f..3d84c2c5 100644
+--- a/source/enemy/merylenemy.c
++++ b/source/enemy/merylenemy.c
+@@ -374,7 +374,7 @@ void s07a_meryl_unk_800DAFD8( WatcherWork* work )
+         }
+     }
+ 
+-    if ( GM_Item == IT_Stealth )
++    if ( GM_ItemIsOn(IT_Stealth) )
+     {
+         flag[0] = 0;
+     }
+diff --git a/source/enemy/searchli.c b/source/enemy/searchli.c
+index b6389527..73d6c69e 100644
+--- a/source/enemy/searchli.c
++++ b/source/enemy/searchli.c
+@@ -796,7 +796,7 @@ void SearchlightAct_800D86F0(Work *work)
+     DG_SetPos2(&work->control.mov, &work->control.rot);
+     ReadRotMatrix(&work->lit_mtx);
+ 
+-    if (GM_Item == IT_Stealth)
++    if (GM_ItemIsOn(IT_Stealth))
+     {
+         work->f2A4 = 0;
+         work->f2B4 = 0;
+diff --git a/source/okajima/dog/dog.c b/source/okajima/dog/dog.c
+index 59b50c31..f8b5eaf0 100644
+--- a/source/okajima/dog/dog.c
++++ b/source/okajima/dog/dog.c
+@@ -3490,7 +3490,7 @@ void s12c_dog_800D0F30(Work *work, int index)
+ 
+     GM_ActObject2(object);
+ 
+-    if (GM_Item == IT_ThermG)
++    if (GM_ItemIsOn(IT_ThermG))
+     {
+         DG_AmbientObjs(object->objs);
+     }
+@@ -3604,7 +3604,7 @@ void s12c_dog_800D11D4(Work *work, int index)
+     scale.vz = 0x800;
+     ScaleMatrix(&object->objs->world, &scale);
+ 
+-    if (GM_Item == IT_ThermG)
++    if (GM_ItemIsOn(IT_ThermG))
+     {
+         DG_AmbientObjs(object->objs);
+     }
+diff --git a/source/okajima/evntmous.c b/source/okajima/evntmous.c
+index 32c3fd32..3984d309 100644
+--- a/source/okajima/evntmous.c
++++ b/source/okajima/evntmous.c
+@@ -541,7 +541,7 @@ void EventMouseAct_800C9F14(Work *work)
+         return;
+     }
+ 
+-    if ((work->f208 == 0) && (GM_Item == IT_MineDetector))
++    if ((work->f208 == 0) && GM_ItemIsOn(IT_MineDetector))
+     {
+         GM_ConfigControlAttribute(control, RADAR_VISIBLE);
+     }
+diff --git a/source/okajima/guncame.c b/source/okajima/guncame.c
+index da2bc6d9..6737818c 100644
+--- a/source/okajima/guncame.c
++++ b/source/okajima/guncame.c
+@@ -245,9 +245,9 @@ int GunCame_800C7224(Work *work)
+     index = 0;
+     success = 0;
+ 
+-    if ((GM_Item != IT_Stealth) || (work->field_3A4 != 0))
++    if (!GM_ItemIsOn(IT_Stealth) || (work->field_3A4 != 0))
+     {
+-        if (GM_Item == IT_Stealth)
++        if (GM_ItemIsOn(IT_Stealth))
+         {
+             index = 1;
+         }
+@@ -874,7 +874,7 @@ void GunCame_Act_800C80F4(Work *work)
+             GM_ActControl(control);
+         }
+ 
+-        if (GM_Item == IT_ThermG)
++        if (GM_ItemIsOn(IT_ThermG))
+         {
+             work->field_3D8 = 1;
+ 
+diff --git a/source/okajima/item_dot.c b/source/okajima/item_dot.c
+index 3ec520f2..afb8d333 100644
+--- a/source/okajima/item_dot.c
++++ b/source/okajima/item_dot.c
+@@ -71,7 +71,7 @@ void ItemDotAct_800CC560(Work *work)
+         return;
+     }
+ 
+-    if (GM_Item == IT_MineDetector)
++    if (GM_ItemIsOn(IT_MineDetector))
+     {
+         if (work->fA4 == 0)
+         {
+diff --git a/source/okajima/mouse.c b/source/okajima/mouse.c
+index 853312a6..3253a450 100644
+--- a/source/okajima/mouse.c
++++ b/source/okajima/mouse.c
+@@ -497,7 +497,7 @@ void MouseAct_800D4904(Work *work)
+ 
+         s00a_mouse_800D3B68(work, object);
+ 
+-        if (GM_Item == IT_ThermG)
++        if (GM_ItemIsOn(IT_ThermG))
+         {
+             DG_AmbientObjs(object->objs);
+             DG_GetLightMatrix2(&sp30, entry->light);
+diff --git a/source/okajima/valcan/ele_crow.c b/source/okajima/valcan/ele_crow.c
+index f286b6a7..fee6d27e 100644
+--- a/source/okajima/valcan/ele_crow.c
++++ b/source/okajima/valcan/ele_crow.c
+@@ -848,7 +848,7 @@ static void Act( Work *work )
+             GM_ActControl( &crow->control );
+             GM_ActObject2( &crow->body );
+ 
+-            if ( GM_Item == IT_ThermG )
++            if ( GM_ItemIsOn(IT_ThermG) )
+             {
+                 DG_AmbientObjs( crow->body.objs );
+             }
+diff --git a/source/okajima/wolf/wolf2.c b/source/okajima/wolf/wolf2.c
+index e213603b..8448aa8d 100644
+--- a/source/okajima/wolf/wolf2.c
++++ b/source/okajima/wolf/wolf2.c
+@@ -271,7 +271,7 @@ void wolf2_Act(Wolf2Work *work)
+     GM_ActObject2(&work->body);
+     GM_ActObject2(&work->weapon);
+ 
+-    if (GM_Item == IT_ThermG)
++    if (GM_ItemIsOn(IT_ThermG))
+     {
+         DG_AmbientObjs(work->body.objs);
+     }
+diff --git a/source/takabe/gasdamge.c b/source/takabe/gasdamge.c
+index 8823b999..3ee28c5b 100644
+--- a/source/takabe/gasdamge.c
++++ b/source/takabe/gasdamge.c
+@@ -31,7 +31,7 @@ void GasDamageAct_800E1348(Work *work)
+ 
+     if (s02c_dword_800E3F40 != 0)
+     {
+-        if (GM_Item == IT_GasMask)
++        if (GM_ItemIsOn(IT_GasMask))
+         {
+             divisor = work->field_38;
+         }
+diff --git a/source/takabe/o2_damge.c b/source/takabe/o2_damge.c
+index e70e9100..04628e34 100644
+--- a/source/takabe/o2_damge.c
++++ b/source/takabe/o2_damge.c
+@@ -95,7 +95,7 @@ void O2DamageAct_800DE5B8(Work *work)
+     {
+         if (work->f48 != 0)
+         {
+-            if (GM_Item == IT_GasMask)
++            if (GM_ItemIsOn(IT_GasMask))
+             {
+                 reduction = work->f3C;
+             }
+diff --git a/source/takabe/ir_cens.c b/source/takabe/ir_cens.c
+index 6c6562db..f26a18fa 100644
+--- a/source/takabe/ir_cens.c
++++ b/source/takabe/ir_cens.c
+@@ -364,7 +364,7 @@ void IrCensAct_800D9EF8(Work *work)
+     GV_AddVec3(&work->fB0, &sp30, &sp20);
+     GV_AddVec3(&work->fB8, &sp30, &sp28);
+ 
+-    if (work->fF0 != 0 && GM_Item != IT_Stealth)
++    if (work->fF0 != 0 && !GM_ItemIsOn(IT_Stealth))
+     {
+         if (GM_OnlineTargetCheck(&sp20, &sp28, work->map, &sp18, ENEMY_SIDE))
+         {
+@@ -403,7 +403,7 @@ void IrCensAct_800D9EF8(Work *work)
+ 
+     IrCens_800D9C7C(work, &sp20, len);
+ 
+-    if (GM_Item == IT_Cigs && work->fF0 != 0)
++    if (GM_ItemIsOn(IT_Cigs) && work->fF0 != 0)
+     {
+         sp40 = s02c_dword_800E3900;
+ 
+diff --git a/source/takabe/mirror.c b/source/takabe/mirror.c
+index 7ad95b71..3891d356 100644
+--- a/source/takabe/mirror.c
++++ b/source/takabe/mirror.c
+@@ -190,7 +190,7 @@ void MirrorAct_800DFDDC(Work *work)
+     {
+         if (entry->name == SNAKE_NAME)
+         {
+-            if (GM_Item == IT_Stealth)
++            if (GM_ItemIsOn(IT_Stealth))
+             {
+                 if (!(work->snake_flags & 0x1))
+                 {
+@@ -207,7 +207,7 @@ void MirrorAct_800DFDDC(Work *work)
+ 
+             prev_flags = work->snake_flags;
+ 
+-            if (GM_Item == IT_BodyArmor)
++            if (GM_ItemIsOn(IT_BodyArmor))
+             {
+                 work->snake_flags |= 0x4;
+             }
+@@ -216,7 +216,7 @@ void MirrorAct_800DFDDC(Work *work)
+                 work->snake_flags &= ~0x4;
+             }
+ 
+-            if (GM_Item == IT_Bandana)
++            if (GM_ItemIsOn(IT_Bandana))
+             {
+                 work->snake_flags |= 0x8;
+             }

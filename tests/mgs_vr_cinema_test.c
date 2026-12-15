@@ -37,6 +37,10 @@ static void RasenCamera(void) {}
 static int MgsHindFight;
 /* camera.c: set by animal/liquid while Liquid opens the rooftop fight. */
 static int MgsLiquidIntro;
+/* camera.c: the escape jeep's gunner with the VR M60 (mgs_vr_m60.c). */
+int GV_Time;
+static int m60_gunner;
+static int MgsVrM60Gunner(int tick) { (void)tick; return m60_gunner; }
 
 #include "vr_cinema_helpers.inc"
 
@@ -259,6 +263,21 @@ int main(void)
     MgsLiquidIntro = 0;
     GM_GameStatus = 0;
     assert(FirstPersonGameplayActive());
+    /* Manning the escape jeep with the VR M60: first person over the jeep's own camera, the
+     * script's scenes (pad taken) and the flat game still give way. */
+    Reset();
+    GM_GameStatus = STATE_CUT_IN;
+    GM_Camera.first_person = 1;
+    m60_gunner = 1;
+    assert(FirstPersonGameplayActive());
+    GM_GameStatus = STATE_CUT_IN | STATE_PADRELEASE;
+    assert(!FirstPersonGameplayActive());
+    GM_GameStatus = STATE_CUT_IN;
+    vr = 0;
+    assert(!FirstPersonGameplayActive());
+    vr = 1;
+    m60_gunner = 0;
+    assert(!FirstPersonGameplayActive());
     puts("VR first person gives way to the cinema screen in every cinematic");
     return 0;
 }

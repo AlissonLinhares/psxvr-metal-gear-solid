@@ -90,6 +90,12 @@ func flash(muzzle: Transform3D, world_scale: float, strength := 1.0) -> void:
 	var frame := muzzle.orthonormalized()
 	var forward := -frame.basis.z
 	var size := world_scale * lerpf(0.5, 1.0, clampf(strength, 0.0, 1.0)) * randf_range(0.85, 1.15)
+	# Over 1 (the M60's exaggerated flame, vr_guns.gd "flash"): the same flash, that many times
+	# bigger; the particles keep full opacity.
+	if strength > 1.0:
+		size *= strength
+		_light(frame.origin + forward * 0.1 * size, 1.6 * strength, 4.0 * strength, 0.06)
+		strength = 1.0
 	if strength >= 0.5:
 		_add(STAR, frame.origin + forward * 0.03 * size, 0.15 * size, 0.2 * size, 0.045, Vector3.ZERO, strength)
 		_light(frame.origin + forward * 0.1, 1.6 * strength, 4.0, 0.05)

@@ -97,7 +97,10 @@ static func _lathe(target: ArrayMesh, profile: Array, base: float, material: Mat
 
 ## Throws a round or a case out of the gun. `floor_at` is a point on the floor, `up` its normal.
 func eject(parent: Node3D, calibre: String, spent: bool, layer: int, at: Transform3D, velocity: Vector3, floor_at: Vector3, up: Vector3, now: float) -> void:
-	var node := view(calibre, spent, layer)
+	throw_node(parent, view(calibre, spent, layer), at, velocity, floor_at, up, now)
+
+## Throws any small part (the M60's belt links): it flies, bounces and rests like a case.
+func throw_node(parent: Node3D, node: Node3D, at: Transform3D, velocity: Vector3, floor_at: Vector3, up: Vector3, now: float) -> void:
 	parent.add_child(node)
 	node.global_transform = at
 	var axis := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-0.3, 0.3))

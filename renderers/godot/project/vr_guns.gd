@@ -156,6 +156,63 @@ const VERY_EASY_MODELS := {
 ## True while the native game runs on VERY EASY.
 static var very_easy := false
 
+## M60 machine gun (no tripod), a VR bonus weapon (include/mgs_vr_m60.h): not one of the game's
+## weapon slots. It always travels as the VR second weapon with the native code 11 and is fed
+## here (vr_firearm.gd self_fed): endless, no magazine, no reload; full auto. The game fires
+## its rounds with the escape jeep's mounted gun sound and a big muzzle flash.
+## Model: assets/vr_models/blender/weapons/m60.py -> vr_models/weapons/vr_gun_m60.glb (parts
+## Trigger, Charging_Handle, FeedCover, Bolt, Safety, Belt_Link_00..14 + Round_00..14, AmmoBox,
+## Case, Link; animation "fire_cycle", 0.1 s = one round at 600 rpm: the belt advances a link,
+## the bolt cycles, a case and a link leave; played on every shot). Without that file,
+## M60_PLACEHOLDER (the PSG1 without its scope and magazine) stands in, with the same behaviour.
+const M60 := 11
+const M60_FILE := "res://vr_models/weapons/vr_gun_m60.glb"
+const M60_MODEL := {"file": M60_FILE, "grips": "weapon/m60", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
+	"albedo": "res://vr_models/weapons/vr_gun_m60_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_m60_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_m60_metallic.png",
+	"grab_point": Transform3D.IDENTITY,
+	"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
+	"secondary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.03, -0.30)), "secondary_anim": "secondary",
+	"two_handed": true, "locks_open": false,
+	# Endless belt: no magazine, no pouch, nothing to rack (vr_firearm.gd "endless").
+	"endless": true, "auto_interval": 0.1, "magazine": "",
+	# Moving parts play the model's own animation on every shot (vr_firearm.gd "fire_anim").
+	"fire_anim": "fire_cycle",
+	# The cycle's own case leaves the gun and hands over to a real one at its last frame (where
+	# and how fast it goes then, m60.py), which falls to the floor; the belt link is thrown from
+	# LinkEjection (the cycle's own link is hidden) (vr_firearm.gd).
+	"hidden": ["Link"], "case_calibre": "762", "throws_link": "Link",
+	"case_handoff": {"time": 0.0958, "at": Vector3(0.2113, -0.0281, 0.0355), "speed": 3.4},
+	# The model's empties (m60.py): Support under the handguard, Muzzle at the flash hider.
+	# Its Trigger pivot sits where the PSG1's does; the trigger turns in code (its own
+	# "trigger_pull" animation is not played on top of it).
+	"support": Vector3(0.0, -0.017, -0.300),
+	"trigger_angle": 14.0, "trigger_travel": 0.0,
+	"recoil_rise": 1.25, "recoil_kick": 0.012,
+	# A big flame (vr_effects.gd flash, strength over 1 grows it); the game burns its own too.
+	"flash": 3.0,
+	"muzzle": Vector3(0.0, 0.031, -0.725)}
+const M60_PLACEHOLDER := {"file": "res://vr_models/weapons/vr_gun_psg1.glb", "grips": "weapon/m60", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
+	"albedo": "res://vr_models/weapons/vr_gun_psg1_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_psg1_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_psg1_metallic.png",
+	"grab_point": Transform3D.IDENTITY,
+	"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
+	"secondary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.015, -0.235)), "secondary_anim": "secondary",
+	"two_handed": true, "locks_open": false, "placeholder": true,
+	"endless": true, "auto_interval": 0.1, "magazine": "Magazine",
+	"hidden": ["Scope", "ScopeEye"], "bolt": "Bolt", "bolt_travel": 0.075,
+	"support": Vector3(0.0, -0.04, -0.235),
+	"trigger_angle": 10.0, "trigger_travel": 0.0054,
+	"recoil_rise": 1.25, "recoil_kick": 0.012,
+	"flash": 3.0,
+	"muzzle": Vector3(0.0, 0.028, -0.767)}
+## The M60 may be held: only on the escape jeep (native MGS_VR_VIEW_M60), on the chest.
+static var m60_available := false
+static var _m60_installed = null
+
+## Whether the real M60 model is in the project (else the placeholder).
+static func m60_installed() -> bool:
+	if _m60_installed == null: _m60_installed = FileAccess.file_exists(M60_FILE)
+	return _m60_installed
+
 var _materials: Dictionary = {}
 
 ## The FA-MAS beside the MP5 SD (VERY EASY with all weapons): its own id on the VR side, the
@@ -173,7 +230,7 @@ static func view_key(side: int, id: int) -> String:
 	return "%d:%d%s" % [side, id, variant]
 
 static func has_model(weapon: int) -> bool:
-	return weapon == FAMAS or MODELS.has(weapon)
+	return weapon == FAMAS or weapon == M60 or MODELS.has(weapon)
 
 ## VR weapon id for the native one, and the request that equips a VR weapon.
 static func from_native(weapon: int, famas_picked: bool) -> int:
@@ -187,6 +244,7 @@ const SCALED_POINTS := ["muzzle", "muzzle_suppressed", "well", "support", "slide
 
 static func config(weapon: int) -> Dictionary:
 	var base: Dictionary = MODELS.get(FAMAS_SLOT if weapon == FAMAS else weapon, {})
+	if weapon == M60: base = M60_MODEL if m60_installed() else M60_PLACEHOLDER
 	if very_easy and VERY_EASY_MODELS.has(weapon): base = VERY_EASY_MODELS[weapon]
 	var scale := scale_of(base)
 	if is_equal_approx(scale, 1.0): return base
@@ -280,7 +338,12 @@ func build(weapon: int, layer: int) -> Dictionary:
 		trigger_rest.origin += (axes.trigger.back as Vector3) * float(settings.trigger_offset)
 		rests.trigger = trigger_rest
 		(moving.trigger as Node3D).transform = trigger_rest
-	return {"moving": moving, "rests": rests, "axes": axes, "settings": settings, "model": model, "slide": slide, "slide_rest": slide.transform if slide != null else Transform3D.IDENTITY,
+	# Ports the gun throws its spent parts from (the M60's empties: case and belt link), gun frame.
+	var ports := {}
+	for port in ["Ejection", "LinkEjection"]:
+		var empty := model.find_child(port, true, false) as Node3D
+		if empty != null: ports[port] = (model_xform * _relative(empty, model)).origin
+	return {"moving": moving, "rests": rests, "axes": axes, "settings": settings, "model": model, "ports": ports, "slide": slide, "slide_rest": slide.transform if slide != null else Transform3D.IDENTITY,
 		"slide_axis": slide_axis, "magazine_mesh": magazine_mesh, "magazine_transform": magazine_transform, "material": material}
 
 ## A separate magazine object; its seated pose is the identity in gun space.
@@ -368,6 +431,8 @@ static func _texture(path: String) -> Texture2D:
 # Parsing a gun the first time it is drawn stalled the headset for ~340 ms; warm_up() parses
 # them all on a worker thread when VR starts. Each build duplicates the parsed scene (a second
 # generate_scene on one GLTFState renames the nodes), sharing its meshes.
+## The guns' animations are made at 240 fps (assets/vr_models, m60.py fire_cycle: 25 keys in 0.1 s).
+const ANIMATION_FPS := 240.0
 static var _parsed_files: Dictionary = {}
 static var _textures: Dictionary = {}
 static var _cache_lock := Mutex.new()
@@ -380,7 +445,9 @@ static func _parsed(file: String) -> Node3D:
 	var document := GLTFDocument.new()
 	var state := GLTFState.new()
 	if document.append_from_file(file, state) != OK: return null
-	var scene := document.generate_scene(state) as Node3D
+	# Animations at the model's own rate: the default 30 fps baking left the M60's 0.1 s
+	# cycle 4 keys, so its case cut across its flight and stopped half way.
+	var scene := document.generate_scene(state, ANIMATION_FPS) as Node3D
 	if scene == null: return null
 	_cache_lock.lock()
 	if _parsed_files.has(file): scene.free()
@@ -391,7 +458,7 @@ static func _parsed(file: String) -> Node3D:
 
 ## Parses every gun model and its textures on a worker thread (call once when VR starts).
 static func warm_up() -> void:
-	var settings_list: Array = MODELS.values() + VERY_EASY_MODELS.values()
+	var settings_list: Array = MODELS.values() + VERY_EASY_MODELS.values() + [config(M60)]
 	WorkerThreadPool.add_task(func() -> void:
 		for settings: Dictionary in settings_list:
 			_parsed(settings.file)

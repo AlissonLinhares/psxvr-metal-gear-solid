@@ -37,6 +37,8 @@ int MgsGodotOriginalLook(void) { return 0; }
 DG_TEX TexSets[DG_MAX_TEXTURES];
 int MgsVrEnabled(void) { return 0; }
 void MgsVrGetView(unsigned *flags, int eye[3], int facing[2]) { (void)eye; (void)facing; *flags = 0; }
+/* VR worn items (chara/snake/vr_dual.c): without VR only the equipped item is on. */
+int MgsVrItemOn(int id) { return GM_Item == id; }
 int MgsFirstPersonHidesMatrix(const void *root) { (void)root; return 0; }
 int MgsGodotRetainObjects(const DG_OBJS *objects) { (void)objects; return 1; }
 int MgsGodotShadowModelPart(DG_OBJS *objects, int part) { (void)objects; (void)part; return 0; }

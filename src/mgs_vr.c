@@ -40,6 +40,9 @@ static int target_count;
 static MgsVrFx effects[24];
 static int effect_count;
 static int requests[4] = {MGS_VR_KEEP, MGS_VR_KEEP, MGS_VR_KEEP, MGS_VR_KEEP};
+/* Second-hand firearm: rounds received and not yet fired by the game; its ray while it fires. */
+static int second_pending;
+static int aim_second;
 
 void MgsVrConfigure(int requested)
 {
@@ -52,6 +55,8 @@ void MgsVrConfigure(int requested)
     use_pending = 0;
     missile_alive = 0;
     effect_count = 0;
+    second_pending = 0;
+    aim_second = 0;
     if (enabled)
         puts("[native] VR head tracking and smooth locomotion enabled.");
 }
@@ -113,6 +118,22 @@ void MgsVrSetPose(const MgsVrPose *next)
         shift_left[0] = shift_left[1] = 0.0f;
     }
     events |= pose.flags & (MGS_VR_MAG_EJECT | MGS_VR_MAG_INSERT | MGS_VR_PUNCHED);
+    /*
+     * Second-hand rounds add up: with frame pipelining the game may read several replies in one
+     * go and keep only the newest pose, but every round the hand fired must leave the gun.
+     */
+    if (pose.second_weapon >= 0 && pose.second_shots > 0 && pose.second_shots <= MGS_VR_SECOND_SHOTS_MAX)
+    {
+        second_pending += (int)pose.second_shots;
+        if (second_pending > MGS_VR_SECOND_SHOTS_MAX)
+            second_pending = MGS_VR_SECOND_SHOTS_MAX;
+    }
+    for (index = 0; index < 3; ++index)
+        if (!Finite(pose.second_aim[index]) || !Finite(pose.second_hand[index]))
+            pose.second_weapon = -1;
+    if (pose.second_aim[0] * pose.second_aim[0] + pose.second_aim[1] * pose.second_aim[1] +
+            pose.second_aim[2] * pose.second_aim[2] < 0.25f)
+        pose.second_weapon = -1;
     if (pose.flags & MGS_VR_THROW)
         throw_frames = 20;
     for (index = 0; index < 4; ++index)
@@ -181,6 +202,100 @@ int MgsVrHandPoints(int points[MGS_VR_HANDS * 3])
     return count;
 }
 
+int MgsVrFist(int hand, int point[3])
+{
+    const float *source;
+    unsigned     axis;
+
+    if (hand < 0 || hand >= MGS_VR_HANDS || !MgsVrGetPose(NULL) ||
+        (pose.flags & (MGS_VR_LOB_VALID | MGS_VR_LENS_RAY)) ||
+        !(pose.head_flags & (hand ? MGS_VR_FIST_RIGHT : MGS_VR_FIST_LEFT)))
+        return 0;
+    source = hand ? pose.lob_step : pose.lob_from;
+    for (axis = 0; axis < 3; ++axis)
+        if (!Finite(source[axis]) || source[axis] > 32000.0f || source[axis] < -32000.0f)
+            return 0;
+    for (axis = 0; axis < 3; ++axis)
+        point[axis] = (int)lrintf(source[axis]);
+    return 1;
+}
+
+void MgsVrFistReset(MgsVrFistTrack *track)
+{
+    memset(track, 0, sizeof(*track));
+}
+
+int MgsVrStature(int *stature, int sample)
+{
+    if (*stature <= 0)
+        *stature = MGS_VR_STATURE_DEFAULT;
+    if (sample >= MGS_VR_STATURE_MIN && sample <= MGS_VR_STATURE_MAX)
+        *stature += sample > *stature ? (sample - *stature + 15) / 16 : (sample - *stature - 255) / 256;
+    return *stature;
+}
+
+int MgsVrFistStrike(MgsVrFistTrack *track, int reach, int touching, int stature)
+{
+    int push, need, retract;
+
+    if (reach < 0)
+    {
+        MgsVrFistReset(track);
+        return 0;
+    }
+    if (track->count == MGS_VR_FIST_FRAMES)
+    {
+        memmove(track->reach, track->reach + 1, sizeof(track->reach) - sizeof(track->reach[0]));
+        --track->count;
+    }
+    track->reach[track->count++] = reach;
+    if (stature <= 0)
+        stature = MGS_VR_STATURE_DEFAULT;
+    need = stature * MGS_VR_FIST_PUSH / 1000;
+    retract = stature * MGS_VR_FIST_RETRACT / 1000;
+    if (track->spent)
+    {
+        if (track->since < MGS_VR_FIST_GAP)
+            ++track->since;
+        if (reach > track->furthest)
+            track->furthest = reach;
+        if (reach <= track->furthest - retract)
+            track->pulled = 1;
+        if (!track->pulled || track->since < MGS_VR_FIST_GAP)
+            return 0;
+        /* Pulled back: armed again. The push counts from the nearest point in the window, so
+         * the retreat itself never strikes, and a jab already under way counts in full. */
+        track->spent = 0;
+        track->pulled = 0;
+    }
+    push = reach - track->reach[0];
+    {
+        int index;
+
+        /* From the nearest point in the window: a jab out of a pull back counts in full. */
+        for (index = 1; index < track->count; ++index)
+            if (reach - track->reach[index] > push)
+                push = reach - track->reach[index];
+    }
+    if (!touching || push < need)
+        return 0;
+    track->spent = 1;
+    track->furthest = reach;
+    track->since = 0;
+    return 1;
+}
+
+int MgsVrFistStep(MgsVrFistTrack *hit, MgsVrFistTrack *swing, int reach, int touching, int stature)
+{
+    int result = 0;
+
+    if (MgsVrFistStrike(swing, reach, 1, stature))
+        result |= MGS_VR_FIST_SOUND;
+    if (MgsVrFistStrike(hit, reach, touching, stature))
+        result |= MGS_VR_FIST_HIT;
+    return result;
+}
+
 int MgsVrHandTouches(const short position[3], int reach_xz, int reach_y)
 {
     int points[MGS_VR_HANDS * 3];
@@ -219,6 +334,18 @@ int MgsVrPunchDamage(int damage)
     damage += tenths / 10;
     tenths %= 10;
     return damage;
+}
+
+static int boss;
+
+void MgsVrSetBoss(int alive)
+{
+    boss = alive != 0;
+}
+
+int MgsVrBoss(void)
+{
+    return enabled && boss;
 }
 
 int MgsVrTakeThrow(void)
@@ -400,6 +527,8 @@ int MgsVrAimRay(float direction[3], int position[3])
 {
     unsigned index;
 
+    if (aim_second)
+        return MgsVrSecondAimRay(direction, position);
     if (!(view_flags & MGS_VR_VIEW_GAMEPLAY) || !MgsVrGetPose(NULL) || !(pose.flags & MGS_VR_AIM_VALID))
         return 0;
     for (index = 0; index < 3; ++index)
@@ -410,6 +539,49 @@ int MgsVrAimRay(float direction[3], int position[3])
             position[index] = (int)lrintf(pose.hand[index]);
     }
     return 1;
+}
+
+unsigned MgsVrWornMask(void)
+{
+    if (!MgsVrGetPose(NULL))
+        return 0;
+    return pose.worn & ((1u << 24) - 1u);
+}
+
+int MgsVrSecondWeapon(void)
+{
+    if (!(view_flags & MGS_VR_VIEW_GAMEPLAY) || !MgsVrGetPose(NULL))
+        return -1;
+    return pose.second_weapon;
+}
+
+int MgsVrTakeSecondShots(void)
+{
+    int shots = second_pending;
+
+    second_pending = 0;
+    return MgsVrSecondWeapon() < 0 ? 0 : shots;
+}
+
+int MgsVrSecondAimRay(float direction[3], int position[3])
+{
+    unsigned index;
+
+    if (MgsVrSecondWeapon() < 0)
+        return 0;
+    for (index = 0; index < 3; ++index)
+    {
+        if (direction)
+            direction[index] = pose.second_aim[index];
+        if (position)
+            position[index] = (int)lrintf(Clamp(pose.second_hand[index], -32000.0f, 32000.0f));
+    }
+    return 1;
+}
+
+void MgsVrAimSecond(int on)
+{
+    aim_second = on != 0;
 }
 
 int MgsVrLensEnabled(void)

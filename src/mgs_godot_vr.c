@@ -3,6 +3,7 @@
 #include "mgs_vr.h"
 #include "mgs_vr_record.h"
 #include "mgs_bonus_items.h"
+#include "mgs_vr_m60.h"
 #include "mgs_game_options.h"
 #include "transport.h"
 #include "game/game.h"
@@ -28,12 +29,15 @@
  *                   style, text (24 bytes, NUL-terminated), stage depth fog (start | width << 8 | 1 << 16),
  *                   scrolling wall textures: 8 x (texture id | offset << 16 | rows << 24), 0 = empty,
  *                   head against the map (CheckHeadWall): flags (MGS_VR_WALL_*), the head position tested (3),
- *                   from it to the nearest wall at head height (x, z)
+ *                   from it to the nearest wall at head height (x, z),
+ *                   second-hand firearm (MgsVrSecondWeapon): its total ammunition and magazine size
  *   Godot -> native: schema, pose flags, head forward (3), move reference (2), stick (2),
  *                   room-scale body shift (2), right-hand aim (3) and muzzle (3), grab facing (2), punch fist (3),
  *                   requests: weapon, item, use item, magazine count (-2 = none),
  *                   grenade release point (3) and velocity per game frame (3),
- *                   head flags (MGS_VR_HEAD_VALID) and headset position (3)
+ *                   head flags (MGS_VR_HEAD_VALID, closed fists MGS_VR_FIST_*) and headset position (3),
+ *                   worn items (bit per item id), second-hand firearm (weapon id + 1, 0 = none), rounds it
+ *                   fired, its barrel direction (3) and muzzle (3)
  * Both directions use native world axes; Godot converts to and from its own space.
  */
 typedef struct {
@@ -64,6 +68,8 @@ typedef struct {
     uint32_t wall;                    /* MGS_VR_WALL_*: the headset against the map (CheckHeadWall) */
     int32_t wall_head[3];             /* the headset position that was tested */
     int32_t wall_near[2];             /* from wall_head to the nearest wall at head height (x, z) */
+    int32_t second_ammo;              /* the second-hand firearm's total rounds (GM_Weapons) */
+    int32_t second_max;               /* its magazine with the chambered round; 0 = no second firearm */
 } VrState;
 
 /* The line from Snake to the headset crosses a wall, a floor or a closed door. */
@@ -88,10 +94,15 @@ typedef struct {
     float lob_step[3];
     uint32_t head_flags;
     float head[3];
+    uint32_t worn;          /* MgsVrWornMask: bit id = item id on beside GM_Item */
+    int32_t second_weapon;  /* weapon id + 1 (FA-MAS request bit kept), 0 = none: older replays send zeros */
+    uint32_t second_shots;
+    float second_aim[3];
+    float second_hand[3];
 } VrReply;
 
 /* The reply fills the transport's whole deferred result buffer (MGS_GODOT_REPLY_WORDS). */
-_Static_assert(sizeof(MgsVrLabel) == 44 && sizeof(VrState) == 648 && sizeof(VrReply) == 144 &&
+_Static_assert(sizeof(MgsVrLabel) == 44 && sizeof(VrState) == 656 && sizeof(VrReply) == 180 &&
                    sizeof(VrReply) == MGS_GODOT_REPLY_WORDS * sizeof(uint32_t),
                "VR wire layout");
 /* vr_wall_blackout.gd reads the head-against-map result at bytes 624..647. */
@@ -135,6 +146,11 @@ static void ReceivePose(const void *data)
     memcpy(pose.lob_step, reply.lob_step, sizeof(pose.lob_step));
     pose.head_flags = reply.head_flags;
     memcpy(pose.head, reply.head, sizeof(pose.head));
+    pose.worn = reply.worn;
+    pose.second_weapon = reply.second_weapon > 0 ? reply.second_weapon - 1 : -1;
+    pose.second_shots = reply.second_shots;
+    memcpy(pose.second_aim, reply.second_aim, sizeof(pose.second_aim));
+    memcpy(pose.second_hand, reply.second_hand, sizeof(pose.second_hand));
     MgsVrSetPose(&pose);
 }
 
@@ -314,11 +330,22 @@ void MgsGodotPublishVr(void)
     MgsVrGetTexScroll(state.tex_scroll);
     if (MgsVrTortureScene(GV_Time))
         flags |= MGS_VR_VIEW_TORTURE_SCENE;
+    if (MgsVrBoss())
+        flags |= MGS_VR_VIEW_BOSS;
+    /* The M60 in the hands (all weapons, the M60T1 box or the escape jeep: mgs_vr_m60.h). */
+    flags |= MgsVrM60ViewFlags(GV_Time);
     /* The PAL key's shape exactly as the game keeps it (menu/item.c: warms and cools with the
      * room temperature GM_EnvironTemp); the VR card shows the same one. */
     if (GM_ShapeKeyState == 1 || GM_ShapeKeyState == 2)
         flags |= (unsigned)GM_ShapeKeyState << MGS_VR_VIEW_PAL_SHIFT;
     state.wall = CheckHeadWall(flags, state.eye, state.wall_head, state.wall_near);
+    {
+        extern int MgsVrSecondMagazine(int weapon, int *ammo);
+        int ammo = 0;
+
+        state.second_max = MgsVrSecondMagazine(MgsVrSecondWeapon(), &ammo);
+        state.second_ammo = ammo;
+    }
     state.flags = flags;
     MgsGodotRequest(MGS_GODOT_VR, &state, sizeof(state), sizeof(VrReply), ReceivePose);
 }

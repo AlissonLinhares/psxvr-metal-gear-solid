@@ -10,6 +10,7 @@ const MapLights = preload("res://map_lights.gd")
 const MapEnvironment = preload("res://map_environment.gd")
 const MapComposition = preload("res://map_composition.gd")
 const WorldEffects = preload("res://world_effects.gd")
+const VrJeepGun = preload("res://vr_jeep_gun.gd")
 const EventLights = preload("res://event_lights.gd")
 const ContentCatalog = preload("res://content_catalog.gd")
 const NativeDeformation = preload("res://native_deformation.gd")
@@ -141,6 +142,26 @@ func matrix(payload: PackedByteArray, offset: int) -> Transform3D:
 		payload.decode_float(offset + 44)) * rows / 1000.0
 	return Transform3D(Basis(columns[0], columns[1], columns[2]), origin)
 
+## The shear in a part's transform, as the basis S with transform.basis = S * R (R a rotation
+## with scale along its own axes): IDENTITY when the axes are square to each other, as for
+## nearly every object. Every part of an object sheared at its root shares the same S.
+static func shear_of(transform: Transform3D) -> Basis:
+	var basis := transform.basis
+	# A collapsed part (no volume: hidden or flattened by the game) has nothing to split; the
+	# bones skip it. Splitting it put the model's node on a broken basis: parts flickered.
+	var volume := basis[0].length() * basis[1].length() * basis[2].length()
+	if volume < 1e-9 or absf(basis.determinant()) < volume * 0.001: return Basis.IDENTITY
+	for pair in [[0, 1], [0, 2], [1, 2]]:
+		var a: Vector3 = basis[pair[0]]
+		var b: Vector3 = basis[pair[1]]
+		var lengths := a.length() * b.length()
+		if lengths > 1e-9 and absf(a.dot(b)) / lengths > 0.002:
+			# The square side keeps the rotation and the overall size; the rest is the shear, so
+			# the object's other parts (its root's shear times their own turns) stay square too.
+			var square := basis.orthonormalized() * pow(absf(basis.determinant()), 1.0 / 3.0)
+			return basis * square.inverse()
+	return Basis.IDENTITY
+
 func load_template(identity: String) -> Node3D:
 	if templates.has(identity):
 		return templates[identity]
@@ -151,6 +172,8 @@ func load_template(identity: String) -> Node3D:
 		return null
 	if mods.replacements.has(identity):
 		print("MGS_MODEL_OVERRIDE %s mod=%s" % [identity, mods.replacements[identity].mod])
+	# VR: the escape jeep's mounted gun and its pillar are gone (the M60 replaces them).
+	if VrJeepGun.enabled() and VrJeepGun.applies(identity): VrJeepGun.strip(identity, node)
 	templates[identity] = node
 	return node
 
@@ -465,6 +488,16 @@ func update_scene(payload: PackedByteArray, palettes = null) -> String:
 			entry.node.transform = camera.transform * matrix(payload, offset)
 		var part_poses: Array[Transform3D] = []
 		var bound_actor := mod_api.has_actor_binding(id)
+		# A sheared object (the jeep tunnel's road pieces, tilted by a shear: s19b jeep_srl.c
+		# EscapeRoadScale) cannot be posed through bones (position, rotation and scale only):
+		# its shear goes on the model's node and the bones take the rest.
+		var shear := Basis.IDENTITY
+		if not (asset & 0x80000000) and parts > 0:
+			shear = shear_of(camera.transform * matrix(payload, offset))
+			if shear != Basis.IDENTITY or entry.get("sheared", false):
+				entry.node.transform = Transform3D(shear, Vector3.ZERO)
+				entry.sheared = shear != Basis.IDENTITY
+		var unshear := Transform3D(shear.inverse(), Vector3.ZERO)
 		for part in parts:
 			if payload.decode_u32(offset + part * 52 + 48) & 1: world_ready = true
 			var name := "part_%03d" % part
@@ -473,7 +506,7 @@ func update_scene(payload: PackedByteArray, palettes = null) -> String:
 			if entry.bones.has(name):
 				var bone: Array = entry.bones[name]
 				if absf(transform.basis.determinant()) > 0.001:
-					bone[0].set_bone_global_pose(bone[1], transform)
+					bone[0].set_bone_global_pose(bone[1], unshear * transform)
 		var actor_error := mod_api.update_actor_visuals(entry, id, part_poses)
 		if not actor_error.is_empty(): return actor_error
 		if deformation_revision:

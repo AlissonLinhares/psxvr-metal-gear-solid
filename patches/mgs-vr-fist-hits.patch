@@ -1,0 +1,340 @@
+--- a/source/game/camera.c
++++ b/source/game/camera.c
+@@ -925,6 +925,7 @@
+ #include "mgs_first_person.h"
+ #include "mgs_vr.h"
+ #include <math.h>
++#include <string.h>
+ #include "sound/g_sound.h"
+ #include "chara/snake/afterse.h"
+ 
+@@ -1106,6 +1107,145 @@
+ }
+ 
+ /*
++ * VR fists: a closed fist that touches an enemy hits him where it touches, like the punch of the
++ * original combo (game/target.c power target, a_mode 3), and Snake keeps walking: no punch
++ * animation takes the pad. Three quick hits in a row (each within VR_FIST_COMBO frames of the
++ * last, either hand) land the third as the combo's kick (a_mode 4). Only a fist driven forward
++ * strikes (MgsVrFistStrike): resting on him, or already inside his body, does nothing until the
++ * fist moves out at him; the same fist strikes again only after pulling back. A wall between
++ * Snake's chest and the fist stops the hit.
++ */
++#define VR_FIST_SIZE 150    /* half size of the fist's box, native units (15 cm) */
++#define VR_FIST_COMBO 15    /* frames between hits that still chain into the combo (0.25 s; the original
++                              * wants the next press within ~0.1-0.2 s of the punch) */
++
++static MgsVrFistTrack fist_track[MGS_VR_HANDS];
++static MgsVrFistTrack fist_swing[MGS_VR_HANDS]; /* every punch thrown, for its swing sound */
++static int fist_stature; /* the player's standing eye height (MgsVrStature) */
++static int fist_combo;
++static int fist_last_hit = -1000;
++
++/* The punch's swing sound (the kick's for the combo's kick), heard on every punch thrown. */
++static void FirstPersonFistSound(int kick)
++{
++    int sound = kick ? SE_KICK_SWING : SE_PUNCH_SWING;
++
++    if (GM_PlayerStatus & PLAYER_IN_THE_WATER)
++        sound = 182;
++    GM_SeSet(&GM_PlayerControl->mov, sound);
++}
++
++static void FirstPersonFistHit(const SVECTOR *fist, int kick, int sound)
++{
++    TARGET  hit;
++    SVECTOR size = {VR_FIST_SIZE, VR_FIST_SIZE, VR_FIST_SIZE, 0};
++    SVECTOR centre = *fist;
++    SVECTOR away, force;
++
++    memset(&hit, 0, sizeof(hit));
++    /* The blow pushes away from Snake, like the original punch (5..100 forward). */
++    away.vx = fist->vx - GM_PlayerControl->mov.vx;
++    away.vy = 0;
++    away.vz = fist->vz - GM_PlayerControl->mov.vz;
++    GV_DirVec2(GV_VecDir2(&away), kick ? 100 : 50, &force);
++    GM_SetTarget(&hit, TARGET_POWER, PLAYER_SIDE, &size);
++    GM_SetPowerTarget(&hit, POWER_CONST, kick ? 4 : 3, 0, kick ? 3 : 1, &force);
++    GM_MoveTarget(&hit, &centre);
++    GM_PowerTarget(&hit);
++
++    if (sound)
++        FirstPersonFistSound(kick);
++    GM_SetNoise(4, 2, &GM_PlayerControl->mov);
++}
++
++static void FirstPersonFistHits(int active)
++{
++    extern int GM_NativeFistTouches(SVECTOR *centre, SVECTOR *size);
++    SVECTOR size = {VR_FIST_SIZE, VR_FIST_SIZE, VR_FIST_SIZE, 0};
++    int     hand, saved_map;
++
++    if (!active || !MgsVrEnabled() || !GM_PlayerControl || (GM_GameStatus & STATE_PADRELEASE) ||
++        (GM_PlayerStatus & (PLAYER_PAD_OFF | PLAYER_DOWNED)))
++    {
++        for (hand = 0; hand < MGS_VR_HANDS; hand++)
++        {
++            MgsVrFistReset(&fist_track[hand]);
++            MgsVrFistReset(&fist_swing[hand]);
++        }
++        return;
++    }
++    /*
++     * The camera acts after the other actors, so GM_CurrentMap still names whichever map the
++     * last one of them was on (GM_ActControl sets it per actor). The fists are Snake's: test
++     * and strike on his maps, as his own punch does from his actor.
++     */
++    saved_map = GM_CurrentMap;
++    if (GM_PlayerControl->map)
++        GM_CurrentMap = GM_PlayerControl->map->index;
++    {
++        int head[3], body[3];
++
++        /* The player's size, from the headset over Snake's floor while he stands. */
++        MgsVrGetBody(body);
++        if (!(GM_PlayerStatus & (PLAYER_SQUAT | PLAYER_GROUND | PLAYER_INTRUDE)) && body[1] > -32000 &&
++            MgsVrHeadPosition(head))
++            MgsVrStature(&fist_stature, head[1] - body[1]);
++        else
++            MgsVrStature(&fist_stature, 0);
++    }
++    for (hand = 0; hand < MGS_VR_HANDS; hand++)
++    {
++        SVECTOR fist, chest;
++        int     point[3], touching, reach, step;
++
++        if (!MgsVrFist(hand, point))
++        {
++            MgsVrFistStep(&fist_track[hand], &fist_swing[hand], -1, 0, fist_stature);
++            continue;
++        }
++        fist.vx = FirstPersonClampShort(point[0]);
++        fist.vy = FirstPersonClampShort(point[1]);
++        fist.vz = FirstPersonClampShort(point[2]);
++        chest.vx = GM_PlayerControl->mov.vx;
++        chest.vy = GM_SnakeCamera.position.vy - 300;
++        chest.vz = GM_PlayerControl->mov.vz;
++        {
++            /* From the player's own chest under the headset: the arm's reach, wherever the
++             * room-scale body stands; Snake's when the headset is not tracked. */
++            int body[3] = {chest.vx, chest.vy, chest.vz};
++            int dx, dy, dz;
++
++            if (MgsVrHeadPosition(body))
++                body[1] -= 300;
++            dx = fist.vx - body[0];
++            dy = fist.vy - body[1];
++            dz = fist.vz - body[2];
++
++            reach = (int)sqrt((double)dx * dx + (double)dy * dy + (double)dz * dz);
++        }
++        touching = GM_NativeFistTouches(&fist, &size);
++        step = MgsVrFistStep(&fist_track[hand], &fist_swing[hand], reach, touching, fist_stature);
++        if ((step & MGS_VR_FIST_HIT) &&
++            (!GM_PlayerControl->map ||
++             !HZD_OnlineHazardCheck(GM_PlayerControl->map->hzd, &chest, &fist,
++                                    HZD_CHK_F_SEGMENT | HZD_CHK_D_SEGMENT, HZD_SEG_NO_COLLIDE)))
++        {
++            int kick;
++
++            fist_combo = GV_Time - fist_last_hit <= VR_FIST_COMBO ? fist_combo + 1 : 1;
++            fist_last_hit = GV_Time;
++            kick = fist_combo >= 3;
++            if (kick)
++                fist_combo = 0;
++            FirstPersonFistHit(&fist, kick, step & MGS_VR_FIST_SOUND);
++        }
++        else if (step & MGS_VR_FIST_SOUND)
++            FirstPersonFistSound(0); /* thrown in the air (or against a wall) */
++    }
++    GM_CurrentMap = saved_map;
++}
++
++/*
+  * VR hands equip and use directly (no inventory menu): the weapon or item that the hand
+  * takes is set as the native one, exactly as the menu would leave it; the magazine count
+  * follows the magazine and chamber of the gun in the hand.
+@@ -1498,6 +1638,7 @@
+     }
+     if (MgsVrTortureScene(GV_Time) || !FirstPersonGameplayActive())
+     {
++        FirstPersonFistHits(0);
+         first_person_pad_latched = 0;
+         MgsFirstPersonSetHiddenObjects(NULL);
+         FirstPersonPublishVrView(0, NULL);
+@@ -1508,6 +1649,7 @@
+     FirstPersonAimWithHand();
+     FirstPersonApplyHandRequests();
+     FirstPersonApplyMagazineEvents();
++    FirstPersonFistHits(1);
+     if (MgsVrEnabled())
+     {
+         extern int GM_NativeCaptureTargets(SVECTOR *out, int max, SVECTOR *near, int radius);
+--- a/source/game/target.c
++++ b/source/game/target.c
+@@ -124,6 +124,33 @@
+             MapConflict(a->map, b->map));
+ }
+ 
++#ifdef MGS_NATIVE
++#include <string.h>
++
++/*
++ * VR fists (game/camera.c): whether an enemy's body (a power target not on the player's side)
++ * overlaps the box at centre (half sizes size), on the maps the player is on. Damages nothing.
++ */
++int GM_NativeFistTouches(SVECTOR *centre, SVECTOR *size)
++{
++    TARGET  probe;
++    TARGET *iter = GM_TargetDatas;
++    int     i;
++
++    memset(&probe, 0, sizeof(probe));
++    probe.side = PLAYER_SIDE;
++    probe.center = *centre;
++    probe.size = *size;
++    probe.map = GM_CurrentMap;
++    for (i = GM_TargetCount; i > 0; iter++, i--)
++    {
++        if ((iter->class & TARGET_POWER) && TargetConflict(iter, &probe))
++            return 1;
++    }
++    return 0;
++}
++#endif
++
+ void GM_InitTargetSystem(void)
+ {
+     GM_TargetCount = 0;
+--- a/source/animal/liquid/liquid_action.c
++++ b/source/animal/liquid/liquid_action.c
+@@ -3,8 +3,11 @@
+ #include "mgs_vr.h"
+ /* VR: Snake's hand-to-hand hits do 10% more damage (fighting with real arms is harder). */
+ #define VR_PUNCH(d) MgsVrPunchDamage(d)
++/* VR: Liquid's blows (punch, kick, getting up, stomp, tackle) take 15% less of Snake's life. */
++#define VR_LIQUID_HIT(d) (MgsVrEnabled() ? ((int)(d) * 85 + 50) / 100 : (int)(d))
+ #else
+ #define VR_PUNCH(d) (d)
++#define VR_LIQUID_HIT(d) (d)
+ #endif
+ 
+ int liquid_800C7A68(LiquidWork *work, int a2)
+@@ -53,37 +56,37 @@
+     case 0:
+         GM_SetTarget(&work->strike, 4, 2, &size);
+         DG_RotVector(&from, &to, 1);
+-        GM_SetPowerTarget(&work->strike, 0, 3, work->liquid_damage[0], 1, &to);
++        GM_SetPowerTarget(&work->strike, 0, 3, VR_LIQUID_HIT(work->liquid_damage[0]), 1, &to);
+         v4 = &v8;
+         goto LABEL_16;
+     case 1:
+         GM_SetTarget(&work->strike, 4, 2, &size);
+         DG_RotVector(&from, &to, 1);
+-        GM_SetPowerTarget(&work->strike, 0, 3, work->liquid_damage[0], 1, &to);
++        GM_SetPowerTarget(&work->strike, 0, 3, VR_LIQUID_HIT(work->liquid_damage[0]), 1, &to);
+         v4 = &v9;
+         goto LABEL_16;
+     case 2:
+         GM_SetTarget(&work->strike, 4, 2, &v20);
+         DG_RotVector(&from, &to, 1);
+-        GM_SetPowerTarget(&work->strike, 0, 2, work->liquid_damage[1], 1, &to);
++        GM_SetPowerTarget(&work->strike, 0, 2, VR_LIQUID_HIT(work->liquid_damage[1]), 1, &to);
+         v4 = &v10;
+         goto LABEL_16;
+     case 3:
+         GM_SetTarget(&work->strike, 4, 2, &v20);
+         DG_RotVector(&from, &to, 1);
+-        GM_SetPowerTarget(&work->strike, 0, 2, work->liquid_damage[1], 1, &to);
++        GM_SetPowerTarget(&work->strike, 0, 2, VR_LIQUID_HIT(work->liquid_damage[1]), 1, &to);
+         v4 = &v12;
+         goto LABEL_16;
+     case 4:
+         GM_SetTarget(&work->strike, 4, 2, &size);
+         DG_RotVector(&v24, &to, 1);
+-        GM_SetPowerTarget(&work->strike, 0, 2, work->liquid_damage[2], 1, &to);
++        GM_SetPowerTarget(&work->strike, 0, 2, VR_LIQUID_HIT(work->liquid_damage[2]), 1, &to);
+         v4 = &v13;
+         goto LABEL_16;
+     case 5:
+         GM_SetTarget(&work->strike, 4, 2, &v21);
+         DG_RotVector(&v23, &to, 1);
+-        GM_SetPowerTarget(&work->strike, 0, 3, work->liquid_damage[3], 1, &to);
++        GM_SetPowerTarget(&work->strike, 0, 3, VR_LIQUID_HIT(work->liquid_damage[3]), 1, &to);
+         v4 = &v14;
+         goto LABEL_16;
+     case 6:
+@@ -93,25 +96,25 @@
+             p_size = &v19;
+         GM_SetTarget(&work->strike, 4, 2, p_size);
+         DG_RotVector(&from, &to, 1);
+-        GM_SetPowerTarget(&work->strike, 0, 2, work->liquid_damage[4], 1, &to);
++        GM_SetPowerTarget(&work->strike, 0, 2, VR_LIQUID_HIT(work->liquid_damage[4]), 1, &to);
+         v4 = &v16;
+         goto LABEL_16;
+     case 7:
+         GM_SetTarget(&work->strike, 4, 2, &size);
+         DG_RotVector(&from, &to, 1);
+-        GM_SetPowerTarget(&work->strike, 0, 2, 100, 1, &to);
++        GM_SetPowerTarget(&work->strike, 0, 2, VR_LIQUID_HIT(100), 1, &to);
+         v4 = &v17;
+         goto LABEL_16;
+     case 8:
+         GM_SetTarget(&work->strike, 4, 2, &v21);
+         DG_RotVector(&v23, &to, 1);
+-        GM_SetPowerTarget(&work->strike, 0, 3, work->liquid_damage[3], 1, &to);
++        GM_SetPowerTarget(&work->strike, 0, 3, VR_LIQUID_HIT(work->liquid_damage[3]), 1, &to);
+         v4 = &v15;
+         goto LABEL_16;
+     case 9:
+         GM_SetTarget(&work->strike, 4, 2, &v20);
+         DG_RotVector(&from, &to, 1);
+-        GM_SetPowerTarget(&work->strike, 0, 2, work->liquid_damage[1], 1, &to);
++        GM_SetPowerTarget(&work->strike, 0, 2, VR_LIQUID_HIT(work->liquid_damage[1]), 1, &to);
+         v4 = &v11;
+     LABEL_16:
+         DG_PutVector(v4, &work->strike.center, 1);
+--- a/source/animal/liquid/liquid_core.c
++++ b/source/animal/liquid/liquid_core.c
+@@ -280,6 +280,7 @@
+ {
+ #ifdef MGS_NATIVE
+     MgsLiquidIntro = 0;
++    MgsVrSetBoss(0);
+ #endif
+     GM_ResetHomingTarget(work->homing);
+     GM_FreeControl(&work->control);
+@@ -361,6 +362,10 @@
+     if (v4 == NULL)
+         return NULL;
+     GV_SetNamedActor(v4, liquid_800C5F18, liquid_800C67A0, "liquid.c");
++#ifdef MGS_NATIVE
++    /* VR: a boss is thrown, never choked (vr_inventory.gd). */
++    MgsVrSetBoss(1);
++#endif
+     if (GCL_GetOption(101) != NULL)
+     {
+         Str = GCL_NextStr();
+--- a/source/overlays/s08b/animal/ninja/ninja.c
++++ b/source/overlays/s08b/animal/ninja/ninja.c
+@@ -521,6 +521,9 @@
+ 
+ void s08b_ninja_800C8798(Work *work) // Die
+ {
++#ifdef MGS_NATIVE
++    MgsVrSetBoss(0);
++#endif
+     GM_FreeControl(&work->control);
+     GM_FreeObject(&work->body);
+     GM_FreeObject(&work->weapon);
+@@ -607,6 +610,10 @@
+     if (work != NULL)
+     {
+         GV_SetNamedActor(work, s08b_ninja_800C8264, s08b_ninja_800C8798, s08b_aNinjac_800E37F8);
++#ifdef MGS_NATIVE
++        /* VR: a boss is thrown, never choked (vr_inventory.gd). */
++        MgsVrSetBoss(1);
++#endif
+ 
+         if (GCL_GetOption('e'))
+         {

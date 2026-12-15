@@ -181,6 +181,8 @@ void GM_MoveTarget(TARGET *value, SVECTOR *pos) {
   assert(value == &target && pos == &work.control.mov);
 }
 void MgsProbeEscapeAim(int yaw, int locked) { (void)yaw; (void)locked; }
+/* VR M60 gunner (jeep_sne.c EscapeVrM60): off, the original stick turning is compared. */
+static int EscapeVrM60(Work *work) { (void)work; return 0; }
 #include "escape_snake_helpers.inc"
 
 static void Initialize(void) {

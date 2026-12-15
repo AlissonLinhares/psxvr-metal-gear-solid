@@ -59,13 +59,14 @@ func setup(camera: Camera3D, layer: int, flat_night: CompositorEffect = null, fl
 
 ## active: the headset shows the game world (not the cinema screen). native_mode: 1 night vision,
 ## 2 thermal. item: the item the game has equipped.
-func update(active: bool, native_mode: int, item: int, tick: int, world_scale: float = 1.0) -> void:
+## worn: the items on beside it (vr_inventory.gd worn_mask, one bit per item id).
+func update(active: bool, native_mode: int, item: int, tick: int, world_scale: float = 1.0, worn: int = 0) -> void:
 	mode = native_mode if active else 0
 	for effect in [night, thermal]:
 		if effect != null: effect.call("set_native_state", mode, tick)
-	shown = "" if not active else "goggles" if mode != 0 else "mask" if item == GAS_MASK else ""
+	shown = "" if not active else "goggles" if mode != 0 else "mask" if item == GAS_MASK or (worn & (1 << GAS_MASK)) != 0 else ""
 	rim.visible = not shown.is_empty()
-	box.visible = active and BOXES.has(item)
+	box.visible = active and (BOXES.has(item) or (worn & ((1 << 2) | (1 << 3) | (1 << 4))) != 0)
 	if box.visible:
 		scale = Vector3.ONE * world_scale
 		box.follow((get_parent() as Node3D).transform)

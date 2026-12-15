@@ -147,6 +147,9 @@ var awaiting_frames := 0
 ## starting over (the Stinger and Nikita came back empty, the rifles refilled).
 var kept: Dictionary = {}
 var kept_seated := false
+## The gun was drawn as a hand left it: its magazine is there only if it was (a chambered round
+## alone, magazine dropped, stays without one).
+var kept_restored := false
 ## Frames after such a return in which the game's own re-created magazine count (the weapon
 ## actor's init fills it) is overridden by the one the hand left.
 var restored_frames := 0
@@ -199,6 +202,23 @@ var support_view: MeshInstance3D
 const SWAP_TIME := 0.12
 var swap_from := Transform3D.IDENTITY
 var swap_left := 0.0
+## Dual wield: the firearm in the other hand (vr_rig.gd weapon_second) is fed here, not by the
+## native magazine. Its trigger fires it at the gun's own pace (single shots, or the FA-MAS / MP5
+## cadence); the rounds it fired go to the game in the VR reply (second_shots), which fires them
+## along this gun's barrel and takes them from the gun's ammunition.
+var self_fed := false
+var shots_out := 0
+var fire_at := 0.0
+var ammo_hold_until := 0.0
+const AUTO_INTERVAL := 1.0 / 15.0
+const AUTO_GUNS := [1, 10]
+const AMMO_HOLD := 0.3
+## The other hand holds the other gun: it does nothing with this one (no support, slide,
+## magazine or zoom), and this gun never passes over to it.
+var off_busy := false
+## Dual wield: only the gun taken last offers its magazines at the belt pouch (both guns would
+## show theirs in the same place).
+var pouch_shown := true
 
 func off_side() -> String:
 	return "left" if main_side == "right" else "right"
@@ -236,14 +256,14 @@ func grip_pose(pose_name: String) -> Dictionary:
 	var plane: float = (settings.get("slide_grab", Vector3.ZERO) as Vector3).x if pose_name == "slide" else 0.0
 	return VrGrips.pose_for(settings.get("grips", ""), pose_name, side, Vector3.AXIS_X, plane)
 
-func setup(vr_layer: int, camera: XRCamera3D, left_controller: XRController3D, right_controller: XRController3D, left_glove: Node3D = null, right_glove: Node3D = null) -> void:
+func setup(vr_layer: int, camera: XRCamera3D, left_controller: XRController3D, right_controller: XRController3D, left_glove: Node3D = null, right_glove: Node3D = null, with_lens: bool = true) -> void:
 	layer = vr_layer
 	head = camera
 	left = left_controller
 	right = right_controller
 	left_hand = left_glove
 	right_hand = right_glove
-	if VrLens.requested():
+	if with_lens and VrLens.requested():
 		lens = VrLens.new()
 		add_child(lens)
 		lens.setup(layer)
@@ -258,6 +278,7 @@ func set_native(next_weapon: int, next_magazine: int, next_max: int, next_ammo: 
 		var back := next_weapon >= 0 and int(saved.get("weapon", -1)) == next_weapon
 		if next_weapon >= 0: kept = {}
 		kept_seated = false
+		kept_restored = false
 		restored_frames = 0
 		_drop_gun()
 		# A magazine count still on its way belonged to the old gun: the new one starts clean
@@ -280,6 +301,7 @@ func set_native(next_weapon: int, next_magazine: int, next_max: int, next_ammo: 
 			chambered = bool(saved.chambered) and next_ammo > 0
 			seated_rounds = clampi(int(saved.rounds), 0, maxi(next_ammo - (1 if chambered else 0), 0))
 			kept_seated = bool(saved.seated)
+			kept_restored = true
 			slide_locked = bool(saved.slide_locked)
 			cocked = bool(saved.cocked)
 			restored_frames = RESTORE_FRAMES
@@ -465,7 +487,7 @@ func muzzle() -> Transform3D:
 
 ## Whether a left grip press belongs to the gun (support, slide, magazine), checked first.
 func claims(side: String) -> bool:
-	if side != off_side() or not held or gun == null: return false
+	if side != off_side() or not held or gun == null or off_busy: return false
 	if hand_magazine != null or racking or support or taking: return true
 	var hand := _left_palm()
 	return _near_grip(hand) or _near_support(hand) or _near_slide(hand) or _near_pouch(hand)
@@ -473,13 +495,13 @@ func claims(side: String) -> bool:
 ## Whether the free hand `side` holds the gun so that it takes it when the gun hand lets go:
 ## at the grip region when the gun has one (grip editor), else at the support (built-in).
 func takes_over(side: String) -> bool:
-	if not held or gun == null or side != off_side(): return false
+	if not held or gun == null or side != off_side() or off_busy: return false
 	if VrGrips.has_colliders(settings.get("grips", "")): return taking
 	return support
 
 ## Whether the trigger of hand `side` steps the PSG1 scope zoom: the front hand on the rifle.
 func zoom_hand(side: String) -> bool:
-	return held and gun != null and lens != null and weapon == SNIPER and side == off_side() and (support or taking)
+	return held and gun != null and lens != null and not off_busy and weapon == SNIPER and side == off_side() and (support or taking)
 
 func fires() -> bool:
 	return held and chambered and not slide_locked
@@ -500,11 +522,17 @@ func _reserve() -> int:
 ## What the native gun may fire: nothing until a round is chambered (rack the slide), then
 ## the chambered round plus the seated magazine.
 func _desired() -> int:
+	# Endless belt (M60): always one round ready.
+	if settings.get("endless", false): return 0 if out_of_battery else 1
 	if not chambered or out_of_battery: return 0
 	return 1 + (seated_rounds if seated != null else 0)
 
 func _sync() -> void:
 	var wanted := _desired()
+	if self_fed:
+		# Nothing to ask the game: this script fires the gun (second_shots).
+		native_magazine = wanted
+		return
 	if wanted != native_magazine:
 		request = wanted
 		native_magazine = wanted
@@ -520,6 +548,12 @@ func _shot() -> void:
 	if settings.has("calibre"): cases_due += 1
 	# Automatic fire: a shot during the return goes back from where the action is now.
 	cycle = action * CYCLE_BACK if cycle >= 0.0 else 0.0
+	_play_fire_anim()
+	# Endless belt (M60): the next round is always there, nothing runs dry.
+	if settings.get("endless", false):
+		chambered = true
+		_throw_belt_parts(Time.get_ticks_usec() / 1000000.0)
+		return
 	if seated != null and seated_rounds > 0:
 		seated_rounds -= 1
 		chambered = true
@@ -539,6 +573,7 @@ func _shot() -> void:
 func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 	_update_tracers(now)
 	_update_floor(now, delta)
+	_throw_due_cases(now)
 	rounds.update(now, delta, world_scale)
 	launcher.update_puffs(delta)
 	held = active and weapon >= 0 and VrGuns.has_model(weapon) and right.get_has_tracking_data()
@@ -550,12 +585,13 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 		return
 	if gun == null: _build_gun()
 	if gun == null: return
-	var left_grip := left.get_float(&"grip") > 0.6
+	var left_grip := left.get_float(&"grip") > 0.6 and not off_busy
 	var pressed := left_grip and not left_grip_was
 	var released := left_grip_was and not left_grip
 	left_grip_was = left_grip
 	var hand := _left_palm()
-	_update_outline(hand, left_grip)
+	if off_busy: _clear_outline()
+	else: _update_outline(hand, left_grip)
 	# B: magazine release.
 	if b_pressed and not b_was and seated != null and not launcher.unloading:
 		_eject(now)
@@ -592,14 +628,16 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 			hand_magazine = null
 			hand_rounds = 0
 	# PSG1: the front hand's trigger steps the scope zoom (1x, 2x, 3x).
-	var off_trigger := left.get_float(&"trigger") > 0.6
+	var off_trigger := left.get_float(&"trigger") > 0.6 and not off_busy
 	if off_trigger and not off_trigger_was and zoom_hand(off_side()):
 		lens.next_scope_zoom()
 		left.trigger_haptic_pulse(&"haptic", 0.0, 0.25, 0.03, 0.0)
 	off_trigger_was = off_trigger
 	if racking: _update_rack(hand, now)
 	elif not slide_locked and cycle < 0.0: slide_back = move_toward(slide_back, 0.0, delta * 1.2)
+	var trigger_before := trigger_was
 	_update_trigger()
+	if self_fed: _fire_self(trigger_before, now)
 	_update_cycle(delta)
 	var open := _action_held()
 	if open != out_of_battery:
@@ -639,7 +677,7 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 			right.trigger_haptic_pulse(&"haptic", 0.0, 0.6, 0.06, 0.0)
 			_sync()
 	if pouch != null:
-		pouch.visible = _reserve() > 0 and hand_magazine == null
+		pouch.visible = pouch_shown and _reserve() > 0 and hand_magazine == null
 		pouch.global_transform = _pouch_transform().scaled_local(Vector3.ONE * world_scale)
 
 ## The gloves snap onto the gun (grip, support, slide). Poses and fingers come from
@@ -691,13 +729,19 @@ func _build_gun() -> void:
 	gun.name = "Firearm"
 	gun.add_child(parts.model)
 	add_child(gun)
-	if seated_rounds > 0 or chambered or kept_seated:
+	var endless: bool = settings.get("endless", false)
+	if not endless and (kept_seated or (not kept_restored and (seated_rounds > 0 or chambered))):
 		seated = guns.magazine(parts, layer)
 		gun.add_child(seated)
 	kept_seated = false
-	pouch = guns.magazine(parts, layer)
-	add_child(pouch)
-	pouch_fit = _fit_scale(pouch, POUCH_SIZE)
+	kept_restored = false
+	# Endless belt (M60): no magazine at all, so no pouch either.
+	if endless:
+		chambered = true
+	else:
+		pouch = guns.magazine(parts, layer)
+		add_child(pouch)
+		pouch_fit = _fit_scale(pouch, POUCH_SIZE)
 	if settings.has("laser"):
 		laser = VrLaser.new()
 		gun.add_child(laser)
@@ -1266,7 +1310,7 @@ func _region_meshes(name: String) -> Array:
 	return found
 
 func _near_pouch(hand: Vector3) -> bool:
-	if pouch == null: return false
+	if pouch == null or not pouch_shown: return false
 	if zone_point.is_valid():
 		var parent := get_parent_node_3d()
 		var centre: Vector3 = zone_point.call("pouch")
@@ -1334,3 +1378,131 @@ func _update_tracers(now: float) -> void:
 			continue
 		var start: Transform3D = tracer.get_meta("start")
 		tracer.global_transform = start.translated_local(Vector3(0, 0, -TRACER_FROM - age * TRACER_SPEED))
+
+## ---------------------------------------------------------------- dual wield (second gun)
+
+## The second gun (VR id, -1 none), its total rounds and magazine size from the VR state
+## (second_ammo / second_max). `state` is the gun as the other handler left it (snapshot), so a
+## gun passing between the roles keeps its magazine, chamber and slide.
+func set_second(next_weapon: int, next_ammo: int, next_max: int, state: Dictionary = {}) -> void:
+	self_fed = true
+	var now := Time.get_ticks_usec() / 1000000.0
+	if next_weapon != weapon:
+		if next_weapon >= 0 and not state.is_empty() and int(state.get("weapon", -1)) == next_weapon: kept = state.duplicate()
+		elif next_weapon >= 0: kept = {}
+		set_native(next_weapon, mini(next_max, next_ammo) if next_weapon >= 0 else 0, next_max, next_ammo)
+		restored_frames = 0
+		request = KEEP
+		awaiting = KEEP
+		native_magazine = _desired()
+		ammo_hold_until = 0.0
+		return
+	magazine_max = next_max
+	# A round fired here reaches the game's count a frame or two later: a higher count is taken
+	# only once that has had time to arrive (the bandana keeps it full: it is).
+	if next_ammo <= ammo or now >= ammo_hold_until: ammo = next_ammo
+	native_magazine = _desired()
+
+## Trigger of the second gun: one shot per pull, the automatic rifles every AUTO_INTERVAL.
+func _fire_self(trigger_before: float, now: float) -> void:
+	if trigger_pull < TRIGGER_BREAK: return
+	var fresh := trigger_before < TRIGGER_BREAK
+	var endless: bool = settings.get("endless", false)
+	var automatic: bool = weapon in AUTO_GUNS or settings.has("auto_interval")
+	if not fresh and not (automatic and now >= fire_at): return
+	if not chambered or slide_locked or out_of_battery or _action_held() or (ammo <= 0 and not endless): return
+	var interval := float(settings.get("auto_interval", AUTO_INTERVAL))
+	# Endless (M60): its cadence keeps time across frames (not rounded up to whole frames).
+	fire_at = fire_at + interval if endless and not fresh and now - fire_at < interval else now + interval
+	shots_out += 1
+	# Endless (M60): nothing is counted down.
+	if endless:
+		_shot()
+		return
+	ammo -= 1
+	ammo_hold_until = Time.get_ticks_usec() / 1000000.0 + AMMO_HOLD
+	_shot()
+
+## The M60's spent case and belt link, thrown out of its ports (model empties Ejection and
+## LinkEjection) to the right, up and a little forward; they fall, bounce and rest on the floor
+## (vr_rounds.gd: a few seconds, a cap on how many).
+func _throw_belt_parts(now: float) -> void:
+	if gun == null or parts.is_empty(): return
+	var ports: Dictionary = parts.get("ports", {})
+	var frame := gun.global_transform
+	var axes := frame.basis.orthonormalized()
+	var size := frame.basis.get_scale().x * VrGuns.scale_of(settings)
+	var origin_xform := (get_parent() as Node3D).global_transform
+	var floor_at := origin_xform.origin
+	var floor_up := origin_xform.basis.y.normalized()
+	var parent: Node3D = world_parent if world_parent != null else self
+	# The cycle shows its own case leaving: the real one takes over where it ends.
+	if settings.has("case_calibre") and settings.has("case_handoff"):
+		cases_handed.append(now + float(settings.case_handoff.time))
+	elif settings.has("case_calibre") and ports.has("Ejection"):
+		var push := axes.x * randf_range(1.8, 2.6) + axes.y * randf_range(0.9, 1.4) + axes.z * randf_range(-0.4, 0.1)
+		rounds.eject(parent, settings.case_calibre, true, layer, Transform3D(axes.scaled(Vector3.ONE * size), frame * (ports.Ejection as Vector3)),
+			push * world_scale, floor_at, floor_up, now)
+	var link_name: String = settings.get("throws_link", "")
+	if link_name.is_empty() or not ports.has("LinkEjection"): return
+	var template := (parts.model as Node).find_child(link_name, true, false) as MeshInstance3D
+	if template == null: return
+	var link := MeshInstance3D.new()
+	link.mesh = template.mesh
+	link.material_override = template.material_override
+	link.layers = template.layers
+	link.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var link_push := axes.x * randf_range(1.2, 1.8) + axes.y * randf_range(0.3, 0.7) + axes.z * randf_range(-0.2, 0.2)
+	rounds.throw_node(parent, link, Transform3D(template.global_transform.basis, frame * (ports.LinkEjection as Vector3)), link_push * world_scale, floor_at, floor_up, now)
+
+## Shot times + the hand-over delay of the cases still in the cycle (M60).
+var cases_handed: Array = []
+
+## The cycle's case reaches its last frame: a real case goes on from there, at its speed.
+func _throw_due_cases(now: float) -> void:
+	if cases_handed.is_empty(): return
+	if gun == null or not settings.has("case_handoff"):
+		cases_handed.clear()
+		return
+	var handoff: Dictionary = settings.case_handoff
+	var frame := gun.global_transform
+	var axes := frame.basis.orthonormalized()
+	var size := frame.basis.get_scale().x * VrGuns.scale_of(settings)
+	var origin_xform := (get_parent() as Node3D).global_transform
+	var parent: Node3D = world_parent if world_parent != null else self
+	while not cases_handed.is_empty() and now >= float(cases_handed[0]):
+		cases_handed.pop_front()
+		var push := axes.x * float(handoff.speed) * randf_range(0.9, 1.1) + axes.y * randf_range(0.6, 1.1) + axes.z * randf_range(-0.3, 0.1)
+		rounds.eject(parent, settings.case_calibre, true, layer, Transform3D(axes.scaled(Vector3.ONE * size), frame * (handoff.at as Vector3)),
+			push * world_scale, origin_xform.origin, origin_xform.basis.y.normalized(), now)
+
+## The model's own firing animation (vr_guns "fire_anim", e.g. the M60's "fire_cycle": belt,
+## bolt, case and link), from its start on every shot.
+func _play_fire_anim() -> void:
+	var name: String = settings.get("fire_anim", "")
+	if name.is_empty(): return
+	var player := _anim_player()
+	if player == null or not player.has_animation(name): return
+	# One cycle per shot: the model's cycle comes looping (glTF import), which kept the belt
+	# feeding forever after the trigger was let go. Each shot starts it again from its start.
+	var cycle := player.get_animation(name)
+	if cycle.loop_mode != Animation.LOOP_NONE: cycle.loop_mode = Animation.LOOP_NONE
+	player.stop()
+	player.play(name)
+
+func _anim_player() -> AnimationPlayer:
+	if parts.is_empty() or parts.get("model") == null: return null
+	var found := (parts.model as Node).find_children("*", "AnimationPlayer", true, false)
+	return found[0] as AnimationPlayer if not found.is_empty() else null
+
+## Rounds fired since the last reply (at most `most`; the rest wait for the next one).
+func take_shots(most: int = 8) -> int:
+	var taken := mini(shots_out, most)
+	shots_out -= taken
+	return taken
+
+## The gun as the hand left it, for the other handler (dual wield role swap).
+func snapshot() -> Dictionary:
+	if weapon < 0 or not VrGuns.has_model(weapon): return {}
+	return {"weapon": weapon, "chambered": chambered, "seated": seated != null or (gun == null and seated_rounds > 0),
+		"rounds": seated_rounds if (seated != null or gun == null) else 0, "slide_locked": slide_locked, "cocked": cocked}
