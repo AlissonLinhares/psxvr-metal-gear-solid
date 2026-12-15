@@ -132,8 +132,8 @@ universal confirm button. Inventory retains the original hold-button behavior:
 hold L2 or R2 to open the corresponding menu, select, then release to equip.
 
 - **F4** toggles fullscreen; **Escape** quits the game.
-- **F2**, or pressing **L3 + R3** together, swaps controller ports for Psycho
-  Mantis. Repeat to return to the previous port.
+- There is one controller port. Psycho Mantis no longer asks for port 2: the
+  game treats your controller as the second one for the whole fight.
 - In Godot scene mode, display settings are under **Options → Display**.
 
 ## Saves, languages and updates

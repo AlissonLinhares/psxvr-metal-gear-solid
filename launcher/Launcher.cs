@@ -161,7 +161,6 @@ namespace ReIntegral
             mantis.SetBounds(16, 214, 280, 28);
             mantis.Items.AddRange(new object[] { "off", "random" });
             page.Controls.Add(mantis);
-            LabelAt(page, "Controller-port swap: F2 or press both sticks (L3 + R3).", 260);
             CheckAt(page, codecTurbo, "Hold Triangle to fast-forward Codec dialogue", 295);
             LabelAt(page, "Bonus items persist in ordinary saves. Other options apply to this launch.", 335);
         }

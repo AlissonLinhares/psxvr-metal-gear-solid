@@ -247,22 +247,6 @@ static uint32_t CheckHeadWall(unsigned flags, const int32_t eye[3], int32_t test
     return MGS_VR_WALL_NEAR;
 }
 
-/*
- * Psycho Mantis reads the controller in port 1 until it is moved to port 2. VR has no
- * physical port to swap, so follow the game's own "second controller available" state:
- * swap while Mantis listens for port 2, and swap back as soon as the fight ends.
- */
-static void FollowControllerPort(void)
-{
-    const int wanted = (GM_PlayerStatus & PLAYER_SECOND_AVAILABLE) != 0;
-
-    if ((Psyz_PadsHostPort(0) != 0) == wanted)
-        return;
-    Psyz_PadsSetHostPortSwap(wanted);
-    MgsVrSetPadSlot(wanted);
-    printf("[vr] Controller moved to port %d automatically.\n", wanted + 1);
-}
-
 void MgsGodotPublishVr(void)
 {
     VrState state = {.schema = 1};
@@ -273,7 +257,6 @@ void MgsGodotPublishVr(void)
     /* VR: do not hold the native game clock on each FRAME reply (see transport.h). */
     if (!MgsGodotFramePipelining())
         MgsGodotSetFramePipelining(true);
-    FollowControllerPort();
     /*
      * Pipelined frames answer each pose a few presents later (transport.c FRAMES_AHEAD); keep one
      * request per frame in flight then, and a single one otherwise (repeated loading captures).

@@ -16,6 +16,7 @@ static Uint16 rumble_low, rumble_high;
 static int rumble_calls;
 static int replaying;
 int GM_PlayerStatus;
+GV_PAD GV_PadData[4];
 extern int _spu_rev_offsetaddr;
 
 /* Pinned SDL's internal keyboard entry points keep synthetic input in-process. */
@@ -85,64 +86,85 @@ static void PressPortKey(int repeat)
     Psyz_PadsPoll();
 }
 
-static void TestPortSwap(void)
+/*
+ * Regression (Psycho Mantis): RE:INTEGRAL has one controller port. F2 and L3+R3 used to
+ * swap the host input to port 2 and an on-screen prompt asked for it; the fight stalled
+ * until the player did. Neither shortcut may move the input any more.
+ */
+static void TestNoPortSwap(SDL_Joystick *controller)
 {
     unsigned char original[2][PSYZ_PAD_BUF_LEN], frame[PSYZ_PAD_BUF_LEN];
     assert(Psyz_PadsHostPort(-1) == -1 && Psyz_PadsHostPort(2) == -1);
-    assert(!*MgsControllerPortsHint());
     GM_PlayerStatus = PLAYER_SECOND_AVAILABLE;
-    assert(strstr(MgsControllerPortsHint(), "SWITCH TO PORT 2"));
     for (int port = 0; port < 2; ++port)
         ReadFrame(port, original[port]);
-    PressPortKey(0);
-    assert(Psyz_PadsHostPort(0) == 1 && Psyz_PadsHostPort(1) == 0);
-    for (int port = 0; port < 2; ++port) {
-        ReadFrame(port, frame);
-        assert(!memcmp(frame, original[1 - port], sizeof(frame)));
-    }
-    assert(!Psyz_PadsSupportsRumble(0) && Psyz_PadsSupportsRumble(1));
-    assert(Psyz_PadsRumble(1, 1234, 5678, 100));
-    assert(rumble_low == 1234 && rumble_high == 5678);
-    assert(strstr(MgsControllerPortsHint(), "RETURN TO PORT 1"));
-    PressPortKey(1);
-    assert(Psyz_PadsHostPort(0) == 1);
-    replaying = 1;
-    GM_PlayerStatus |= PLAYER_SECOND_CONTROLLER;
-    PressPortKey(0);
-    assert(Psyz_PadsHostPort(0) == 1);
-    assert(!strcmp(MgsControllerPortsHint(), "REPLAY - CONTROLLER PORT 2"));
-    replaying = 0;
-    PressPortKey(0);
-    assert(Psyz_PadsHostPort(0) == 0 && Psyz_PadsHostPort(1) == 1);
-    GM_PlayerStatus = 0;
-    assert(!*MgsControllerPortsHint());
-}
-
-static void TestPortChord(SDL_Joystick *controller)
-{
-    unsigned char frame[PSYZ_PAD_BUF_LEN];
-    assert(SDL_SetJoystickVirtualButton(controller, SDL_GAMEPAD_BUTTON_LEFT_STICK, true));
-    ReadFrame(0, frame);
-    assert(Psyz_PadsHostPort(0) == 0);
-    assert(SDL_SetJoystickVirtualButton(controller, SDL_GAMEPAD_BUTTON_RIGHT_STICK, true));
-    ReadFrame(0, frame);
-    assert(Psyz_PadsHostPort(0) == 1);
-    ReadFrame(0, frame);
-    assert(Psyz_PadsHostPort(0) == 1);
-    for (int pass = 0; pass < 2; ++pass) {
-        for (int button = SDL_GAMEPAD_BUTTON_LEFT_STICK; button <= SDL_GAMEPAD_BUTTON_RIGHT_STICK; ++button)
-            assert(SDL_SetJoystickVirtualButton(controller, button, false));
-        ReadFrame(0, frame);
-        replaying = pass == 0;
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        PressPortKey(0);
+        PressPortKey(1);
+        assert(Psyz_PadsHostPort(0) == 0 && Psyz_PadsHostPort(1) == 1);
         for (int button = SDL_GAMEPAD_BUTTON_LEFT_STICK; button <= SDL_GAMEPAD_BUTTON_RIGHT_STICK; ++button)
             assert(SDL_SetJoystickVirtualButton(controller, button, true));
         ReadFrame(0, frame);
-        assert(Psyz_PadsHostPort(0) == (pass == 0));
-        replaying = 0;
+        ReadFrame(0, frame);
+        assert(Psyz_PadsHostPort(0) == 0 && Psyz_PadsHostPort(1) == 1);
+        for (int button = SDL_GAMEPAD_BUTTON_LEFT_STICK; button <= SDL_GAMEPAD_BUTTON_RIGHT_STICK; ++button)
+            assert(SDL_SetJoystickVirtualButton(controller, button, false));
+        ReadFrame(0, frame);
+        assert(!memcmp(frame, original[0], sizeof(frame)));
+        ReadFrame(1, frame);
+        assert(!memcmp(frame, original[1], sizeof(frame)));
     }
-    for (int button = SDL_GAMEPAD_BUTTON_LEFT_STICK; button <= SDL_GAMEPAD_BUTTON_RIGHT_STICK; ++button)
-        assert(SDL_SetJoystickVirtualButton(controller, button, false));
-    ReadFrame(0, frame);
+    GM_PlayerStatus = 0;
+}
+
+static void ClearPads(void)
+{
+    memset(GV_PadData, 0, sizeof(GV_PadData));
+}
+
+/*
+ * While Mantis offers the second port, port 2 mirrors port 1 (configured and raw views)
+ * and the game is told the second controller is in use from the first frame, input or not.
+ * Outside the fight both ports stay apart and the flag is left alone.
+ */
+static void TestPortMerge(void)
+{
+    ClearPads();
+    GM_PlayerStatus = 0;
+    GV_PadData[0].status = PAD_CROSS;
+    GV_PadData[2].status = PAD_CROSS;
+    GV_PadData[1].status = PAD_TRIANGLE;
+    MgsControllerPortsMerge();
+    assert(GV_PadData[1].status == PAD_TRIANGLE && GV_PadData[3].status == 0);
+    assert(!(GM_PlayerStatus & PLAYER_SECOND_CONTROLLER));
+
+    ClearPads();
+    GM_PlayerStatus = PLAYER_SECOND_AVAILABLE;
+    MgsControllerPortsMerge();
+    assert(GM_PlayerStatus & PLAYER_SECOND_CONTROLLER);
+    for (int frame = 0; frame < 4; ++frame) {
+        const u_short buttons[] = {PAD_SQUARE, PAD_UP | PAD_CIRCLE, 0, PAD_TRIANGLE};
+        GV_PadData[0].status = buttons[frame];
+        GV_PadData[0].press = buttons[frame];
+        GV_PadData[0].release = (u_short)~buttons[frame];
+        GV_PadData[0].dir = (short)(frame * 512);
+        GV_PadData[0].left_dx = (unsigned char)(frame * 60);
+        GV_PadData[2] = GV_PadData[0];
+        GV_PadData[2].status |= PAD_START;
+        GV_PadData[1].status = PAD_SELECT;
+        GV_PadData[3].status = PAD_SELECT;
+        MgsControllerPortsMerge();
+        assert(!memcmp(&GV_PadData[1], &GV_PadData[0], sizeof(GV_PAD)));
+        assert(!memcmp(&GV_PadData[3], &GV_PadData[2], sizeof(GV_PAD)));
+        assert(GM_PlayerStatus & PLAYER_SECOND_CONTROLLER);
+    }
+
+    /* Snake's own port choice (sna_init.c) now always lands on port 2 with the player's input. */
+    GV_PadData[0].status = PAD_CROSS;
+    MgsControllerPortsMerge();
+    assert((GV_PadData[1].status | GV_PadData[1].release) != 0);
+    GM_PlayerStatus = 0;
+    ClearPads();
 }
 
 static void TestAnalogAxes(SDL_Joystick *controllers[2])
@@ -209,12 +231,11 @@ static void TestKeyboardOnly(void)
     for (unsigned i = 0; i < sizeof(frame); ++i)
         assert(frame[i] == 0xff);
     PressPortKey(0);
-    ReadFrame(1, frame);
-    assert(!memcmp(frame, expected, sizeof(expected)));
     ReadFrame(0, frame);
+    assert(!memcmp(frame, expected, sizeof(expected)));
+    ReadFrame(1, frame);
     for (unsigned i = 0; i < sizeof(frame); ++i)
         assert(frame[i] == 0xff);
-    PressPortKey(0);
     assert(SDL_SendKeyboardKey(0, keyboard, 0, SDL_SCANCODE_UP, false));
     assert(SDL_SendKeyboardKey(0, keyboard, 0, SDL_SCANCODE_X, false));
     ReadFrame(0, frame);
@@ -279,8 +300,7 @@ static void TestControllers(void)
     assert(on_frame);
     TestAnalogAxes(controllers);
     TestModeSwitch(controllers[0]);
-    TestPortSwap();
-    TestPortChord(controllers[0]);
+    TestNoPortSwap(controllers[0]);
     TestRumble(on_frame);
     for (int port = 0; port < 2; ++port) {
         SDL_CloseJoystick(controllers[port]);
@@ -309,7 +329,8 @@ static void TestReverbReservation(void)
 int main(void)
 {
     TestControllers();
+    TestPortMerge();
     TestReverbReservation();
-    puts("Analog sticks, keyboard buttons, controller modes, SDL vibration, stop behavior, and SPU reservation passed.");
+    puts("Analog sticks, keyboard buttons, controller modes, one controller port (no F2/L3+R3 swap, Mantis port merge), SDL vibration, stop behavior, and SPU reservation passed.");
     return 0;
 }

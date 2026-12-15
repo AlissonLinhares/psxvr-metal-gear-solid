@@ -98,3 +98,16 @@ Scoped Aislop reports zero errors/fixable warnings and no new diagnostics;
 TODO notes. `cppcheck` is unavailable, and Aislop does not scan these PowerShell
 files; PowerShell syntax checks and session/resume tests pass. The executable
 SHA-256 is `72f9a8a88d1cc9baf9d523f34102fe9e985a0a70d9987e97f706af4d7e8b2daf`.
+
+## One controller port (15 December)
+
+The port swap described above is removed. The user found the VR fight stalling at the
+port-change moment until L3+R3 or Start was pressed, and the flat mode is being retired.
+`patches/mgs-mantis-one-port.patch` calls `MgsControllerPortsMerge()` right after the pads
+are read: while the game offers the second port, port 2 mirrors port 1 (configured and
+raw views) and `PLAYER_SECOND_CONTROLLER` is set from the first frame. Mantis, Meryl,
+Snake and the scope read port 2 with the player's input, so Mantis never reads the
+player's mind and never waits for a swap. F2, L3+R3, the on-screen port prompt, the VR
+automatic host swap and the "second controller" caption (`game/second.c`) are gone.
+`mgs_sdk_test` checks that F2/L3+R3 no longer move input (fails on the old code) and the
+merge itself over repeated frames. Not yet confirmed in a real fight.

@@ -6,7 +6,6 @@
 #include "libdg/libdg.h"
 #include "mgs_cadence.h"
 #include "mgs_input_movie.h"
-#include "mgs_controller_ports.h"
 #include "mgs_frame_timing.h"
 #ifdef MGS_GODOT_SCENE
 #include "mgs_godot_scene.h"
@@ -29,7 +28,6 @@ static double total_frame_us, maximum_frame_us;
 static double minimum_frame_us;
 static PsyzAudioStats last_audio;
 static int menu_ready;
-static int hint_visible;
 static int record_all_frames;
 
 void MgsCadenceMenuReady(void)
@@ -141,10 +139,8 @@ static int UpdateOverlay(const PsyzVideoStats *stats)
     char peak[32] = "--";
     if (timing.peak_us > 0)
         snprintf(peak, sizeof(peak), "%.2f", timing.peak_us / 1000.0);
-    const char *hint = MgsControllerPortsHint();
-    snprintf(text, sizeof(text), "FPS %5.1f  FRAME %6.2f ms\nMAX %s ms%s%s",
-             timing.fps, stats->last_frame_time_us / 1000.0, peak,
-             *hint ? "\n" : "", hint);
+    snprintf(text, sizeof(text), "FPS %5.1f  FRAME %6.2f ms\nMAX %s ms",
+             timing.fps, stats->last_frame_time_us / 1000.0, peak);
     overlay_update_us = now_us;
     return Psyz_VideoSetDebugText(text) == 0;
 }
@@ -192,14 +188,6 @@ int MgsCadenceVSync(void)
 #ifdef MGS_GODOT_SCENE
     LogVrTiming();
 #endif
-    if (!overlay_enabled) {
-        const char *hint = MgsControllerPortsHint();
-        if ((*hint || hint_visible) && Psyz_VideoSetDebugText(hint) != 0) {
-            fputs("Cannot display the controller-port prompt.\n", stderr);
-            return 0;
-        }
-        hint_visible = *hint != 0;
-    }
     if (!output && !overlay_enabled)
         return 1;
     if (Psyz_VideoStats(&stats) != 0 || Psyz_AudioStats(&audio) != 0 ||
