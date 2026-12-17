@@ -750,6 +750,8 @@ if(BUILD_TESTING)
     add_test(NAME disc_change COMMAND "${Python3_EXECUTABLE}" -m tests.test_disc_change
         $<TARGET_FILE:mgs_disc_test>)
     set_tests_properties(disc_change PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 30)
+    add_test(NAME start_disc COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_start_disc.py"
+        $<TARGET_FILE:mgs-integral-native>)
     add_executable(mgs_save_test tests/mgs_save_test.c)
     target_link_libraries(mgs_save_test PRIVATE mgs_game)
     target_compile_options(mgs_save_test PRIVATE -UNDEBUG)

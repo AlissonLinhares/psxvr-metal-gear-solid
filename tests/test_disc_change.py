@@ -13,7 +13,7 @@ def main() -> None:
     parser.add_argument("probe", type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="mgs-disc-change-") as temporary:
-        paths = []
+        paths, raw, subchannel = [], [], []
         for number in (1, 2):
             directory = Path(temporary) / f"disc{number}"
             directory.mkdir()
@@ -24,7 +24,17 @@ def main() -> None:
             cue = directory / "disc.cue"
             cue.write_text(CUE, encoding="ascii")
             paths.append(str(cue))
-        subprocess.run([str(args.probe.resolve()), *paths], check=True, timeout=10)
+            raw.append(str(directory / "raw.iso"))
+            Path(raw[-1]).write_bytes(content)
+            subchannel.append(str(directory / "subchannel.img"))
+            Path(subchannel[-1]).write_bytes(
+                b"".join(
+                    content[start : start + 2352] + b"\x5a" * 96
+                    for start in range(0, len(content), 2352)
+                )
+            )
+        for images in (paths, raw, subchannel, [paths[0], raw[1]]):
+            subprocess.run([str(args.probe.resolve()), *images], check=True, timeout=10)
 
 
 if __name__ == "__main__":

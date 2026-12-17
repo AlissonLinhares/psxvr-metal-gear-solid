@@ -97,6 +97,51 @@ CASES = [
 ]
 
 
+def cooked(sectors: list[bytearray], start: int, size: int) -> bytes:
+    return b"".join(bytes(sector[start : start + size]) for sector in sectors)
+
+
+def run_image_cases(probe: Path, directory: Path) -> int:
+    """Images opened without a CUE: the contents decide, not the extension."""
+    directory.mkdir()
+    sectors = sector_fixture()
+    raw = b"".join(sectors)
+    subchannel = b"".join(bytes(sector) + b"\x5a" * 96 for sector in sectors)
+    images = [
+        ("disc.bin", raw, 0, ""),
+        ("disc.img", raw, 0, ""),
+        ("raw disc.iso", raw, 0, ""),
+        ("UPPER.BIN", raw, 0, ""),
+        ("subchannel.mdf", subchannel, 0, ""),
+        ("subchannel.bin", subchannel[:-1], 2, "incomplete"),
+        ("cooked.iso", cooked(sectors, 24, 2048), 2, "2048 bytes per sector"),
+        ("cooked.bin", cooked(sectors, 24, 2048), 2, "2048 bytes per sector"),
+        ("headerless.iso", cooked(sectors, 16, 2336), 2, "2336 bytes per sector"),
+        ("disc.chd", b"MComprHD" + raw, 2, "CHD"),
+        ("disc.ecm", b"ECM\0" + raw, 2, "ECM"),
+        ("disc.pbp", b"\0PBP" + raw, 2, "PBP"),
+        ("text.iso", b"not a disc" * 5000, 2, "not a raw PlayStation disc image"),
+        ("empty.iso", b"", 2, "not a raw PlayStation disc image"),
+    ]
+    for name, content, expected, message in images:
+        path = directory / name
+        path.write_bytes(content)
+        result = subprocess.run(
+            [str(probe), str(path), "0", "4", "33"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if result.returncode != expected or message not in result.stderr:
+            raise AssertionError(
+                f"{name}: expected {expected} with {message!r}, got {result.returncode}\n"
+                f"{result.stdout}{result.stderr}"
+            )
+        print(f"PASS image {name}")
+    return len(images)
+
+
 def run_case(probe: Path, directory: Path, case: Case) -> None:
     directory.mkdir()
     sectors = sector_fixture()
@@ -131,7 +176,8 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="mgs-safety-") as temporary:
         for case in CASES:
             run_case(probe, Path(temporary) / case.name, case)
-    print(f"{len(CASES)} native disc validation cases passed")
+        images = run_image_cases(probe, Path(temporary) / "images")
+    print(f"{len(CASES) + images} native disc validation cases passed")
 
 
 if __name__ == "__main__":

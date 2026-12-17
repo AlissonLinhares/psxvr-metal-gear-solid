@@ -5,7 +5,7 @@
 
 #undef fprintf
 
-enum { SECTOR_BYTES = 2352, DATA_BYTES = 2048, PATH_BYTES = 4096 };
+enum { SECTOR_BYTES = 2352, SUBCHANNEL_BYTES = 96, DATA_BYTES = 2048, PATH_BYTES = 4096 };
 
 typedef struct {
     uint32_t sector;
@@ -15,11 +15,13 @@ typedef struct {
 typedef struct {
     FILE *file;
     uint32_t sectors;
+    uint32_t stride; /* 2352, or 2448 when each sector is followed by subchannel data */
 } DiscImage;
 
 static char image_path[PATH_BYTES];
 static DiscEntry stage_file;
 static uint32_t image_sectors;
+static uint32_t image_stride;
 static int disc_number;
 
 static int Fail(const char *reason)
@@ -45,16 +47,17 @@ static int Bcd(int value)
     return (value / 10) * 16 + value % 10;
 }
 
+static const unsigned char sync_pattern[12] = {0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0};
+
 static int ReadSector(DiscImage *image, uint32_t sector, unsigned char *data)
 {
-    static const unsigned char sync[12] = {0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0};
     unsigned char raw[SECTOR_BYTES];
     uint32_t position = sector + 150;
     if (sector >= image->sectors ||
-        _fseeki64(image->file, (int64_t)sector * SECTOR_BYTES, SEEK_SET) != 0 ||
+        _fseeki64(image->file, (int64_t)sector * image->stride, SEEK_SET) != 0 ||
         fread(raw, 1, sizeof(raw), image->file) != sizeof(raw))
         return Fail("sector is missing or unreadable");
-    if (memcmp(raw, sync, sizeof(sync)) != 0 || raw[15] != 2 ||
+    if (memcmp(raw, sync_pattern, sizeof(sync_pattern)) != 0 || raw[15] != 2 ||
         raw[12] != Bcd(position / 4500) || raw[13] != Bcd(position / 75 % 60) ||
         raw[14] != Bcd(position % 75) || memcmp(raw + 16, raw + 20, 4) != 0 || (raw[18] & 0x20))
         return Fail("expected a MODE2 Form1 sector with matching address and XA headers");
@@ -62,19 +65,64 @@ static int ReadSector(DiscImage *image, uint32_t sector, unsigned char *data)
     return 0;
 }
 
+static int HasBytes(FILE *file, int64_t offset, const void *expected, size_t size)
+{
+    unsigned char data[16];
+    return size <= sizeof(data) && _fseeki64(file, offset, SEEK_SET) == 0 &&
+           fread(data, 1, size, file) == size && memcmp(data, expected, size) == 0;
+}
+
+/* Why an image without raw sectors at its start cannot be played. */
+static const char *UnsupportedImage(FILE *file)
+{
+    if (HasBytes(file, 16 * 2048 + 1, "CD001", 5))
+        return "this ISO only stores 2048 bytes per sector. It has no Mode 2/XA sectors, so the sound of the "
+               "game's movies (ZMOVIE.STR) is missing. Use a raw image of the same disc: CUE/BIN, BIN, IMG, "
+               "or an ISO with 2352 bytes per sector";
+    if (HasBytes(file, 16 * 2336 + 9, "CD001", 5))
+        return "this image stores 2336 bytes per sector, without sector headers. Use a raw image of the same "
+               "disc with 2352 bytes per sector (CUE/BIN, BIN, IMG or ISO)";
+    if (HasBytes(file, 0, "MComprHD", 8))
+        return "CHD images are not supported. Convert it back with: chdman extractcd -i disc.chd -o disc.cue";
+    if (HasBytes(file, 0, "ECM", 4))
+        return "this is an ECM-compressed image. Decompress it to BIN first";
+    if (HasBytes(file, 0, "\0PBP", 4))
+        return "PBP (PSP eboot) images are not supported. Convert it to CUE/BIN first";
+    return "this file is not a raw PlayStation disc image. Use CUE/BIN, BIN, IMG, or an ISO with 2352 bytes "
+           "per sector";
+}
+
+/* Sector layout from the contents, not the extension: an .iso or .img may hold raw sectors. */
+static uint32_t SectorStride(FILE *file)
+{
+    static const uint32_t strides[] = {SECTOR_BYTES, SECTOR_BYTES + SUBCHANNEL_BYTES};
+    if (!HasBytes(file, 0, sync_pattern, sizeof(sync_pattern)))
+        return 0;
+    for (size_t i = 0; i < sizeof(strides) / sizeof(strides[0]); ++i)
+        if (HasBytes(file, strides[i], sync_pattern, sizeof(sync_pattern)))
+            return strides[i];
+    return 0;
+}
+
 static int OpenImage(const char *path, DiscImage *image)
 {
     int64_t size;
+    const char *problem = NULL;
     image->file = fopen(path, "rb");
     if (!image->file)
-        return Fail("cannot open the configured BIN image");
+        return Fail("cannot open the disc image");
+    image->stride = SectorStride(image->file);
     size = _fseeki64(image->file, 0, SEEK_END) == 0 ? _ftelli64(image->file) : -1;
-    if (size < 17 * SECTOR_BYTES || size % SECTOR_BYTES || size / SECTOR_BYTES > 449850) {
+    if (!image->stride)
+        problem = UnsupportedImage(image->file);
+    else if (size < 17 * (int64_t)image->stride || size % image->stride || size / image->stride > 449850)
+        problem = "the disc image is incomplete or is not a supported raw-sector disc";
+    if (problem) {
         fclose(image->file);
         image->file = NULL;
-        return Fail("BIN image length is not a supported complete raw-sector disc");
+        return Fail(problem);
     }
-    image->sectors = (uint32_t)(size / SECTOR_BYTES);
+    image->sectors = (uint32_t)(size / image->stride);
     return 0;
 }
 
@@ -162,6 +210,18 @@ static int ReadCue(const char *path, char *binary_path)
     return 0;
 }
 
+/* A .cue names its BIN; any other file is the image itself. */
+static int ResolveImage(const char *path, char *binary_path)
+{
+    size_t length = strlen(path);
+    if (length >= PATH_BYTES)
+        return Fail("disc image path is too long");
+    if (length > 4 && _stricmp(path + length - 4, ".cue") == 0)
+        return ReadCue(path, binary_path);
+    memcpy(binary_path, path, length + 1);
+    return 0;
+}
+
 static int ValidateDisc(DiscImage *image, DiscEntry *stage)
 {
     unsigned char data[DATA_BYTES];
@@ -199,7 +259,7 @@ static int ValidateDisc(DiscImage *image, DiscEntry *stage)
     return 0;
 }
 
-int MgsSafetyConfigure(const char *cue_path)
+int MgsSafetyConfigure(const char *disc_path)
 {
     DiscImage image;
     DiscEntry stage;
@@ -207,19 +267,30 @@ int MgsSafetyConfigure(const char *cue_path)
     int result;
     image_path[0] = 0;
     disc_number = 0;
-    if (!cue_path)
-        return Fail("launcher did not supply a CUE path");
-    if (ReadCue(cue_path, path) != 0 || OpenImage(path, &image) != 0)
+    if (!disc_path)
+        return Fail("launcher did not supply a disc image");
+    if (ResolveImage(disc_path, path) != 0 || OpenImage(path, &image) != 0)
         return -1;
     result = ValidateDisc(&image, &stage);
     if (fclose(image.file) != 0)
-        return Fail("cannot close the validated BIN image");
+        return Fail("cannot close the validated disc image");
     if (result != 0)
         return result;
     stage_file = stage;
     image_sectors = image.sectors;
+    image_stride = image.stride;
     memcpy(image_path, path, strlen(path) + 1);
     return 0;
+}
+
+const char *MgsSafetyImagePath(void)
+{
+    return image_path[0] ? image_path : NULL;
+}
+
+int MgsSafetyImageStride(void)
+{
+    return (int)image_stride;
 }
 
 int MgsSafetyDiscNumber(void)
@@ -267,7 +338,7 @@ int SafetyCheck(int minute, int second, int sector)
         return Fail("safety request does not match the original Integral disc position");
     if (OpenImage(image_path, &image) != 0)
         return -1;
-    result = image.sectors == image_sectors ? ValidateStageTable(&image) : Fail("BIN image length changed");
+    result = image.sectors == image_sectors && image.stride == image_stride ? ValidateStageTable(&image) : Fail("BIN image length changed");
     if (fclose(image.file) != 0)
         return Fail("cannot close BIN image after safety validation");
     if (result == 0)

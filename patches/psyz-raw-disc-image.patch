@@ -1,0 +1,131 @@
+diff --git a/psyz/include/psyz/cd.h b/psyz/include/psyz/cd.h
+index 0a360b2..5f2a2fe 100644
+--- a/psyz/include/psyz/cd.h
++++ b/psyz/include/psyz/cd.h
+@@ -36,6 +36,17 @@ typedef int (*PsyzCdReadCB)(struct PsyzCdRead* read);
+  */
+ int Psyz_CdSetDiskPath(const char* diskPath);
+ 
++/**
++ * @brief Load a raw single-track image directly, without a CUE file
++ *
++ * Every stored sector starts with the 2352 raw bytes of a MODE2 sector.
++ *
++ * @param imagePath Path to the BIN/IMG/ISO file
++ * @param stride Bytes per stored sector: 2352, or 2448 with subchannel data
++ * @return 0 on success, otherwise the image cannot be used
++ */
++int Psyz_CdSetRawImage(const char* imagePath, int stride);
++
+ /**
+  * @brief Simulate CD-ROM drive shell (lid) opening or closing
+  *
+diff --git a/psyz/src/psyz/libcd.c b/psyz/src/psyz/libcd.c
+index 6aded0f..979016f 100644
+--- a/psyz/src/psyz/libcd.c
++++ b/psyz/src/psyz/libcd.c
+@@ -31,6 +31,7 @@ typedef struct {
+     int start_sector; // MSF sector offset within the file
+     int abs_sector;   // Absolute sector position on the "virtual CD"
+     int track_num;
++    int stride; // bytes per stored sector: 2352, or 2448 with subchannel data
+     TrackType type;
+     int is_valid;
+ } TrackEntry;
+@@ -173,7 +174,7 @@ static char* extract_token(char* str, char* dest, int max_len) {
+ }
+ 
+ // Get file size in sectors
+-static int get_file_size_in_sectors(const char* file_path) {
++static int get_file_size_in_sectors(const char* file_path, int stride) {
+     FILE* fp = fopen(file_path, "rb");
+     if (!fp) {
+         WARNF("Failed to open file for size calculation: %s", file_path);
+@@ -190,7 +191,7 @@ static int get_file_size_in_sectors(const char* file_path) {
+     }
+ 
+     // Convert bytes to sectors (rounded up)
+-    return (int)((file_size + SECTOR_SIZE - 1) / SECTOR_SIZE);
++    return (int)((file_size + stride - 1) / stride);
+ }
+ 
+ // Parse a CUE file and populate the global track table
+@@ -231,7 +232,7 @@ static int parse_cue_file(const char* cue_path) {
+             // Before switching to new file, calculate size of previous file
+             if (current_file[0] != '\0') {
+                 int prev_file_size =
+-                    get_file_size_in_sectors(current_file_full_path);
++                    get_file_size_in_sectors(current_file_full_path, SECTOR_SIZE);
+                 current_file_abs_sector += prev_file_size;
+             }
+ 
+@@ -261,6 +262,7 @@ static int parse_cue_file(const char* cue_path) {
+                 TrackEntry* track = &g_tracks[current_track];
+                 track->track_num = track_num;
+                 track->is_valid = 1;
++                track->stride = SECTOR_SIZE;
+                 track->start_sector = 0; // Will be set by INDEX 01
+                 track->abs_sector =
+                     0; // Will be calculated when INDEX 01 is parsed
+@@ -355,7 +357,7 @@ static int lead_out_sector(void) {
+         return 0;
+     }
+     TrackEntry* last = &g_tracks[g_track_count - 1];
+-    return last->abs_sector + get_file_size_in_sectors(last->file_path);
++    return last->abs_sector + get_file_size_in_sectors(last->file_path, last->stride);
+ }
+ 
+ // 1 = disc lid is open, 0 = lid closed
+@@ -390,6 +392,25 @@ int Psyz_CdSetDiskPath(const char* diskPath) {
+     return 0;
+ }
+ 
++int Psyz_CdSetRawImage(const char* imagePath, int stride) {
++    Psyz_CdSetDiskPath(NULL);
++    if (!imagePath || stride < SECTOR_SIZE || strlen(imagePath) >= MAX_PATH_LEN ||
++        get_file_size_in_sectors(imagePath, stride) == 0) {
++        ERRORF("unusable raw disc image %s", imagePath ? imagePath : "(null)");
++        return -1;
++    }
++    TrackEntry* track = &g_tracks[0];
++    strcpy(track->file_path, imagePath);
++    track->track_num = 1;
++    track->stride = stride;
++    track->type = TRACK_MODE2_2352;
++    track->is_valid = 1;
++    g_track_count = 1;
++    is_disk_loaded = 1;
++    DEBUGF("Raw disc image set: %s (%d bytes per sector)", imagePath, stride);
++    return 0;
++}
++
+ static PsyzCdReadCB disk_read_cb = NULL;
+ void Psyz_CdSetReadCB(PsyzCdReadCB cb) { disk_read_cb = cb; }
+ 
+@@ -763,7 +784,7 @@ static int open_track_at_cd_pos(void) {
+     }
+     int sector_offset = sector - track->abs_sector;
+     sector_offset += track->start_sector;
+-    long byte_offset = (long)sector_offset * SECTOR_SIZE;
++    long byte_offset = (long)sector_offset * track->stride;
+     if (fseek(file, byte_offset, SEEK_SET) != 0) {
+         ERRORF("failed to seek to sector %d in %s", sector, track->file_path);
+         fclose(file);
+@@ -795,7 +816,7 @@ static int read_raw_sector(int sector, u_char* out) {
+         track_file_track = track;
+     }
+     long offset =
+-        (long)(sector - track->abs_sector + track->start_sector) * SECTOR_SIZE;
++        (long)(sector - track->abs_sector + track->start_sector) * track->stride;
+     int result = -1;
+     if (fseek(track_file, offset, SEEK_SET) == 0 &&
+         fread(out, 1, SECTOR_SIZE, track_file) == SECTOR_SIZE) {
+@@ -1273,7 +1294,7 @@ int CdRead(int sectors, u_long* buf, int mode) {
+     long sector = CdPosToInt(&CD_pos);
+     Psyz_AudioLock();
+     for (int i = 0; i < sectors; i++) {
+-        if (fseek(track_file, (sector + i) * SECTOR_SIZE, SEEK_SET) != 0) {
++        if (fseek(track_file, (sector + i) * track_file_track->stride, SEEK_SET) != 0) {
+             break;
+         }
+         unsigned char sector_raw[SECTOR_SIZE];

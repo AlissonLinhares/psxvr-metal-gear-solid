@@ -9,20 +9,26 @@ static const char *first_disc;
 static const char *second_disc;
 static int changing_disc;
 
+/* Validates the image (CUE, or a raw BIN/IMG/ISO) and puts it in the virtual drive. */
+static int LoadDisc(const char *path)
+{
+    if (MgsSafetyConfigure(path) != 0)
+        return -1;
+    return Psyz_CdSetRawImage(MgsSafetyImagePath(), MgsSafetyImageStride());
+}
+
 int MgsDiscConfigure(const char *initial_disc, const char *disc_two)
 {
     second_disc = disc_two;
     changing_disc = 0;
-    if (MgsSafetyConfigure(initial_disc) != 0)
-        return -1;
-    return Psyz_CdSetDiskPath(initial_disc);
+    return LoadDisc(initial_disc);
 }
 
 void MgsDiscChangeOpen(void)
 {
     if (!second_disc)
     {
-        fputs("[native] The original campaign requested Disc 2. Supply --disc-two <Integral Disc 2.cue>.\n", stderr);
+        fputs("[native] The original campaign requested Disc 2. Supply --disc-two <Integral Disc 2 image>.\n", stderr);
         exit(EXIT_FAILURE);
     }
     Psyz_CdShellOpen(1);
@@ -34,7 +40,7 @@ void MgsDiscChangeClose(void)
 {
     if (!changing_disc)
         return;
-    if (MgsSafetyConfigure(second_disc) != 0 || Psyz_CdSetDiskPath(second_disc) != 0)
+    if (LoadDisc(second_disc) != 0)
     {
         fprintf(stderr, "[native] Could not insert Disc 2: %s\n", second_disc);
         exit(EXIT_FAILURE);
@@ -55,11 +61,11 @@ int MgsDiscInsert(int disc_no)
     if (!path)
     {
         fprintf(stderr, "[native] The original campaign requested Disc %d. Supply %s.\n", disc_no,
-                disc_no == 2 ? "--disc-two <Integral Disc 2.cue>" : "--disc <Integral Disc 1.cue>");
+                disc_no == 2 ? "--disc-two <Integral Disc 2 image>" : "--disc <Integral Disc 1 image>");
         exit(EXIT_FAILURE);
     }
     Psyz_CdShellOpen(1);
-    if (MgsSafetyConfigure(path) != 0 || Psyz_CdSetDiskPath(path) != 0)
+    if (LoadDisc(path) != 0)
     {
         fprintf(stderr, "[native] Could not insert Disc %d: %s\n", disc_no, path);
         exit(EXIT_FAILURE);

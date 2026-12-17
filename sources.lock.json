@@ -266,7 +266,8 @@
         "patches/psyz-xa-predictor-rounding.patch",
         "patches/psyz-godot-cadence-text-cards.patch",
         "patches/psyz-loading-audio.patch",
-        "patches/psyz-audio-tap.patch"
+        "patches/psyz-audio-tap.patch",
+        "patches/psyz-raw-disc-image.patch"
       ]
     },
     {

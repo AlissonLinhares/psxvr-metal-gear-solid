@@ -39,7 +39,7 @@ typedef struct {
     const char *record_input, *replay_input, *input_identity;
     const char *load_checkpoint, *save_checkpoint;
     const char *text_pack, *voice_pack;
-    int stage_explicit, stage_map, bonus_items, invulnerable, first_person, vr, all_weapons;
+    int stage_explicit, stage_map, start_disc, bonus_items, invulnerable, first_person, vr, all_weapons;
     unsigned replay_tail_frames, mantis_memory_seed;
     int replay_fast, debug_overlay, auto_card, texture_correction, geometry_precision, depth_buffer;
     int fast_loading, input_continue;
@@ -317,6 +317,10 @@ static int ParseOption(StartupOptions *options, const char *name, const char *va
         if (end == value || *end || errno == ERANGE || map > 0xffffu)
             return 0;
         options->stage_map = (int)map;
+    } else if (strcmp(name, "--start-disc") == 0) {
+        if (strcmp(value, "1") && strcmp(value, "2"))
+            return 0;
+        options->start_disc = value[0] - '0';
     } else if (strcmp(name, "--bonus-items") == 0) {
         if (strcmp(value, "1") && strcmp(value, "0"))
             return 0;
@@ -417,6 +421,7 @@ static int ParseOptions(StartupOptions *options, int argc, char **argv)
         (options->replay_input && (options->record_input || probe_enabled || frame_limit || capture_interval)) ||
         (options->save_checkpoint && (!options->replay_input || options->replay_tail_frames)) ||
         (options->load_checkpoint && (strcmp(options->stage, "title") || options->stage_map >= 0)) ||
+        (options->start_disc == 2 && (!options->disc_two || !options->stage_explicit)) ||
         (capture_interval && !capture_path) ||
         (options->stage_map >= 0 && (!options->stage_explicit || strcmp(options->stage, "title") == 0)))
         return 0;
@@ -426,11 +431,12 @@ static int ParseOptions(StartupOptions *options, int argc, char **argv)
 static void PrintUsage(FILE *stream)
 {
     fputs("RE:INTEGRAL " MGS_RELEASE_VERSION " (" MGS_BUILD_COMMIT ")\n"
-          "Usage: mgs-integral-native --disc <Integral disc.cue> [options]\n"
-          "  --version | --check-disc 1|2 <disc.cue> (no game boot)\n"
+          "Usage: mgs-integral-native --disc <Integral disc image> [options]\n"
+          "  --version | --check-disc 1|2 <disc image> (no game boot)\n"
+          "  Disc images: CUE/BIN, or BIN, IMG and ISO files with raw 2352-byte sectors\n"
           "  --widescreen --resolution WIDTHxHEIGHT --fullscreen --debug-overlay\n"
           "  --texture-correction --geometry-precision --depth-buffer (modern renderer)\n"
-          "  --disc-two <Disc 2.cue> --mods-root <path> --bonus-items 0|1\n"
+          "  --disc-two <Disc 2 image> --mods-root <path> --bonus-items 0|1\n"
           "  --invulnerable 0|1\n"
           "  --all-weapons 0|1 (developer: every weapon and item, full ammunition, refilled per stage)\n"
           "  --first-person 0|1 (gameplay view; cutscenes keep the original camera)\n"
@@ -440,7 +446,7 @@ static void PrintUsage(FILE *stream)
           "  --text-pack <pack.mgslang> --voice-pack <pack.mgslang>\n"
           "  --check-language <pack.mgslang> (validate without game boot)\n"
           "  --mantis-memory SEED (1..2147483647; synthetic memory-card reading)\n"
-          "  --stage <linked stage> [--stage-map id] --frames count\n"
+          "  --stage <linked stage> [--stage-map id] [--start-disc 1|2] --frames count\n"
           "  --record-input <path> | --replay-input <path>\n"
           "  --input-identity sha256 --replay-fast 0|1 --replay-tail-frames count\n"
           "  --input-continue 0|1 (keep playing live after a replay ends or a recording fails)\n"
@@ -512,9 +518,9 @@ int main(int argc, char **argv)
         return 1;
     if (!MgsCadenceConfigure(options.cadence_path, options.debug_overlay))
         return 1;
-    const char *initial_disc = MgsCheckpointDisc() == 2 ? options.disc_two : options.disc;
+    const char *initial_disc = MgsCheckpointDisc() == 2 || options.start_disc == 2 ? options.disc_two : options.disc;
     if (!initial_disc) {
-        fputs("The checkpoint requires --disc-two <Integral Disc 2.cue>.\n", stderr);
+        fputs("The checkpoint requires --disc-two <Integral Disc 2 image>.\n", stderr);
         return 2;
     }
     if (MgsDiscConfigure(initial_disc, options.disc_two) != 0)
