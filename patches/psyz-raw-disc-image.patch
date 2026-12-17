@@ -1,8 +1,8 @@
 diff --git a/psyz/include/psyz/cd.h b/psyz/include/psyz/cd.h
-index 0a360b2..5f2a2fe 100644
+index 0a360b2..c3e119a 100644
 --- a/psyz/include/psyz/cd.h
 +++ b/psyz/include/psyz/cd.h
-@@ -36,6 +36,17 @@ typedef int (*PsyzCdReadCB)(struct PsyzCdRead* read);
+@@ -36,6 +36,32 @@ typedef int (*PsyzCdReadCB)(struct PsyzCdRead* read);
   */
  int Psyz_CdSetDiskPath(const char* diskPath);
  
@@ -17,11 +17,26 @@ index 0a360b2..5f2a2fe 100644
 + */
 +int Psyz_CdSetRawImage(const char* imagePath, int stride);
 +
++/** Reads one 2352-byte raw sector into `out`. Returns 0 on success. */
++typedef int (*PsyzCdSectorCB)(int sector, unsigned char* out);
++
++/**
++ * @brief Load a single MODE2 data track whose sectors come from a callback
++ *
++ * For images that are not plain files, such as compressed ones. The callback
++ * runs under the audio lock; it must work until another disc is set.
++ *
++ * @param read Sector callback
++ * @param sectors Length of the track
++ * @return 0 on success, otherwise the arguments are invalid
++ */
++int Psyz_CdSetSectorReader(PsyzCdSectorCB read, int sectors);
++
  /**
   * @brief Simulate CD-ROM drive shell (lid) opening or closing
   *
 diff --git a/psyz/src/psyz/libcd.c b/psyz/src/psyz/libcd.c
-index 6aded0f..979016f 100644
+index 6aded0f..e6087c6 100644
 --- a/psyz/src/psyz/libcd.c
 +++ b/psyz/src/psyz/libcd.c
 @@ -31,6 +31,7 @@ typedef struct {
@@ -67,16 +82,36 @@ index 6aded0f..979016f 100644
                  track->start_sector = 0; // Will be set by INDEX 01
                  track->abs_sector =
                      0; // Will be calculated when INDEX 01 is parsed
-@@ -355,7 +357,7 @@ static int lead_out_sector(void) {
+@@ -350,12 +352,19 @@ static unsigned int data_frame_accumulator = 0;
+ 
+ // Compute the absolute sector of the disc lead-out, used by CdlGetTD with
+ // param = 0x00. Equals the absolute sector where the last track's file ends.
++// Source of the single data track when it is not a plain file
++static PsyzCdSectorCB sector_reader = NULL;
++static int sector_reader_length = 0;
++
+ static int lead_out_sector(void) {
+     if (g_track_count == 0) {
          return 0;
      }
      TrackEntry* last = &g_tracks[g_track_count - 1];
 -    return last->abs_sector + get_file_size_in_sectors(last->file_path);
++    if (sector_reader) {
++        return sector_reader_length;
++    }
 +    return last->abs_sector + get_file_size_in_sectors(last->file_path, last->stride);
  }
  
  // 1 = disc lid is open, 0 = lid closed
-@@ -390,6 +392,25 @@ int Psyz_CdSetDiskPath(const char* diskPath) {
+@@ -375,6 +384,7 @@ static void close_track_file(void);
+ 
+ int Psyz_CdSetDiskPath(const char* diskPath) {
+     close_track_file();
++    sector_reader = NULL;
+     is_disk_loaded = 0;
+     g_track_count = 0;
+     memset(g_tracks, 0, sizeof(g_tracks));
+@@ -390,6 +400,43 @@ int Psyz_CdSetDiskPath(const char* diskPath) {
      return 0;
  }
  
@@ -99,10 +134,37 @@ index 6aded0f..979016f 100644
 +    return 0;
 +}
 +
++int Psyz_CdSetSectorReader(PsyzCdSectorCB read, int sectors) {
++    Psyz_CdSetDiskPath(NULL);
++    if (!read || sectors <= 0) {
++        ERRORF("invalid sector reader");
++        return -1;
++    }
++    TrackEntry* track = &g_tracks[0];
++    track->track_num = 1;
++    track->stride = SECTOR_SIZE;
++    track->type = TRACK_MODE2_2352;
++    track->is_valid = 1;
++    g_track_count = 1;
++    sector_reader_length = sectors;
++    sector_reader = read;
++    is_disk_loaded = 1;
++    return 0;
++}
++
  static PsyzCdReadCB disk_read_cb = NULL;
  void Psyz_CdSetReadCB(PsyzCdReadCB cb) { disk_read_cb = cb; }
  
-@@ -763,7 +784,7 @@ static int open_track_at_cd_pos(void) {
+@@ -748,7 +795,7 @@ static TrackEntry* find_track_for_sector(int sector) {
+ 
+ static int open_track_at_cd_pos(void) {
+     int sector = CdPosToInt(&CD_pos);
+-    TrackEntry* track = find_track_for_sector(sector);
++    TrackEntry* track = sector_reader ? NULL : find_track_for_sector(sector);
+     if (!track) {
+         WARNF("no track found for sector %d", sector);
+         return -1;
+@@ -763,7 +810,7 @@ static int open_track_at_cd_pos(void) {
      }
      int sector_offset = sector - track->abs_sector;
      sector_offset += track->start_sector;
@@ -111,7 +173,19 @@ index 6aded0f..979016f 100644
      if (fseek(file, byte_offset, SEEK_SET) != 0) {
          ERRORF("failed to seek to sector %d in %s", sector, track->file_path);
          fclose(file);
-@@ -795,7 +816,7 @@ static int read_raw_sector(int sector, u_char* out) {
+@@ -784,6 +831,11 @@ static int read_raw_sector(int sector, u_char* out) {
+         return -1;
+     }
+     Psyz_AudioLock();
++    if (sector_reader) {
++        int failed = sector_reader(sector, out);
++        Psyz_AudioUnlock();
++        return failed ? -1 : 0;
++    }
+     if (track != track_file_track || !track_file) {
+         close_track_file();
+         track_file = fopen(track->file_path, "rb");
+@@ -795,7 +847,7 @@ static int read_raw_sector(int sector, u_char* out) {
          track_file_track = track;
      }
      long offset =
@@ -120,12 +194,30 @@ index 6aded0f..979016f 100644
      int result = -1;
      if (fseek(track_file, offset, SEEK_SET) == 0 &&
          fread(out, 1, SECTOR_SIZE, track_file) == SECTOR_SIZE) {
-@@ -1273,7 +1294,7 @@ int CdRead(int sectors, u_long* buf, int mode) {
+@@ -1250,7 +1302,7 @@ int CdReading() {
+ void ExecCd() { NOT_IMPLEMENTED; }
+ 
+ int CdRead(int sectors, u_long* buf, int mode) {
+-    if (sectors <= 0 || open_track_at_cd_pos() != 0) {
++    if (sectors <= 0 || (!sector_reader && open_track_at_cd_pos() != 0)) {
+         return 0;
+     }
+ 
+@@ -1273,11 +1325,13 @@ int CdRead(int sectors, u_long* buf, int mode) {
      long sector = CdPosToInt(&CD_pos);
      Psyz_AudioLock();
      for (int i = 0; i < sectors; i++) {
 -        if (fseek(track_file, (sector + i) * SECTOR_SIZE, SEEK_SET) != 0) {
-+        if (fseek(track_file, (sector + i) * track_file_track->stride, SEEK_SET) != 0) {
+-            break;
+-        }
+         unsigned char sector_raw[SECTOR_SIZE];
+-        if (fread(sector_raw, 1, SECTOR_SIZE, track_file) != SECTOR_SIZE) {
++        if (sector_reader) {
++            if (sector_reader((int)sector + i, sector_raw) != 0) {
++                break;
++            }
++        } else if (fseek(track_file, (sector + i) * track_file_track->stride, SEEK_SET) != 0 ||
++                   fread(sector_raw, 1, SECTOR_SIZE, track_file) != SECTOR_SIZE) {
              break;
          }
-         unsigned char sector_raw[SECTOR_SIZE];
+         int user_offset;

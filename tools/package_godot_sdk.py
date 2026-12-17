@@ -211,6 +211,7 @@ def copy_notices(package, legacy, legacy_source):
     )
     package.copy(PROJECT / "requirements-fonts.txt", "requirements-fonts.txt")
     package.tree(legacy / "licenses", "licenses/native")
+    package.copy(PROJECT / "licenses/libchdr.txt", "licenses/libchdr.txt")
     package.copy(
         legacy_source,
         "source/legacy-0.2-mpl-source.zip",

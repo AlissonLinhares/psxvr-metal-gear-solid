@@ -19,6 +19,12 @@ static void CheckSerial(const char *serial)
     data[sizeof(data) - 1] = 0;
     assert(strstr((const char *)data, serial));
     assert(CdControl(CdlStop, NULL, NULL));
+    memset(data, 0, sizeof(data)); /* the same file through the block read */
+    CdIntToPos(19, &position);
+    assert(CdControl(CdlSetloc, (unsigned char *)&position, NULL));
+    assert(CdRead(1, (u_long *)data, 0));
+    data[sizeof(data) - 1] = 0;
+    assert(strstr((const char *)data, serial));
 }
 
 int main(int argc, char **argv)

@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from tests.chd_writer import write_chd
 from tests.test_safety import CUE, sector_fixture
 
 
@@ -13,7 +14,7 @@ def main() -> None:
     parser.add_argument("probe", type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="mgs-disc-change-") as temporary:
-        paths, raw, subchannel = [], [], []
+        paths, raw, subchannel, chd = [], [], [], []
         for number in (1, 2):
             directory = Path(temporary) / f"disc{number}"
             directory.mkdir()
@@ -33,7 +34,23 @@ def main() -> None:
                     for start in range(0, len(content), 2352)
                 )
             )
-        for images in (paths, raw, subchannel, [paths[0], raw[1]]):
+            chd.append(str(directory / "disc.chd"))
+            write_chd(
+                Path(chd[-1]),
+                [
+                    content[start : start + 2352]
+                    for start in range(0, len(content), 2352)
+                ],
+            )
+        for images in (
+            paths,
+            raw,
+            subchannel,
+            chd,
+            [paths[0], raw[1]],
+            [chd[0], raw[1]],
+            [raw[0], chd[1]],
+        ):
             subprocess.run([str(args.probe.resolve()), *images], check=True, timeout=10)
 
 

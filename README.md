@@ -39,7 +39,7 @@ supporting tools are x64. Godot uses **Vulkan Forward+** on Windows. The
 preserved Legacy renderer uses Direct3D 12.
 
 Supply your own Japanese Integral campaign discs: Disc 1 (`SLPM-86247`) and
-Disc 2 (`SLPM-86248`), as raw images: CUE/BIN, or a BIN, IMG or ISO with complete
+Disc 2 (`SLPM-86248`), as CUE/BIN, CHD, or a BIN, IMG or ISO with complete
 sectors (see [disc image formats](docs/PLAYER_GUIDE.md#disc-images)). Other regional releases are not
 substitutes for the gameplay discs.
 No game assets, prepared content, saves or user mods are included.

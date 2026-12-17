@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "mgs_chd.h"
 #include "mgs_safety.h"
 
 #undef fprintf
@@ -14,6 +15,7 @@ typedef struct {
 
 typedef struct {
     FILE *file;
+    MgsChd *chd; /* instead of file */
     uint32_t sectors;
     uint32_t stride; /* 2352, or 2448 when each sector is followed by subchannel data */
 } DiscImage;
@@ -22,6 +24,7 @@ static char image_path[PATH_BYTES];
 static DiscEntry stage_file;
 static uint32_t image_sectors;
 static uint32_t image_stride;
+static int image_is_chd;
 static int disc_number;
 
 static int Fail(const char *reason)
@@ -49,13 +52,19 @@ static int Bcd(int value)
 
 static const unsigned char sync_pattern[12] = {0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0};
 
+static int ReadRaw(DiscImage *image, uint32_t sector, unsigned char *raw)
+{
+    if (image->chd)
+        return MgsChdRead(image->chd, sector, raw);
+    return _fseeki64(image->file, (int64_t)sector * image->stride, SEEK_SET) == 0 &&
+                   fread(raw, 1, SECTOR_BYTES, image->file) == SECTOR_BYTES ? 0 : -1;
+}
+
 static int ReadSector(DiscImage *image, uint32_t sector, unsigned char *data)
 {
     unsigned char raw[SECTOR_BYTES];
     uint32_t position = sector + 150;
-    if (sector >= image->sectors ||
-        _fseeki64(image->file, (int64_t)sector * image->stride, SEEK_SET) != 0 ||
-        fread(raw, 1, sizeof(raw), image->file) != sizeof(raw))
+    if (sector >= image->sectors || ReadRaw(image, sector, raw) != 0)
         return Fail("sector is missing or unreadable");
     if (memcmp(raw, sync_pattern, sizeof(sync_pattern)) != 0 || raw[15] != 2 ||
         raw[12] != Bcd(position / 4500) || raw[13] != Bcd(position / 75 % 60) ||
@@ -82,13 +91,11 @@ static const char *UnsupportedImage(FILE *file)
     if (HasBytes(file, 16 * 2336 + 9, "CD001", 5))
         return "this image stores 2336 bytes per sector, without sector headers. Use a raw image of the same "
                "disc with 2352 bytes per sector (CUE/BIN, BIN, IMG or ISO)";
-    if (HasBytes(file, 0, "MComprHD", 8))
-        return "CHD images are not supported. Convert it back with: chdman extractcd -i disc.chd -o disc.cue";
     if (HasBytes(file, 0, "ECM", 4))
         return "this is an ECM-compressed image. Decompress it to BIN first";
     if (HasBytes(file, 0, "\0PBP", 4))
         return "PBP (PSP eboot) images are not supported. Convert it to CUE/BIN first";
-    return "this file is not a raw PlayStation disc image. Use CUE/BIN, BIN, IMG, or an ISO with 2352 bytes "
+    return "this file is not a raw PlayStation disc image. Use CUE/BIN, CHD, BIN, IMG, or an ISO with 2352 bytes "
            "per sector";
 }
 
@@ -108,9 +115,20 @@ static int OpenImage(const char *path, DiscImage *image)
 {
     int64_t size;
     const char *problem = NULL;
+    image->chd = NULL;
     image->file = fopen(path, "rb");
     if (!image->file)
         return Fail("cannot open the disc image");
+    if (HasBytes(image->file, 0, "MComprHD", 8)) {
+        fclose(image->file);
+        image->file = NULL;
+        image->stride = 0;
+        image->chd = MgsChdOpen(path, &problem);
+        if (!image->chd)
+            return Fail(problem);
+        image->sectors = MgsChdSectors(image->chd);
+        return 0;
+    }
     image->stride = SectorStride(image->file);
     size = _fseeki64(image->file, 0, SEEK_END) == 0 ? _ftelli64(image->file) : -1;
     if (!image->stride)
@@ -124,6 +142,12 @@ static int OpenImage(const char *path, DiscImage *image)
     }
     image->sectors = (uint32_t)(size / image->stride);
     return 0;
+}
+
+static int CloseImage(DiscImage *image)
+{
+    MgsChdClose(image->chd);
+    return image->file ? fclose(image->file) : 0;
 }
 
 static int Entry(const unsigned char *record, size_t available, const DiscImage *image, DiscEntry *entry)
@@ -272,13 +296,14 @@ int MgsSafetyConfigure(const char *disc_path)
     if (ResolveImage(disc_path, path) != 0 || OpenImage(path, &image) != 0)
         return -1;
     result = ValidateDisc(&image, &stage);
-    if (fclose(image.file) != 0)
+    if (CloseImage(&image) != 0)
         return Fail("cannot close the validated disc image");
     if (result != 0)
         return result;
     stage_file = stage;
     image_sectors = image.sectors;
     image_stride = image.stride;
+    image_is_chd = image.chd != NULL;
     memcpy(image_path, path, strlen(path) + 1);
     return 0;
 }
@@ -291,6 +316,11 @@ const char *MgsSafetyImagePath(void)
 int MgsSafetyImageStride(void)
 {
     return (int)image_stride;
+}
+
+int MgsSafetyImageIsChd(void)
+{
+    return image_is_chd;
 }
 
 int MgsSafetyDiscNumber(void)
@@ -339,7 +369,7 @@ int SafetyCheck(int minute, int second, int sector)
     if (OpenImage(image_path, &image) != 0)
         return -1;
     result = image.sectors == image_sectors && image.stride == image_stride ? ValidateStageTable(&image) : Fail("BIN image length changed");
-    if (fclose(image.file) != 0)
+    if (CloseImage(&image) != 0)
         return Fail("cannot close BIN image after safety validation");
     if (result == 0)
         printf("[native] Disc content safety check passed; physical console SCEx checks do not apply.\n");

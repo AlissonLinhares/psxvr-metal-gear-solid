@@ -47,6 +47,7 @@ $licenseFiles = @{
     'HIDAPI-BSD.txt' = 'vendor/psyz/external/SDL/src/hidapi/LICENSE-bsd.txt'
     'yuv2rgb-BSD.txt' = 'vendor/psyz/external/SDL/src/video/yuv2rgb/LICENSE'
     'Apache-2.0.txt' = 'licenses/Apache-2.0.txt'
+    'libchdr.txt' = 'licenses/libchdr.txt'
 }
 foreach ($entry in $licenseFiles.GetEnumerator()) {
     Copy-Item -LiteralPath (Join-Path $project $entry.Value) -Destination (Join-Path $notices $entry.Key)

@@ -28,18 +28,19 @@ no compiler or separate Python installation is needed.
 ## Disc images
 
 The launcher and the game read the contents of the image; the extension does not
-matter. They accept raw images with complete sectors:
+matter. They accept CHD and raw images with complete sectors:
 
 | Image | Accepted |
 | --- | --- |
 | CUE + BIN/IMG (single track, MODE2/2352) | Yes. Select the **CUE** and keep the BIN where it says. |
 | BIN, IMG, ISO or MDF with 2352 bytes per sector | Yes, selected directly. |
 | The same with subchannel data (2448 bytes per sector) | Yes, selected directly. |
+| CHD made from a raw image (`chdman createcd`) | Yes, selected directly. |
 | ISO with 2048 bytes per sector ("cooked") | No. It lacks the sector data that holds the sound of the movies. |
-| CHD, ECM, PBP | No. Convert them to CUE/BIN first; for CHD, `chdman extractcd`. |
+| ECM, PBP | No. Convert them to CUE/BIN first. |
 
 An image that cannot be used is refused before the game starts, with the reason.
-**Prepare.cmd** still needs the CUE files.
+**Prepare.cmd** still needs CUE/BIN; `chdman extractcd` converts a CHD.
 
 ## First launch
 

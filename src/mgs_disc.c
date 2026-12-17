@@ -1,4 +1,5 @@
 #include "mgs_disc.h"
+#include "mgs_chd.h"
 #include "mgs_safety.h"
 
 #include <psyz/cd.h>
@@ -8,12 +9,26 @@
 static const char *first_disc;
 static const char *second_disc;
 static int changing_disc;
+static MgsChd *drive; /* the CHD in the virtual drive */
 
-/* Validates the image (CUE, or a raw BIN/IMG/ISO) and puts it in the virtual drive. */
+static int ReadChd(int sector, unsigned char *raw)
+{
+    return sector < 0 ? -1 : MgsChdRead(drive, (uint32_t)sector, raw);
+}
+
+/* Validates the image (CUE, CHD, or a raw BIN/IMG/ISO) and puts it in the virtual drive. */
 static int LoadDisc(const char *path)
 {
     if (MgsSafetyConfigure(path) != 0)
         return -1;
+    Psyz_CdSetDiskPath(NULL); /* stops reading the previous disc */
+    MgsChdClose(drive);
+    drive = NULL;
+    if (MgsSafetyImageIsChd()) {
+        const char *problem = NULL;
+        drive = MgsChdOpen(MgsSafetyImagePath(), &problem);
+        return drive ? Psyz_CdSetSectorReader(ReadChd, (int)MgsChdSectors(drive)) : -1;
+    }
     return Psyz_CdSetRawImage(MgsSafetyImagePath(), MgsSafetyImageStride());
 }
 

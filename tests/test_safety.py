@@ -7,6 +7,8 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from tests.chd_writer import write_chd
+
 SECTOR_BYTES = 2352
 DATA_OFFSET = 24
 CUE = 'FILE "disc.bin" BINARY\n TRACK 01 MODE2/2352\n INDEX 01 00:00:00\n'
@@ -117,12 +119,22 @@ def run_image_cases(probe: Path, directory: Path) -> int:
         ("cooked.iso", cooked(sectors, 24, 2048), 2, "2048 bytes per sector"),
         ("cooked.bin", cooked(sectors, 24, 2048), 2, "2048 bytes per sector"),
         ("headerless.iso", cooked(sectors, 16, 2336), 2, "2336 bytes per sector"),
-        ("disc.chd", b"MComprHD" + raw, 2, "CHD"),
+        ("damaged.chd", b"MComprHD" + raw, 2, "this CHD is damaged"),
         ("disc.ecm", b"ECM\0" + raw, 2, "ECM"),
         ("disc.pbp", b"\0PBP" + raw, 2, "PBP"),
         ("text.iso", b"not a disc" * 5000, 2, "not a raw PlayStation disc image"),
         ("empty.iso", b"", 2, "not a raw PlayStation disc image"),
     ]
+    chds = [
+        ("disc.chd", {}, 0, ""),
+        ("chd named.bin", {}, 0, ""),
+        ("cooked.chd", {"track": "MODE2_FORM1"}, 2, "without raw sectors"),
+        ("two tracks.chd", {"tracks": 2}, 2, "more than one track"),
+        ("child.chd", {"parent": b"\1" * 20}, 2, "differences from another CHD"),
+    ]
+    for name, options, expected, message in chds:
+        write_chd(directory / name, sectors, **options)
+        images.append((name, (directory / name).read_bytes(), expected, message))
     for name, content, expected, message in images:
         path = directory / name
         path.write_bytes(content)

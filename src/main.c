@@ -433,7 +433,7 @@ static void PrintUsage(FILE *stream)
     fputs("RE:INTEGRAL " MGS_RELEASE_VERSION " (" MGS_BUILD_COMMIT ")\n"
           "Usage: mgs-integral-native --disc <Integral disc image> [options]\n"
           "  --version | --check-disc 1|2 <disc image> (no game boot)\n"
-          "  Disc images: CUE/BIN, or BIN, IMG and ISO files with raw 2352-byte sectors\n"
+          "  Disc images: CUE/BIN, CHD, or BIN, IMG and ISO files with raw 2352-byte sectors\n"
           "  --widescreen --resolution WIDTHxHEIGHT --fullscreen --debug-overlay\n"
           "  --texture-correction --geometry-precision --depth-buffer (modern renderer)\n"
           "  --disc-two <Disc 2 image> --mods-root <path> --bonus-items 0|1\n"

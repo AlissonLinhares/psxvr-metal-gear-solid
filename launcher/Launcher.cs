@@ -121,14 +121,14 @@ namespace ReIntegral
             });
         }
 
-        private const string DiscFilter = "PlayStation disc images (*.cue;*.bin;*.img;*.iso;*.mdf)|*.cue;*.bin;*.img;*.iso;*.mdf|All files (*.*)|*.*";
+        private const string DiscFilter = "PlayStation disc images (*.cue;*.chd;*.bin;*.img;*.iso;*.mdf)|*.cue;*.chd;*.bin;*.img;*.iso;*.mdf|All files (*.*)|*.*";
 
         private void BuildDisplay()
         {
             var page = Page("Discs and display");
             DiscRow(page, discOne, 1, 16);
             DiscRow(page, discTwo, 2, 85);
-            LabelAt(page, "CUE/BIN, BIN, IMG or ISO (raw, 2352 bytes per sector). Keep a CUE beside its BIN.", 151);
+            LabelAt(page, "CUE/BIN, CHD, or a raw BIN, IMG or ISO (2352 bytes per sector). Keep a CUE beside its BIN.", 151);
             LabelAt(page, "Output resolution", 185);
             resolution.SetBounds(16, 212, 220, 28);
             resolution.Items.AddRange(DisplaySettings.Resolutions);

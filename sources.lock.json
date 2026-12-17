@@ -275,6 +275,12 @@
       "url": "https://github.com/libsdl-org/SDL.git",
       "commit": "fa2c02bb6e21974a89ea9824bc53c9932abe5f9c",
       "patches": []
+    },
+    {
+      "path": "vendor/libchdr",
+      "url": "https://github.com/rtissera/libchdr.git",
+      "commit": "93d8c239ff0d4e8d7722985992649fce12d2463b",
+      "patches": []
     }
   ],
   "references": [

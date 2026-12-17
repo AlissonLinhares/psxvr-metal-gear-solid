@@ -49,6 +49,7 @@ def copy_notices_and_source(package):
         "HIDAPI-BSD.txt": "vendor/psyz/external/SDL/src/hidapi/LICENSE-bsd.txt",
         "yuv2rgb-BSD.txt": "vendor/psyz/external/SDL/src/video/yuv2rgb/LICENSE",
         "Apache-2.0.txt": "licenses/Apache-2.0.txt",
+        "libchdr.txt": "licenses/libchdr.txt",
     }
     for name, source in notices.items():
         package.copy(PROJECT / source, Path("licenses") / name)

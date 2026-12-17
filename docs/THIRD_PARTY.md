@@ -32,6 +32,7 @@ to identify the affected material and supporting information.
 | [David Montero's ESP32 port branch](https://github.com/davidmonterocrespo24/mgs_reversing/tree/5a2c7ee2be477bdde465654b5bf52de1275e1096) | `5a2c7ee2be477bdde465654b5bf52de1275e1096` | Native-port and disc-extraction reference; no normal-build checkout |
 | [PSn00bSDK](https://github.com/Lameguy64/PSn00bSDK/tree/5d9aa2d3dfc7d6e51c2eb942ab4cdbae5571a40a) | `5d9aa2d3dfc7d6e51c2eb942ab4cdbae5571a40a` | VLC lookup table and v2 decoding rules adapted in the movie patch |
 | [psxe](https://github.com/allkern/psxe/tree/8459c63ed78c703f46e3c51daa65a2fdf96d02e6) | `8459c63ed78c703f46e3c51daa65a2fdf96d02e6` | MDEC run-level, IDCT and color conversion adapted in the movie patch |
+| [libchdr 0.3.0](https://github.com/rtissera/libchdr/tree/93d8c239ff0d4e8d7722985992649fce12d2463b) | `93d8c239ff0d4e8d7722985992649fce12d2463b` | Reads CHD disc images, linked statically without changes |
 
 ## License scopes recorded upstream
 
@@ -48,6 +49,8 @@ No retail disc resources or generated language packs are bundled.
 We have not found a repository-wide license grant in the pinned FoxdieTeam tree. Its recovered game code and stage data are outside this project's MIT license. This port does not grant rights to the original game or its content.
 
 PsyZ's [root license inventory](https://github.com/Xeeynamo/psyz/blob/6d9c5730c414da327dbb12a8e6600b7774b49201/LICENSE) assigns different scopes. `psyz/src/platform/` and `psyz/src/psyz/` carry MPL 2.0; the root inventory labels `psyz/include` and `psyz/src/psyq` “Unlicensed.” The [decomp subtree](https://github.com/Xeeynamo/psyz/blob/6d9c5730c414da327dbb12a8e6600b7774b49201/decomp/LICENSE) has its own MIT notice crediting psyqz members and sotn-decomp contributors. Several tools and samples are separately MIT-licensed. Preserve these distinctions and their notices when preparing any distribution; PsyZ is not uniformly MIT-licensed.
+
+libchdr is BSD 3-Clause. It bundles miniz (MIT), Zstandard's decoder (BSD 3-Clause or GPLv2, used under BSD), the LZMA SDK decoder (public domain) and dr_flac (public domain or MIT-0). Their notices are in [licenses/libchdr.txt](../licenses/libchdr.txt).
 
 SDL's [license](https://github.com/libsdl-org/SDL/blob/fa2c02bb6e21974a89ea9824bc53c9932abe5f9c/LICENSE.txt) is the zlib license. Its source tree also contains component-specific notices, including HIDAPI and YUV conversion code. The complete fetched tree retains those notices.
 
