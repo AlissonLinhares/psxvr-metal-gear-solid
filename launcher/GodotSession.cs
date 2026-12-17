@@ -10,10 +10,10 @@ namespace ReIntegral
 {
     public sealed class GodotSession : IRendererSession
     {
+        private const int RecordingGraceMs = 20000;
         private readonly string engineExecutable, projectSource, assetsDirectory, dataDirectory;
         private readonly string sessionToken = RendererSession.NewToken();
         private Process renderer;
-        private SettingsBridge settingsBridge;
         private Task output, errors;
         private string logPrefix;
         private int? rendererExitCode;
@@ -22,6 +22,8 @@ namespace ReIntegral
         private string captureFile;
         private bool captureWorld;
         private string videoDirectory;
+        private bool recording;
+        private volatile bool cancelled;
         public string Port { get; private set; }
 
         public void EnableDiagnosticCapture(int frame, string path, bool includeWorld)
@@ -58,6 +60,7 @@ namespace ReIntegral
             progress.Report(sceneEnabled ? "Preparing enabled mods…" : "Preparing Legacy through Godot…");
             string project = await Task.Run(() => GodotProject.Prepare(
                 projectSource, dataDirectory, enabledMods, progress));
+            ThrowIfCancelled();
             bool vr = sceneEnabled && settings.VrMode;
             ConfigureXr(project, vr);
             string prefix = Path.Combine(dataDirectory, "logs", "godot-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff"));
@@ -106,11 +109,12 @@ namespace ReIntegral
             // The world is always at Snake's real size (the old world size option is gone).
             start.EnvironmentVariables.Remove("MGS_VR_WORLD_SIZE");
             // Built-in gameplay video (vr_recorder.gd); the native side writes the game audio there too.
-            videoDirectory = VideoFolder();
+            videoDirectory = GameLaunch.RecordFolder(settings);
+            recording = vr && settings.VrRecordVideo;
             start.EnvironmentVariables["MGS_VR_RECORD_DIR"] = videoDirectory;
-            start.EnvironmentVariables["MGS_VR_RECORD"] = vr && settings.VrRecordVideo ? "1" : "0";
+            start.EnvironmentVariables["MGS_VR_RECORD"] = recording ? "1" : "0";
             // Read by mgs-vr-encoder.exe (started by Godot, inherits this environment).
-            start.EnvironmentVariables["MGS_VR_RECORD_VOICE"] = vr && settings.VrRecordVideo && settings.VrRecordVoice ? "1" : "0";
+            start.EnvironmentVariables["MGS_VR_RECORD_VOICE"] = recording && settings.VrRecordVoice ? "1" : "0";
             // Windows Media Foundation encoder built next to the launcher (src/mgs_vr_encoder.c).
             start.EnvironmentVariables["MGS_VR_ENCODER"] = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "mgs-vr-encoder.exe");
             start.EnvironmentVariables["MGS_GODOT_MODS"] = new JavaScriptSerializer().Serialize(GodotProject.Manifests(project, enabledMods));
@@ -123,15 +127,15 @@ namespace ReIntegral
                 start.EnvironmentVariables["MGS_GODOT_CAPTURE_FILE"] = captureFile;
                 start.EnvironmentVariables["MGS_GODOT_CAPTURE_WORLD"] = captureWorld ? "1" : "0";
             }
-            settingsBridge = new SettingsBridge(new SettingsRegistry(Path.Combine(dataDirectory, "settings.xml"), settings),
-                sessionToken, message => progress.Report(message));
-            start.EnvironmentVariables["MGS_SETTINGS_PORT"] = settingsBridge.Port.ToString();
+            // Display settings belong to the launcher: without this port the game hides its Display page.
+            start.EnvironmentVariables.Remove("MGS_SETTINGS_PORT");
             renderer = Process.Start(start);
             output = RendererSession.CopyLog(renderer.StandardOutput, prefix + ".log", line => ReportProgress(line, progress));
             errors = RendererSession.CopyLog(renderer.StandardError, prefix + ".err");
             var deadline = Stopwatch.StartNew();
             while (!File.Exists(ready))
             {
+                ThrowIfCancelled();
                 if (renderer.HasExited || deadline.Elapsed.TotalSeconds > 120)
                     throw new IOException("Godot could not start. See " + prefix + ".err");
                 await Task.Delay(100);
@@ -166,7 +170,7 @@ namespace ReIntegral
             if (message != null) progress.Report(message);
         }
 
-        private static async Task Import(string executable, string project, string prefix, IProgress<string> progress,
+        private async Task Import(string executable, string project, string prefix, IProgress<string> progress,
             string arguments = "--headless --editor --import")
         {
             using (var process = Process.Start(GameLaunch.StartInfo(executable,
@@ -184,6 +188,7 @@ namespace ReIntegral
                 {
                     while (await Task.WhenAny(logs, Task.Delay(1000)) != logs)
                     {
+                        ThrowIfCancelled();
                         if (elapsed.Elapsed.TotalSeconds > 180)
                             throw new IOException("Mod resource import timed out. See " + prefix + ".err");
                         progress.Report(current + " [" + elapsed.Elapsed.TotalSeconds.ToString("0") + "s elapsed]");
@@ -228,18 +233,19 @@ namespace ReIntegral
             if (renderer != null) start.EnvironmentVariables["MGS_GODOT_PID"] = renderer.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
-        /// <summary>Where gameplay videos are saved (default Videos\RE-INTEGRAL).</summary>
-        public static string VideoFolder()
+        public void Cancel()
         {
-            string videos = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
-            if (string.IsNullOrEmpty(videos)) videos = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Videos");
-            return Path.Combine(videos, "RE-INTEGRAL");
+            cancelled = true;
+        }
+
+        private void ThrowIfCancelled()
+        {
+            if (cancelled) throw new OperationCanceledException();
         }
 
         public void Dispose()
         {
-            try { if (settingsBridge != null) settingsBridge.Dispose(); }
-            finally { settingsBridge = null; StopRenderer(); }
+            StopRenderer();
         }
 
         public void WriteDiagnostics(TextWriter writer)
@@ -250,6 +256,9 @@ namespace ReIntegral
         private void StopRenderer()
         {
             if (renderer == null) return;
+            // The renderer quits by itself once the native game is gone. Killing it also kills the
+            // video encoder it started, which cuts off the last recording: give that time to finish.
+            if (recording && !cancelled) renderer.WaitForExit(RecordingGraceMs);
             if (renderer.HasExited) rendererExitCode = renderer.ExitCode;
             else renderer.Kill();
             renderer.WaitForExit();

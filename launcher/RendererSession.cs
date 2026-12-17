@@ -13,6 +13,8 @@ namespace ReIntegral
     {
         Task Start(Settings settings, IProgress<string> progress);
         void Configure(ProcessStartInfo native);
+        /// <summary>Makes a Start in progress fail soon, so that the launcher can close.</summary>
+        void Cancel();
         void WriteDiagnostics(TextWriter writer);
     }
 

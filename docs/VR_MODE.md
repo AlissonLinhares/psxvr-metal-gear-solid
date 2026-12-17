@@ -1,7 +1,7 @@
 # VR mode (OpenXR, 6DoF head tracking, smooth locomotion)
 
-Launcher: **VR** tab → *VR mode*. Requires the Godot renderer (scene mode) and an
-OpenXR runtime running before you press *Save and play* (SteamVR, Meta Quest
+The launcher always starts this mode. It requires an
+OpenXR runtime running before you press *Play* (SteamVR, Meta Quest
 Link/Air Link, Virtual Desktop, WMR). Direct launches: native `--vr 1`, Godot
 `MGS_GODOT_VR=1` plus `xr/openxr/enabled` and `xr/shaders/enabled` (the launcher
 writes them to the prepared project's `override.cfg` only for VR launches).
@@ -122,7 +122,7 @@ Hands (`vr_inventory.gd`, `vr_firearm.gd`, `vr_guns.gd`, `vr_hand.gd`):
 
 Menus, Codec and the cinema screen (the world is hidden while Codec, title, options or
 saves are open): left stick navigates, A = Circle (confirm),
-B = Cross (cancel), right grip = Triangle (fast-forward Codec), X/Y/left menu button as above.
+B = Cross (cancel), right grip = Triangle (the launcher keeps Codec fast-forward off), X/Y/left menu button as above.
 
 Psycho Mantis: the controller moves to port 2 automatically while the game expects it,
 and back afterwards. There is no manual port swap in VR.
@@ -150,8 +150,9 @@ Options (launcher VR tab, or environment): `MGS_VR_MOVE=head|controller`,
 
 ## Recording gameplay video
 
-Launcher VR tab, *Record gameplay*: the whole session is recorded, 5-minute MP4 files in
-`Videos\RE-INTEGRAL`. Nothing to press.
+Launcher **Extras** tab, *Record gameplay*: the whole session is recorded, 5-minute MP4 files in
+the chosen folder (default `Videos\MGS`). Nothing to press. When the game closes, the launcher
+gives the renderer up to 20 seconds to finish the last file.
 
 - `vr_recorder.gd`: a camera on the left eye (position/rotation smoothed, horizon level)
   renders 1920x1080 at 30 fps into its own SubViewport; frames are read back asynchronously

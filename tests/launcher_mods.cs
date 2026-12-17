@@ -205,7 +205,8 @@ internal static class LauncherModsTest
             if (renderCheck) session.EnableDiagnosticCapture(1200, Path.Combine(directory, "render.png"), true);
             await session.Start(settings, new Progress<string>(Console.WriteLine));
             var start = GameLaunch.StartInfo(Path.Combine(root, "build/windows-x86-godot/mgs-integral-native.exe"),
-                GameLaunch.Arguments(settings, true), directory);
+                GameLaunch.Arguments(settings, true) + " --frames " + settings.Frames + " " + settings.Advanced +
+                    (settings.DebugOverlay ? " --debug-overlay" : ""), directory);
             session.Configure(start);
             using (var game = Process.Start(start))
             {

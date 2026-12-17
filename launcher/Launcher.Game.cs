@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.Drawing;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -9,12 +8,14 @@ namespace ReIntegral
 {
     public sealed partial class Launcher
     {
+        private bool closeRequested;
+        // The renderer finishing after the game ended (it may still be saving the last recording).
+        private Task stoppingRenderer = Task.FromResult(0);
+
         private async Task Play()
         {
-            validating = true;
-            play.Enabled = false;
-            tabs.Enabled = false;
-            ShowStartupProgress("Validating your discs and language packs…");
+            SetBusy(true);
+            ShowStartupProgress("Validating your discs…");
             try
             {
                 var settings = ReadSettings();
@@ -23,70 +24,31 @@ namespace ReIntegral
                 string executable = activeRenderer.Executable;
                 activeArguments = activeRenderer.Arguments(settings);
                 activeSettings = settings;
-                tas = null;
                 await GameLaunch.ValidateDisc(executable, settings.DiscOne, 1, dataDirectory);
                 await GameLaunch.ValidateDisc(executable, settings.DiscTwo, 2, dataDirectory);
-                await GameLaunch.ValidateLanguage(executable, settings.TextPack, dataDirectory);
-                if (settings.VoicePack != settings.TextPack)
-                    await GameLaunch.ValidateLanguage(executable, settings.VoicePack, dataDirectory);
+                GameLaunch.PrepareRecordFolder(settings);
                 settings.Save(settingsPath);
-                rapidRestarts = 0;
-                if (settings.VrRecordTas && activeRenderer.IsGodot)
-                    tas = TasSession.Record(dataDirectory, settings, activeArguments);
                 await StartGame();
             }
+            catch (OperationCanceledException) { status.Text = "Start cancelled."; }
             catch (Exception error)
             {
                 status.Text = "Setup needs attention.";
-                MessageBox.Show(this, error.Message, "RE:INTEGRAL", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                if (!closeRequested) ShowError(error.Message);
             }
             finally
             {
                 FinishStartupProgress();
-                validating = false;
-                play.Enabled = game == null;
-                tabs.Enabled = game == null;
+                SetBusy(false);
+                if (closeRequested) BeginInvoke(new Action(Close));
             }
         }
 
-        private TasSession tas;
-        private string pendingReplay;
-        private bool pendingReplayHeadset;
-
-        /* Replays a TAS recording with its recorded settings; onMonitor shows it without a headset. */
-        private async Task ReplayTas(string movie, bool onMonitor)
+        private void SetBusy(bool busy)
         {
-            if (game != null || validating) return;
-            validating = true;
-            play.Enabled = false;
-            tabs.Enabled = false;
-            ShowStartupProgress("Preparing the TAS replay…");
-            try
-            {
-                var replay = TasSession.Replay(dataDirectory, movie);
-                activeRenderer = SelectedRenderer;
-                if (!activeRenderer.IsGodot) throw new InvalidOperationException("TAS replays need the Godot renderer, which is not available in this build.");
-                activeSettings = replay.Settings;
-                if (onMonitor) activeSettings.VrMode = false; // Godot only: the engine keeps the recorded --vr
-                activeArguments = replay.Arguments;
-                tas = replay;
-                rapidRestarts = 0;
-                await StartGame();
-                status.Text = "Replaying " + Path.GetFileName(movie) + ". You get the controls back when it ends.";
-            }
-            catch (Exception error)
-            {
-                tas = null;
-                status.Text = "TAS replay needs attention.";
-                MessageBox.Show(this, error.Message, "RE:INTEGRAL", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            finally
-            {
-                FinishStartupProgress();
-                validating = false;
-                play.Enabled = game == null;
-                tabs.Enabled = game == null;
-            }
+            validating = busy;
+            play.Enabled = !busy && game == null;
+            tabs.Enabled = !busy && game == null;
         }
 
         private async Task StartGame()
@@ -94,16 +56,12 @@ namespace ReIntegral
             var progress = BeginStartupProgress();
             try
             {
-                activeRenderer.RequireAvailable(activeSettings);
+                ThrowIfClosing();
                 if (activeRenderer.IsGodot)
-                {
-                    // A TAS replay hands the game the recorded menu replies: the renderer then adopts
-                    // the recorded menu action ids instead of rejecting them (native_menu_actions.gd).
-                    Environment.SetEnvironmentVariable("MGS_TAS_REPLAY", tas != null && tas.Replaying ? "1" : null);
                     godot = new GodotSession(activeRenderer.GodotExecutable, activeRenderer.GodotProject, activeRenderer.GodotAssets, dataDirectory);
-                }
                 else if (activeRenderer.IsCompanion) godot = new PresentationSession(activeRenderer, dataDirectory);
                 if (godot != null) await godot.Start(activeSettings, progress);
+                ThrowIfClosing();
                 StartNativeGame();
             }
             catch
@@ -112,6 +70,11 @@ namespace ReIntegral
                 throw;
             }
             finally { FinishStartupProgress(); }
+        }
+
+        private void ThrowIfClosing()
+        {
+            if (closeRequested) throw new OperationCanceledException();
         }
 
         private void StopGodot()
@@ -123,132 +86,106 @@ namespace ReIntegral
 
         private void StartNativeGame()
         {
-            string path = Path.Combine(dataDirectory, "logs", DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff") + ".log");
-            log = new StreamWriter(path, true) { AutoFlush = true };
+            logPath = Path.Combine(dataDirectory, "logs", DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff") + ".log");
+            log = new StreamWriter(logPath, true) { AutoFlush = true };
             log.WriteLine("RE:INTEGRAL " + BuildInfo.Version + " (" + BuildInfo.Commit + ")");
             log.WriteLine("Renderer " + activeRenderer.Id + " " + activeRenderer.Version + " — " + activeRenderer.Executable);
-            string arguments = tas != null ? tas.EngineArguments : activeArguments;
-            log.WriteLine(arguments);
-            if (tas != null) log.WriteLine((tas.Replaying ? "TAS replay: " : "TAS recording: ") + tas.MoviePath);
-            game = new Process { StartInfo = GameLaunch.StartInfo(activeRenderer.Executable, arguments,
-                tas != null ? tas.WorkingDirectory : dataDirectory) };
-            game.StartInfo.EnvironmentVariables["REI_CODEC_TURBO"] = activeSettings.CodecTurbo ? "1" : "0";
+            log.WriteLine(activeArguments);
+            game = new Process { StartInfo = GameLaunch.StartInfo(activeRenderer.Executable, activeArguments, dataDirectory) };
+            game.StartInfo.EnvironmentVariables["REI_CODEC_TURBO"] = "0";
             if (godot != null) godot.Configure(game.StartInfo);
             game.OutputDataReceived += WriteLog;
             game.ErrorDataReceived += WriteLog;
             try { game.Start(); }
-            catch { game.Dispose(); game = null; log.Dispose(); log = null; throw; }
+            catch { game.Dispose(); game = null; CloseLog(); throw; }
             game.BeginOutputReadLine();
             game.BeginErrorReadLine();
-            started = DateTime.UtcNow;
-            play.Enabled = false;
-            tabs.Enabled = false;
-            status.Text = tas != null && !tas.Replaying ? "Game running. Recording TAS: " + Path.GetFileName(tas.MoviePath) :
-                "Game running. Saves and logs are stored outside the installation folder.";
+            status.Text = "Game running. Closing this window also closes the game.";
         }
 
         private void WriteLog(object sender, DataReceivedEventArgs args)
         {
-            if (args.Data != null) lock (logLock) log.WriteLine(args.Data);
+            if (args.Data != null) lock (logLock) if (log != null) log.WriteLine(args.Data);
+        }
+
+        private void CloseLog()
+        {
+            lock (logLock)
+            {
+                if (log != null) log.Dispose();
+                log = null;
+            }
         }
 
         private async void TickGame(object sender, EventArgs args)
         {
-            if (smoke)
-            {
-                smoke = false;
-                var lateProgress = BeginStartupProgress();
-                FinishStartupProgress();
-                status.Text = "Ready. Your original disc images remain read-only.";
-                lateProgress.Report("Importing scene — stale progress");
-                await Task.Delay(100);
-                if (startupBar.Visible || status.Text.Contains("stale progress"))
-                    throw new InvalidOperationException("Finished startup accepted a delayed loading message.");
-                using (var preview = new Bitmap(Width, Height))
-                {
-                    for (int index = 0; index < tabs.TabCount; ++index)
-                    {
-                        tabs.SelectedIndex = index;
-                        DrawToBitmap(preview, new Rectangle(0, 0, Width, Height));
-                        preview.Save(Path.Combine(dataDirectory, "launcher-" + index + ".png"));
-                    }
-                    tabs.SelectedIndex = 4;
-                    ShowStartupProgress("Importing scene — Importing Scene... [46s elapsed]");
-                    DrawToBitmap(preview, new Rectangle(0, 0, Width, Height));
-                    preview.Save(Path.Combine(dataDirectory, "launcher-progress-busy.png"));
-                    ShowStartupProgress("Preparing mod files: 25 / 100");
-                    await Task.Delay(400);
-                    DrawToBitmap(preview, new Rectangle(0, 0, Width, Height));
-                    preview.Save(Path.Combine(dataDirectory, "launcher-progress-measured.png"));
-                    FinishStartupProgress();
-                }
-                using (var dialog = new LanguageImportDialog(dataDirectory, discOne.Text, discTwo.Text))
-                {
-                    dialog.Show(this);
-                    using (var preview = new Bitmap(dialog.Width, dialog.Height))
-                    {
-                        dialog.DrawToBitmap(preview, new Rectangle(0, 0, dialog.Width, dialog.Height));
-                        preview.Save(Path.Combine(dataDirectory, "launcher-import.png"));
-                    }
-                    dialog.Close();
-                }
-                Close();
-                return;
-            }
             if (game == null || !game.HasExited) return;
             game.WaitForExit();
             int code = game.ExitCode;
+            // 75 is the original soft reset (all shoulder buttons with Start and Select): a normal exit.
+            bool failed = code != 0 && code != 75;
             log.WriteLine("Native process exited with code " + code + " (0x" + code.ToString("X8") + ").");
             game.Dispose(); game = null;
-            if (tas != null) log.WriteLine("TAS file: " + tas.MoviePath);
-            // A restarted engine (code 75) starts a normal session: the movie covers one process.
-            tas = null;
-            var finishedRenderer = godot;
-            Guard(StopGodot);
-            if (code != 0 && code != 75 && finishedRenderer != null)
-                Guard(delegate { finishedRenderer.WriteDiagnostics(log); });
-            log.Dispose(); log = null;
-            Guard(ReloadDisplaySettings);
-            play.Enabled = true;
-            tabs.Enabled = true;
-            if (code == 75)
+            SetBusy(true);
+            if (activeSettings.VrRecordVideo) status.Text = "Saving the recording…";
+            try
             {
-                rapidRestarts = (DateTime.UtcNow - started).TotalSeconds > 5 ? 0 : rapidRestarts + 1;
-                if (rapidRestarts < 3)
+                var session = godot;
+                godot = null;
+                if (session != null)
                 {
-                    validating = true;
-                    play.Enabled = false;
-                    tabs.Enabled = false;
-                    try { await StartGame(); }
-                    catch (Exception error)
-                    {
-                        status.Text = "Game restart failed: " + error.Message;
-                        MessageBox.Show(this, status.Text, "RE:INTEGRAL", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    }
-                    finally { validating = false; play.Enabled = game == null; tabs.Enabled = game == null; }
-                    return;
+                    stoppingRenderer = Task.Run(() => session.Dispose());
+                    await stoppingRenderer;
+                    if (log == null) return; // The window was closed meanwhile.
+                    if (failed) session.WriteDiagnostics(log);
                 }
             }
-            status.Text = code == 0 ? "Game closed. Ready to play again." : "Game exited with code " + code + ". Open logs for details.";
-            if (code != 0) MessageBox.Show(this, status.Text, "RE:INTEGRAL", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            catch (Exception error) { ShowError(error.Message); }
+            finally
+            {
+                CloseLog();
+                SetBusy(false);
+            }
+            status.Text = failed ? "Game exited with code " + code + "." : "Game closed. Ready to play again.";
+            if (failed) ShowError("The game exited with code " + code + ".\nDetails: " + logPath, MessageBoxIcon.Warning);
         }
 
+        /* Closing the window closes the game and its renderer too. */
         private void ClosingLauncher(object sender, FormClosingEventArgs args)
         {
-            if (game == null && !validating && !mods.Busy) return;
-            args.Cancel = true;
-            MessageBox.Show(this, "Close the game before closing the launcher.", "RE:INTEGRAL");
+            if (validating && stoppingRenderer.IsCompleted)
+            {
+                // Still starting: stop that first. Play closes the window when it has unwound.
+                closeRequested = true;
+                if (godot != null) godot.Cancel();
+                status.Text = "Closing…";
+                args.Cancel = true;
+                return;
+            }
+            timer.Stop();
+            Hide();
+            try { StopGame(); }
+            catch (Exception error) { MessageBox.Show(error.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error); }
         }
 
-        private void ReloadDisplaySettings()
+        private void StopGame()
         {
-            var saved = Settings.Load(settingsPath);
-            DisplaySettings.Assign(activeSettings, DisplaySettings.Values(saved));
-            resolution.Text = saved.Resolution;
-            wide.Checked = saved.Widescreen;
-            fullscreen.Checked = saved.Fullscreen;
-            activeArguments = activeRenderer.Arguments(activeSettings);
+            try
+            {
+                if (game == null) return;
+                try { if (!game.HasExited) game.Kill(); }
+                catch (InvalidOperationException) { } // It exited between the two calls.
+                game.WaitForExit();
+                log.WriteLine("The launcher was closed: game stopped.");
+                game.Dispose();
+                game = null;
+            }
+            finally
+            {
+                StopGodot();
+                stoppingRenderer.Wait();
+                CloseLog();
+            }
         }
-
     }
 }

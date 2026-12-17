@@ -1,5 +1,8 @@
 # Launcher renderer packages
 
+> The VR launcher has no **Graphics** tab: it always uses the Godot renderer in scene mode. The
+> selection described here applies to launcher versions up to 0.3.1.
+
 Select an installed renderer on the launcher's **Graphics** tab, then **Save and play**. The selection is stored as `RendererId` in the existing settings profile. Switching takes effect on the next game session. Saves, disc paths, language packs and visual-mod selections remain in the same profile. Native backends do not load Godot visual ZIPs; the launcher reports that without deleting or disabling those selections.
 
 The launcher discovers `renderer.json` beside itself and in immediate subdirectories of either its `renderers` directory or the profile's `renderers` directory. **Renderer folder** opens the latter; **Refresh** reloads descriptors. Missing saved selections stay visible as unavailable. Duplicate IDs disable all conflicting entries. A missing executable or unsupported schema/API/backend/architecture produces a diagnostic instead of selecting another renderer. Full Godot scene mode additionally requires local prepared content before Play.

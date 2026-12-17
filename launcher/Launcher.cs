@@ -8,62 +8,48 @@ namespace ReIntegral
 {
     public sealed partial class Launcher : Form
     {
+        private const string Title = "PSX VR: Metal Gear Solid";
         private readonly string dataDirectory, settingsPath;
         private readonly TextBox discOne = new TextBox(), discTwo = new TextBox();
-        private readonly TextBox textPack = new TextBox(), voicePack = new TextBox();
-        private readonly ComboBox resolution = new ComboBox(), mantis = new ComboBox();
-        private readonly CheckBox wide = new CheckBox(), fullscreen = new CheckBox();
-        private readonly CheckBox bonus = new CheckBox(), invulnerable = new CheckBox();
-        private readonly CheckBox autoCard = new CheckBox(), overlay = new CheckBox();
-        private readonly CheckBox allWeapons = new CheckBox();
-        private readonly CheckBox fastLoading = new CheckBox(), codecTurbo = new CheckBox();
-        private readonly CheckBox vrMode = new CheckBox(), vrRoomScale = new CheckBox(), vrLens = new CheckBox();
-        private readonly CheckBox vrRecordTas = new CheckBox(), tasOnMonitor = new CheckBox();
-        private readonly CheckBox vrRecordVideo = new CheckBox(), vrRecordVoice = new CheckBox();
+        private readonly ComboBox resolution = new ComboBox(), startLevel = new ComboBox();
         private readonly ComboBox vrMovement = new ComboBox(), vrTurn = new ComboBox();
-        private readonly NumericUpDown vrHeight = new NumericUpDown { Minimum = -50, Maximum = 50, Increment = 1 };
-        private readonly TextBox stage = new TextBox(), frames = new TextBox(), advanced = new TextBox();
+        private readonly CheckBox vrRoomScale = new CheckBox(), allWeapons = new CheckBox();
+        private readonly CheckBox recordVideo = new CheckBox(), recordVoice = new CheckBox();
+        private readonly TrackBar vrHeight = new TrackBar { Minimum = -50, Maximum = 50, TickFrequency = 10, SmallChange = 1, LargeChange = 5 };
+        private readonly Label vrHeightValue = new Label();
+        private readonly TextBox recordFolder = new TextBox();
         private readonly Button play = new Button();
         private readonly Label status = new Label();
         private readonly Timer timer = new Timer();
         private readonly object logLock = new object();
         private readonly TabControl tabs = new TabControl();
         private readonly FileStream instanceLock;
-        private ModsPanel mods;
         private IRendererSession godot;
         private Settings activeSettings;
         private Process game;
         private StreamWriter log;
-        private string activeArguments;
-        private DateTime started;
-        private int rapidRestarts;
-        private bool smoke;
+        private string logPath, activeArguments;
         private bool validating;
 
-        public Launcher(string directory, bool smokeTest, string replayTas = null, bool replayHeadset = false)
+        public Launcher(string directory)
         {
-            pendingReplay = replayTas;
-            pendingReplayHeadset = replayHeadset;
             dataDirectory = directory;
-            smoke = smokeTest;
             Directory.CreateDirectory(dataDirectory);
             Directory.CreateDirectory(Path.Combine(dataDirectory, "logs"));
             instanceLock = new FileStream(Path.Combine(dataDirectory, "launcher.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             settingsPath = Path.Combine(dataDirectory, "settings.xml");
-            Text = "RE:INTEGRAL — " + BuildInfo.Version;
+            Text = Title + " — " + BuildInfo.Version;
             SuspendLayout();
             Font = new Font("Segoe UI", 9F);
             // The layout below is written in 96 DPI pixels and scaled once by
             // WindowFit.ScaleToSystemDpi after it is built.
             AutoScaleMode = AutoScaleMode.None;
-            ClientSize = new Size(720, 632);
+            ClientSize = new Size(720, 560);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             BuildLayout();
             LoadSettings(Settings.Load(settingsPath));
-            mods.Changed += delegate { Guard(SaveMods); };
-            mods.BusyChanged += delegate { play.Enabled = !mods.Busy && game == null && !validating; };
             timer.Interval = 400;
             timer.Tick += TickGame;
             timer.Start();
@@ -72,30 +58,21 @@ namespace ReIntegral
             WindowFit.ScaleToSystemDpi(this);
             ResumeLayout(false);
             Load += delegate { WindowFit.ToWorkingArea(this); };
-            if (pendingReplay != null) Shown += async delegate { await ReplayTas(pendingReplay, !pendingReplayHeadset); };
         }
 
         private void BuildLayout()
         {
             BuildBanner();
-            tabs.SetBounds(16, 188, 688, 365);
+            tabs.SetBounds(16, 188, 688, 312);
             Controls.Add(tabs);
             BuildDisplay();
-            BuildGameplay();
             BuildVr();
-            BuildLanguages();
-            mods = new ModsPanel(dataDirectory, true);
-            Page("Mods").Controls.Add(mods);
-            BuildAdvanced();
-            play.Text = "Save and play";
-            play.SetBounds(550, 564, 154, 34);
+            BuildExtras();
+            play.Text = "Play";
+            play.SetBounds(550, 512, 154, 34);
             play.Click += async delegate { await Play(); };
             Controls.Add(play);
-            AddButton(Controls, "Save settings", 16, 564, delegate { Guard(Save); });
-            AddButton(Controls, "Open logs", 154, 564, delegate { Guard(delegate { OpenFolder("logs"); }); });
-            AddButton(Controls, "Open save folder", 292, 564, delegate { Guard(delegate { OpenFolder(""); }); });
-            var notice = new Label { Text = "Unofficial project; not affiliated with or endorsed by Konami", Left = 16, Top = 607, Width = 688, Height = 20 };
-            Controls.Add(notice);
+            AcceptButton = play;
         }
 
         private TabPage Page(string title)
@@ -105,42 +82,17 @@ namespace ReIntegral
             return page;
         }
 
-        private static void LabelAt(Control parent, string text, int y)
+        private static void LabelAt(Control parent, string text, int y, int width = 500)
         {
-            parent.Controls.Add(new Label { Text = text, Left = 16, Top = y, Width = 640, Height = 24 });
+            parent.Controls.Add(new Label { Text = text, Left = 16, Top = y, Width = width, Height = 24 });
         }
 
-        private static void AddButton(Control.ControlCollection controls, string text, int x, int y, EventHandler action)
+        private static Button AddButton(Control parent, string text, int x, int y, EventHandler action)
         {
             var button = new Button { Text = text, Left = x, Top = y, Width = 130, Height = 34 };
             button.Click += action;
-            controls.Add(button);
-        }
-
-        private void DiscRow(TabPage page, TextBox field, int number, int y)
-        {
-            LabelAt(page, "Integral Japan — Disc " + number + (number == 1 ? " (SLPM-86247)" : " (SLPM-86248)"), y);
-            field.SetBounds(16, y + 27, 505, 26);
-            page.Controls.Add(field);
-            AddButton(page.Controls, "Browse…", 532, y + 23, delegate {
-                using (var dialog = new OpenFileDialog { Filter = "PlayStation disc cues (*.cue)|*.cue", CheckFileExists = true, Title = "Select Integral Disc " + number })
-                    if (dialog.ShowDialog(this) == DialogResult.OK) field.Text = dialog.FileName;
-            });
-        }
-
-        private void BuildDisplay()
-        {
-            var page = Page("Discs and display");
-            DiscRow(page, discOne, 1, 16);
-            DiscRow(page, discTwo, 2, 85);
-            LabelAt(page, "Keep each CUE beside its matching BIN. No extraction or VR disc is needed.", 151);
-            LabelAt(page, "Output resolution", 173);
-            resolution.SetBounds(16, 200, 220, 28);
-            resolution.Items.AddRange(DisplaySettings.Resolutions);
-            page.Controls.Add(resolution);
-            CheckAt(page, wide, "Widescreen (expand the scene view)", 237);
-            CheckAt(page, fullscreen, "Fullscreen", 267);
-            LabelAt(page, "Widescreen uses the selected resolution's aspect. Turn it off for original 4:3.", 297);
+            parent.Controls.Add(button);
+            return button;
         }
 
         private static void CheckAt(Control parent, CheckBox field, string text, int y)
@@ -150,153 +102,109 @@ namespace ReIntegral
             parent.Controls.Add(field);
         }
 
-        private void BuildGameplay()
+        private static void ChoiceAt(Control parent, ComboBox field, int y, int width, params object[] choices)
         {
-            var page = Page("Gameplay");
-            CheckAt(page, bonus, "Start with Stealth Camouflage and Bandana", 18);
-            CheckAt(page, invulnerable, "Invulnerability (testing; scripted deaths still apply)", 58);
-            CheckAt(page, autoCard, "Use owned access cards without equipping them", 98);
-            CheckAt(page, fastLoading, "Faster map loading (experimental)", 138);
-            LabelAt(page, "Psycho Mantis memory reading: off, random, or a numeric seed", 185);
-            mantis.SetBounds(16, 214, 280, 28);
-            mantis.Items.AddRange(new object[] { "off", "random" });
-            page.Controls.Add(mantis);
-            CheckAt(page, codecTurbo, "Hold Triangle to fast-forward Codec dialogue", 295);
-            LabelAt(page, "Bonus items persist in ordinary saves. Other options apply to this launch.", 335);
+            field.DropDownStyle = ComboBoxStyle.DropDownList;
+            field.Items.AddRange(choices);
+            field.SetBounds(16, y, width, 28);
+            parent.Controls.Add(field);
+        }
+
+        private void DiscRow(TabPage page, TextBox field, int number, int y)
+        {
+            LabelAt(page, "Integral Japan — Disc " + number + (number == 1 ? " (SLPM-86247)" : " (SLPM-86248)"), y);
+            field.SetBounds(16, y + 27, 505, 26);
+            page.Controls.Add(field);
+            AddButton(page, "Browse…", 532, y + 23, delegate {
+                using (var dialog = new OpenFileDialog { Filter = DiscFilter, CheckFileExists = true, Title = "Select Integral Disc " + number })
+                    if (dialog.ShowDialog(this) == DialogResult.OK) field.Text = dialog.FileName;
+            });
+        }
+
+        private const string DiscFilter = "PlayStation disc images (*.cue;*.bin;*.img;*.iso;*.mdf)|*.cue;*.bin;*.img;*.iso;*.mdf|All files (*.*)|*.*";
+
+        private void BuildDisplay()
+        {
+            var page = Page("Discs and display");
+            DiscRow(page, discOne, 1, 16);
+            DiscRow(page, discTwo, 2, 85);
+            LabelAt(page, "CUE/BIN, BIN, IMG or ISO (raw, 2352 bytes per sector). Keep a CUE beside its BIN.", 151);
+            LabelAt(page, "Output resolution", 185);
+            resolution.SetBounds(16, 212, 220, 28);
+            resolution.Items.AddRange(DisplaySettings.Resolutions);
+            page.Controls.Add(resolution);
         }
 
         private void BuildVr()
         {
             var page = Page("VR");
-            CheckAt(page, vrMode, "VR mode (OpenXR headset, Godot renderer; first person with 6DoF head tracking)", 18);
-            LabelAt(page, "Start your OpenXR runtime first (SteamVR, Meta Quest Link/Air Link, Virtual Desktop, WMR).", 50);
-            LabelAt(page, "Left stick walks towards", 92);
-            vrMovement.DropDownStyle = ComboBoxStyle.DropDownList;
-            vrMovement.Items.AddRange(new object[] { "head", "controller" });
-            vrMovement.SetBounds(16, 119, 220, 28);
-            page.Controls.Add(vrMovement);
-            LabelAt(page, "Right stick turning", 160);
-            vrTurn.DropDownStyle = ComboBoxStyle.DropDownList;
-            vrTurn.Items.AddRange(new object[] { "smooth", "snap" });
-            vrTurn.SetBounds(16, 187, 220, 28);
-            page.Controls.Add(vrTurn);
-            page.Controls.Add(new Label { Text = "Height adjustment (cm): raise it if your feet sink into the floor", Left = 280, Top = 92, Width = 380, Height = 24 });
-            vrHeight.SetBounds(280, 119, 100, 28);
+            LabelAt(page, "Start your OpenXR runtime first (SteamVR, Meta Quest Link/Air Link, Virtual Desktop, WMR).", 16, 640);
+            LabelAt(page, "Left stick walks towards", 56, 260);
+            ChoiceAt(page, vrMovement, 83, 220, "head", "controller");
+            LabelAt(page, "Right stick turning", 128, 260);
+            ChoiceAt(page, vrTurn, 155, 220, "smooth", "snap");
+            vrHeightValue.SetBounds(300, 56, 340, 24);
+            page.Controls.Add(vrHeightValue);
+            vrHeight.SetBounds(292, 80, 340, 45);
+            vrHeight.ValueChanged += delegate { ShowHeight(); };
             page.Controls.Add(vrHeight);
-            LabelAt(page, "Right stick click recentres. Menus, Codec and cutscenes appear on a virtual screen.", 232);
-            LabelAt(page, "Fist punches. A wall, B drops the magazine, X crouch, Y Codec, left menu button Start.", 262);
-            LabelAt(page, "Grip holds, trigger uses/fires. Backpack behind you, radar on the chest, holsters on the hips.", 292);
-            CheckAt(page, vrRoomScale, "Room-scale: Snake follows you when you step physically", 318);
-            CheckAt(page, vrLens, "Physical lenses: binoculars and PSG1 show the view in their own lens (no cinema screen)", 344);
-            CheckAt(page, vrRecordTas, "Record TAS: save this session's controls and VR movements to a .tas file", 384);
-            CheckAt(page, tasOnMonitor, "Replay TAS on the monitor (no headset needed)", 412);
-            AddButton(page.Controls, "Replay TAS…", 16, 444, delegate {
-                using (var dialog = new OpenFileDialog { Filter = "TAS recordings (*.tas)|*.tas", CheckFileExists = true,
-                    Title = "Replay a TAS recording", InitialDirectory = TasSession.Folder(dataDirectory) })
-                    if (dialog.ShowDialog(this) == DialogResult.OK) { var unused = ReplayTas(dialog.FileName, tasOnMonitor.Checked); }
+            vrHeight.BackColor = SystemColors.Window;
+            ShowHeight();
+            CheckAt(page, vrRoomScale, "Room-scale: Snake follows you when you step physically", 206);
+        }
+
+        private void ShowHeight()
+        {
+            vrHeightValue.Text = "Height adjustment: " + vrHeight.Value.ToString("+0;-0;0") + " cm";
+        }
+
+        private void BuildExtras()
+        {
+            var page = Page("Extras");
+            CheckAt(page, allWeapons, "All Weapons and Items", 14);
+            LabelAt(page, "Start Level", 50);
+            startLevel.MaxDropDownItems = 20;
+            ChoiceAt(page, startLevel, 75, 505, StageList.Entries);
+            CheckAt(page, recordVideo, "Record gameplay", 118);
+            CheckAt(page, recordVoice, "Record my voice too", 148);
+            recordVideo.CheckedChanged += delegate { recordVoice.Enabled = recordVideo.Checked; };
+            LabelAt(page, "Save recordings in", 184);
+            recordFolder.SetBounds(16, 211, 505, 26);
+            page.Controls.Add(recordFolder);
+            AddButton(page, "Browse…", 532, 207, delegate {
+                using (var dialog = new FolderBrowserDialog { Description = "Choose where gameplay recordings are saved",
+                    SelectedPath = Directory.Exists(recordFolder.Text) ? recordFolder.Text : Path.GetDirectoryName(GameLaunch.DefaultRecordFolder()) })
+                    if (dialog.ShowDialog(this) == DialogResult.OK) recordFolder.Text = dialog.SelectedPath;
             });
-            AddButton(page.Controls, "TAS folder", 158, 444, delegate {
-                Directory.CreateDirectory(TasSession.Folder(dataDirectory));
-                Guard(delegate { OpenFolder("tas"); });
-            });
-            LabelAt(page, "Recordings start at boot. A replay plays itself, then gives you the controls back.", 484);
-            CheckAt(page, vrRecordVideo, "Record gameplay (video + game audio, 5-minute MP4 files in Videos/RE-INTEGRAL)", 520);
-            CheckAt(page, vrRecordVoice, "Record my voice too (microphone, separate WAV file beside each MP4)", 548);
-        }
-
-        private void BuildAdvanced()
-        {
-            var page = Page("Developer options");
-            CheckAt(page, overlay, "Show debug overlay", 12);
-            overlay.Width = 290;
-            CheckAt(page, allWeapons, "All weapons and items, full ammunition (refilled each stage)", 12);
-            allWeapons.SetBounds(320, 12, 340, 26);
-            LabelAt(page, "Startup stage (normally title)                 Frame limit (0 = unlimited)", 52);
-            stage.SetBounds(16, 80, 260, 26);
-            frames.SetBounds(320, 80, 260, 26);
-            page.Controls.Add(stage);
-            page.Controls.Add(frames);
-            LabelAt(page, "Additional engine arguments (applied after the options above)", 124);
-            advanced.SetBounds(16, 155, 646, 82);
-            advanced.Multiline = true;
-            advanced.ScrollBars = ScrollBars.Vertical;
-            page.Controls.Add(advanced);
-            AddButton(page.Controls, "Show command", 16, 252, delegate { Guard(ShowCommand); });
-            AddButton(page.Controls, "Argument help", 160, 252, delegate { Guard(ShowHelp); });
-            LabelAt(page, "Quote paths containing spaces. Direct stage entry does not set campaign state.", 297);
-        }
-
-        private void LanguageRow(TabPage page, TextBox field, string label, int y)
-        {
-            LabelAt(page, label, y);
-            field.SetBounds(16, y + 27, 505, 26);
-            page.Controls.Add(field);
-            AddButton(page.Controls, "Browse…", 532, y + 23, delegate {
-                using (var dialog = new OpenFileDialog { Filter = "Language packs (*.mgslang)|*.mgslang", CheckFileExists = true })
-                    if (dialog.ShowDialog(this) == DialogResult.OK) field.Text = dialog.FileName;
-            });
-        }
-
-        private void BuildLanguages()
-        {
-            var page = Page("Languages");
-            LanguageRow(page, textPack, "Text pack — inventory and matched dialogue", 16);
-            LanguageRow(page, voicePack, "Speech pack — voices with their timed subtitles", 94);
-            LabelAt(page, "Leave a field empty to use Integral. Packs are imported from your own discs.", 180);
-            LabelAt(page, "Coverage is partial: unmatched dialogue and movies retain Integral English.", 216);
-            LabelAt(page, "Integral stages, models and game scripts remain in use.", 252);
-            AddButton(page.Controls, "Use Integral", 16, 282, delegate { textPack.Clear(); voicePack.Clear(); });
-            AddButton(page.Controls, "Import from discs…", 164, 282, delegate { Guard(ImportLanguage); });
-        }
-
-        private void ImportLanguage()
-        {
-            using (var dialog = new LanguageImportDialog(dataDirectory, discOne.Text, discTwo.Text))
-            {
-                if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                textPack.Text = dialog.PackPath;
-                voicePack.Text = dialog.PackPath;
-                Save();
-                status.Text = "Language imported and selected for text and speech.";
-            }
         }
 
         private void LoadSettings(Settings value)
         {
             discOne.Text = value.DiscOne; discTwo.Text = value.DiscTwo;
-            textPack.Text = value.TextPack; voicePack.Text = value.VoicePack;
-            resolution.Text = value.Resolution; wide.Checked = value.Widescreen;
-            fullscreen.Checked = value.Fullscreen; bonus.Checked = value.BonusItems;
-            invulnerable.Checked = value.Invulnerable; autoCard.Checked = value.AutoCard;
-            fastLoading.Checked = value.FastLoading; codecTurbo.Checked = value.CodecTurbo;
-            vrMode.Checked = value.VrMode; vrRoomScale.Checked = value.VrRoomScale; vrLens.Checked = value.VrPhysicalLenses;
-            vrRecordTas.Checked = value.VrRecordTas; tasOnMonitor.Checked = value.TasReplayOnMonitor;
-            vrRecordVideo.Checked = value.VrRecordVideo;
-            vrRecordVoice.Checked = value.VrRecordVoice;
+            resolution.Text = value.Resolution;
+            vrRoomScale.Checked = value.VrRoomScale;
             vrHeight.Value = Math.Max(vrHeight.Minimum, Math.Min(vrHeight.Maximum, value.VrHeightCm));
             vrMovement.SelectedItem = value.VrMovement == "controller" ? "controller" : "head";
             vrTurn.SelectedItem = value.VrTurn == "snap" ? "snap" : "smooth";
-            overlay.Checked = value.DebugOverlay; allWeapons.Checked = value.AllWeapons; mantis.Text = value.MantisMemory;
-            stage.Text = value.Stage; frames.Text = value.Frames; advanced.Text = value.Advanced;
-            mods.LoadMods(value.Mods);
+            allWeapons.Checked = value.AllWeapons;
+            startLevel.SelectedItem = StageList.Find(value.Stage);
+            recordVideo.Checked = value.VrRecordVideo;
+            recordVoice.Checked = value.VrRecordVoice;
+            recordVoice.Enabled = recordVideo.Checked;
+            recordFolder.Text = String.IsNullOrWhiteSpace(value.VrRecordFolder) ? GameLaunch.DefaultRecordFolder() : value.VrRecordFolder;
             LoadRenderers();
         }
 
         private Settings ReadSettings()
         {
+            string folder = AbsolutePath(recordFolder.Text);
+            if (String.Equals(folder, GameLaunch.DefaultRecordFolder(), StringComparison.OrdinalIgnoreCase)) folder = "";
             var settings = new Settings { DiscOne = AbsolutePath(discOne.Text), DiscTwo = AbsolutePath(discTwo.Text),
-                TextPack = AbsolutePath(textPack.Text), VoicePack = AbsolutePath(voicePack.Text),
-                Resolution = resolution.Text.Trim(), Widescreen = wide.Checked, Fullscreen = fullscreen.Checked,
-                BonusItems = bonus.Checked, Invulnerable = invulnerable.Checked, AutoCard = autoCard.Checked,
-                FastLoading = fastLoading.Checked, CodecTurbo = codecTurbo.Checked,
-                VrMode = vrMode.Checked, VrRoomScale = vrRoomScale.Checked, VrPhysicalLenses = vrLens.Checked,
-                VrRecordTas = vrRecordTas.Checked, TasReplayOnMonitor = tasOnMonitor.Checked,
-                VrRecordVideo = vrRecordVideo.Checked, VrRecordVoice = vrRecordVoice.Checked, VrHeightCm = (int)vrHeight.Value, VrMovement = (string)vrMovement.SelectedItem ?? "head",
-                VrTurn = (string)vrTurn.SelectedItem ?? "smooth",
-                DebugOverlay = overlay.Checked, AllWeapons = allWeapons.Checked, MantisMemory = mantis.Text.Trim(), Stage = stage.Text.Trim(),
-                Frames = frames.Text.Trim(), Advanced = advanced.Text.Replace("\r", " ").Replace("\n", " "),
-                Mods = mods.ReadMods() };
-            ApplyFixedGraphics(settings, SelectedRenderer);
+                Resolution = resolution.Text.Trim(), VrRoomScale = vrRoomScale.Checked, VrHeightCm = vrHeight.Value,
+                VrMovement = (string)vrMovement.SelectedItem, VrTurn = (string)vrTurn.SelectedItem,
+                AllWeapons = allWeapons.Checked, Stage = ((StageEntry)startLevel.SelectedItem).Id,
+                VrRecordVideo = recordVideo.Checked, VrRecordVoice = recordVoice.Checked, VrRecordFolder = folder };
+            ApplyFixedValues(settings, SelectedRenderer);
             return settings;
         }
 
@@ -305,49 +213,9 @@ namespace ReIntegral
             return String.IsNullOrWhiteSpace(value) ? "" : Path.GetFullPath(value.Trim());
         }
 
-        private void Save()
+        private void ShowError(string message, MessageBoxIcon icon = MessageBoxIcon.Error)
         {
-            var settings = ReadSettings();
-            SelectedRenderer.Arguments(settings);
-            settings.Save(settingsPath);
-            status.Text = "Settings saved in " + dataDirectory;
-        }
-
-        private void SaveMods()
-        {
-            var settings = Settings.Load(settingsPath);
-            settings.Mods = mods.ReadMods();
-            settings.Save(settingsPath);
-        }
-
-        private void ShowCommand()
-        {
-            SelectedRenderer.RequireAvailable();
-            MessageBox.Show(this, GameLaunch.Quote(SelectedRenderer.Executable) + " " + SelectedRenderer.Arguments(ReadSettings()), "Launch command");
-        }
-
-        private void ShowHelp()
-        {
-            SelectedRenderer.RequireAvailable();
-            using (var process = Process.Start(GameLaunch.StartInfo(SelectedRenderer.Executable, "--help", dataDirectory)))
-            {
-                string help = process.StandardOutput.ReadToEnd();
-                string error = process.StandardError.ReadToEnd();
-                process.WaitForExit();
-                if (process.ExitCode != 0) throw new IOException(error);
-                MessageBox.Show(this, help, "Engine arguments");
-            }
-        }
-
-        private void OpenFolder(string name)
-        {
-            Process.Start(new ProcessStartInfo(Path.Combine(dataDirectory, name)) { UseShellExecute = true });
-        }
-
-        private void Guard(Action action)
-        {
-            try { action(); }
-            catch (Exception error) { MessageBox.Show(this, error.Message, "RE:INTEGRAL", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            MessageBox.Show(this, message, Title, MessageBoxButtons.OK, icon);
         }
     }
 
@@ -392,30 +260,15 @@ namespace ReIntegral
             Application.SetCompatibleTextRenderingDefault(false);
             try
             {
+                if (args.Length != 0) throw new ArgumentException("Start RE-INTEGRAL.exe without arguments.");
                 string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RE-INTEGRAL");
-                bool smoke = args.Length == 3 && args[0] == "--smoke-ui" && args[1] == "--data-dir";
-                string replay = null;
-                bool headset = false;
-                if (smoke) data = Path.GetFullPath(args[2]);
-                else if (args.Length >= 2 && args[0] == "--replay-tas")
-                {
-                    // RE-INTEGRAL.exe --replay-tas <file.tas> [--headset] [--data-dir <folder>]
-                    replay = Path.GetFullPath(args[1]);
-                    for (int index = 2; index < args.Length; ++index)
-                    {
-                        if (args[index] == "--headset") headset = true;
-                        else if (args[index] == "--data-dir" && index + 1 < args.Length) data = Path.GetFullPath(args[++index]);
-                        else throw new ArgumentException("Usage: RE-INTEGRAL.exe --replay-tas <file.tas> [--headset] [--data-dir <folder>]");
-                    }
-                }
-                else if (args.Length != 0) throw new ArgumentException("Launch RE-INTEGRAL.exe without arguments to configure the game.");
-                using (var launcher = new Launcher(data, smoke, replay, headset)) Application.Run(launcher);
+                using (var launcher = new Launcher(data)) Application.Run(launcher);
                 return 0;
             }
             catch (Exception error)
             {
                 MessageBox.Show(error.Message + "\n\nClose any other launcher instance. If settings.xml is damaged, move it aside and try again.",
-                    "RE:INTEGRAL startup", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    "PSX VR: Metal Gear Solid", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }
         }

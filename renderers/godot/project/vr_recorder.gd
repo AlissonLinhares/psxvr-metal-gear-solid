@@ -1,8 +1,8 @@
 extends Node
 ## Launcher option "Record gameplay" (MGS_VR_RECORD=1): the whole VR session is recorded
 ## with the game audio, in 5-minute MP4 files ("<MGS_VR_RECORD_DIR>/MGS VR <date time>.mp4",
-## default Videos\RE-INTEGRAL). Nothing to press: it starts with the game and stops when the
-## game closes.
+## the folder chosen in the launcher, default Videos\MGS). Nothing to press: it starts with
+## the game and stops when the game closes.
 ##
 ## A camera on the left eye renders exactly what that eye sees (world, hands, guns, the
 ## cinema screen in menus and cutscenes): the eye's own pose and its own (asymmetric, nearly
@@ -105,7 +105,7 @@ class Part extends RefCounted:
 func setup(world: World3D) -> void:
 	name = "Recorder"
 	if not enabled: return
-	if directory.is_empty(): directory = OS.get_system_dir(OS.SYSTEM_DIR_MOVIES).path_join("RE-INTEGRAL")
+	if directory.is_empty(): directory = OS.get_system_dir(OS.SYSTEM_DIR_MOVIES).path_join("MGS")
 	DirAccess.make_dir_recursive_absolute(directory)
 	viewport.name = "RecorderViewport"
 	viewport.size = size

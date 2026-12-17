@@ -18,5 +18,5 @@ Steps, stage/location and launcher options needed to reproduce:
 
 ### Logs
 
-Attach the relevant log from the launcher's **Open logs** button. Review local
+Attach the relevant log from `%LOCALAPPDATA%\RE-INTEGRAL\logs`. Review local
 paths before sharing. Do not attach disc images or extracted game content.

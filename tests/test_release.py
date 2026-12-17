@@ -52,7 +52,7 @@ def check_discs(executable: Path, directory: Path):
     run_engine(executable, ["--check-disc", "1", str(paths[0])], directory, 2)
 
 
-def check_package(package: Path, ui: bool):
+def check_package(package: Path):
     with tempfile.TemporaryDirectory(prefix="reintegral package ü ") as temporary:
         directory = Path(temporary)
         with zipfile.ZipFile(package) as archive:
@@ -79,17 +79,6 @@ def check_package(package: Path, ui: bool):
         run_engine(executable, ["--help"], directory)
         check_discs(executable, directory)
         check_importer(executable.parent, directory)
-        if ui:
-            subprocess.run(
-                [
-                    str(executable.with_name("RE-INTEGRAL.exe")),
-                    "--smoke-ui",
-                    "--data-dir",
-                    str(directory / "profile ü 日本語"),
-                ],
-                check=True,
-                timeout=20,
-            )
     print(
         "Player package: version, Unicode paths, both discs, wrong discs, missing image, and read-only checks passed."
     )
@@ -173,6 +162,5 @@ def check_importer(application: Path, directory: Path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
-    parser.add_argument("--ui", action="store_true")
     options = parser.parse_args()
-    check_package(options.package.resolve(), options.ui)
+    check_package(options.package.resolve())

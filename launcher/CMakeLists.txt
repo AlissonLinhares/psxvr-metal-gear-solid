@@ -34,30 +34,29 @@ set(launcher_sources "${CMAKE_CURRENT_SOURCE_DIR}/Launcher.cs"
     "${CMAKE_CURRENT_SOURCE_DIR}/Settings.cs" "${CMAKE_CURRENT_SOURCE_DIR}/GameLaunch.cs"
     "${CMAKE_CURRENT_SOURCE_DIR}/DisplaySettings.cs" "${CMAKE_CURRENT_SOURCE_DIR}/SettingsRegistry.cs"
     "${CMAKE_CURRENT_SOURCE_DIR}/SettingsBridge.cs"
-    "${CMAKE_CURRENT_SOURCE_DIR}/LanguageImport.cs" "${CMAKE_CURRENT_SOURCE_DIR}/LanguageImportDialog.cs"
-    "${CMAKE_CURRENT_SOURCE_DIR}/ModPackage.cs" "${CMAKE_CURRENT_SOURCE_DIR}/ModsPanel.cs"
-    "${CMAKE_CURRENT_SOURCE_DIR}/GodotProject.cs" "${CMAKE_CURRENT_SOURCE_DIR}/GodotSession.cs" "${CMAKE_CURRENT_SOURCE_DIR}/TasSession.cs"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ModPackage.cs" "${CMAKE_CURRENT_SOURCE_DIR}/StageList.cs"
+    "${CMAKE_CURRENT_SOURCE_DIR}/GodotProject.cs" "${CMAKE_CURRENT_SOURCE_DIR}/GodotSession.cs"
     "${CMAKE_CURRENT_BINARY_DIR}/BuildInfo.cs")
 set(launcher_output "${CMAKE_BINARY_DIR}/RE-INTEGRAL.exe")
 file(TO_NATIVE_PATH "${launcher_output}" launcher_native_output)
 file(TO_NATIVE_PATH "${CMAKE_CURRENT_BINARY_DIR}/BuildInfo.cs" launcher_build_info)
-file(TO_NATIVE_PATH "${PROJECT_SOURCE_DIR}/assets/branding/re-integral-logo.png" launcher_logo)
+file(TO_NATIVE_PATH "${PROJECT_SOURCE_DIR}/assets/branding/psx-vr-logo.png" launcher_logo)
 add_custom_command(OUTPUT "${launcher_output}"
     COMMAND "${MGS_CSC}" /nologo /target:winexe /platform:x86 /optimize+
         /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Xml.dll
         /reference:System.IO.Compression.dll /reference:System.Web.Extensions.dll
         /win32manifest:app.manifest "/resource:${launcher_logo},logo.png"
-        "/out:${launcher_native_output}" Launcher.cs Launcher.Game.cs Launcher.Renderers.cs RendererPackage.cs RendererCatalog.cs PresentationContract.cs PresentationSession.cs RendererSession.cs Settings.cs GameLaunch.cs LanguageImport.cs LanguageImportDialog.cs
-        ModPackage.cs ModsPanel.cs GodotProject.cs GodotSession.cs TasSession.cs Launcher.Progress.cs StartupProgress.cs DisplaySettings.cs SettingsRegistry.cs SettingsBridge.cs "${launcher_build_info}"
-    DEPENDS ${launcher_sources} app.manifest "${PROJECT_SOURCE_DIR}/assets/branding/re-integral-logo.png"
+        "/out:${launcher_native_output}" Launcher.cs Launcher.Game.cs Launcher.Renderers.cs RendererPackage.cs RendererCatalog.cs PresentationContract.cs PresentationSession.cs RendererSession.cs Settings.cs StageList.cs GameLaunch.cs
+        ModPackage.cs GodotProject.cs GodotSession.cs Launcher.Progress.cs StartupProgress.cs DisplaySettings.cs SettingsRegistry.cs SettingsBridge.cs "${launcher_build_info}"
+    DEPENDS ${launcher_sources} app.manifest "${PROJECT_SOURCE_DIR}/assets/branding/psx-vr-logo.png"
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
 add_custom_target(reintegral_launcher ALL DEPENDS "${launcher_output}")
 set(settings_host_output "${CMAKE_BINARY_DIR}/settings-host.exe")
 file(TO_NATIVE_PATH "${settings_host_output}" settings_host_native_output)
 add_custom_command(OUTPUT "${settings_host_output}"
     COMMAND "${MGS_CSC}" /nologo /target:exe /platform:x86 /optimize+ /reference:System.Xml.dll /reference:System.Web.Extensions.dll
-        "/out:${settings_host_native_output}" SettingsHost.cs Settings.cs DisplaySettings.cs SettingsRegistry.cs SettingsBridge.cs
-    DEPENDS SettingsHost.cs Settings.cs DisplaySettings.cs SettingsRegistry.cs SettingsBridge.cs
+        "/out:${settings_host_native_output}" SettingsHost.cs Settings.cs StageList.cs DisplaySettings.cs SettingsRegistry.cs SettingsBridge.cs
+    DEPENDS SettingsHost.cs Settings.cs StageList.cs DisplaySettings.cs SettingsRegistry.cs SettingsBridge.cs
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
 add_custom_target(reintegral_settings_host ALL DEPENDS "${settings_host_output}")
 add_dependencies(reintegral_launcher reintegral_settings_host)
@@ -99,13 +98,22 @@ if(BUILD_TESTING)
         DEPENDS "${PROJECT_SOURCE_DIR}/tests/presentation_session.cs" "${launcher_output}" VERBATIM)
     add_custom_target(presentation_session_tests ALL DEPENDS "${presentation_test_output}")
     add_test(NAME presentation_readiness COMMAND "${presentation_test_output}")
+    set(ui_test_output "${CMAKE_BINARY_DIR}/reintegral_ui_tests.exe")
+    file(TO_NATIVE_PATH "${ui_test_output}" ui_test_native_output)
+    file(TO_NATIVE_PATH "${PROJECT_SOURCE_DIR}/tests/launcher_ui.cs" ui_test_source)
+    add_custom_command(OUTPUT "${ui_test_output}"
+        COMMAND "${MGS_CSC}" /nologo /target:exe /platform:x86 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll
+            /reference:System.Web.Extensions.dll "/reference:${launcher_native_output}" "/out:${ui_test_native_output}" "${ui_test_source}"
+        DEPENDS "${PROJECT_SOURCE_DIR}/tests/launcher_ui.cs" "${launcher_output}" VERBATIM)
+    add_custom_target(reintegral_ui_tests ALL DEPENDS "${ui_test_output}")
+    add_test(NAME launcher_ui COMMAND "${ui_test_output}" "${PROJECT_SOURCE_DIR}/config/stages.json")
     set(renderer_test_output "${CMAKE_BINARY_DIR}/reintegral_renderer_tests.exe")
     file(TO_NATIVE_PATH "${renderer_test_output}" renderer_test_native_output)
     file(TO_NATIVE_PATH "${PROJECT_SOURCE_DIR}/tests/launcher_renderers.cs" renderer_test_source)
     add_custom_command(OUTPUT "${renderer_test_output}"
         COMMAND "${MGS_CSC}" /nologo /target:exe /platform:x86 /reference:System.Xml.dll /reference:System.Web.Extensions.dll
-            "/out:${renderer_test_native_output}" "${renderer_test_source}" Settings.cs GameLaunch.cs DisplaySettings.cs RendererPackage.cs RendererCatalog.cs PresentationContract.cs
-        DEPENDS "${PROJECT_SOURCE_DIR}/tests/launcher_renderers.cs" Settings.cs GameLaunch.cs DisplaySettings.cs RendererPackage.cs RendererCatalog.cs PresentationContract.cs
+            "/out:${renderer_test_native_output}" "${renderer_test_source}" Settings.cs StageList.cs GameLaunch.cs DisplaySettings.cs RendererPackage.cs RendererCatalog.cs PresentationContract.cs
+        DEPENDS "${PROJECT_SOURCE_DIR}/tests/launcher_renderers.cs" Settings.cs StageList.cs GameLaunch.cs DisplaySettings.cs RendererPackage.cs RendererCatalog.cs PresentationContract.cs
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
     add_custom_target(reintegral_renderer_tests ALL DEPENDS "${renderer_test_output}")
     add_test(NAME launcher_renderers COMMAND "${renderer_test_output}")
@@ -114,29 +122,19 @@ if(BUILD_TESTING)
     file(TO_NATIVE_PATH "${PROJECT_SOURCE_DIR}/tests/launcher_settings.cs" test_native_source)
     add_custom_command(OUTPUT "${test_output}"
         COMMAND "${MGS_CSC}" /nologo /target:exe /platform:x86 /reference:System.Xml.dll
-            "/out:${test_native_output}" "${test_native_source}" Settings.cs GameLaunch.cs DisplaySettings.cs
-        DEPENDS "${PROJECT_SOURCE_DIR}/tests/launcher_settings.cs" Settings.cs GameLaunch.cs DisplaySettings.cs
+            "/out:${test_native_output}" "${test_native_source}" Settings.cs StageList.cs GameLaunch.cs DisplaySettings.cs
+        DEPENDS "${PROJECT_SOURCE_DIR}/tests/launcher_settings.cs" Settings.cs StageList.cs GameLaunch.cs DisplaySettings.cs
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
     add_custom_target(reintegral_launcher_tests ALL DEPENDS "${test_output}")
     add_test(NAME launcher_settings COMMAND "${test_output}")
-    set(import_test_output "${CMAKE_BINARY_DIR}/reintegral_import_tests.exe")
-    file(TO_NATIVE_PATH "${import_test_output}" import_test_native_output)
-    file(TO_NATIVE_PATH "${PROJECT_SOURCE_DIR}/tests/launcher_import.cs" import_test_source)
-    add_custom_command(OUTPUT "${import_test_output}"
-        COMMAND "${MGS_CSC}" /nologo /target:exe /platform:x86 /reference:System.Xml.dll
-            "/out:${import_test_native_output}" "${import_test_source}" LanguageImport.cs GameLaunch.cs Settings.cs DisplaySettings.cs
-        DEPENDS "${PROJECT_SOURCE_DIR}/tests/launcher_import.cs" LanguageImport.cs GameLaunch.cs Settings.cs DisplaySettings.cs
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
-    add_custom_target(reintegral_import_tests ALL DEPENDS "${import_test_output}")
-    add_test(NAME launcher_import COMMAND "${import_test_output}")
     set(mod_test_output "${CMAKE_BINARY_DIR}/reintegral_mod_tests.exe")
     file(TO_NATIVE_PATH "${mod_test_output}" mod_test_native_output)
     file(TO_NATIVE_PATH "${PROJECT_SOURCE_DIR}/tests/launcher_mods.cs" mod_test_source)
     add_custom_command(OUTPUT "${mod_test_output}"
         COMMAND "${MGS_CSC}" /nologo /target:exe /platform:x86 /reference:System.Xml.dll
             /reference:System.IO.Compression.dll /reference:System.Web.Extensions.dll
-            "/out:${mod_test_native_output}" "${mod_test_source}" Settings.cs ModPackage.cs GodotProject.cs GodotSession.cs StartupProgress.cs RendererSession.cs GameLaunch.cs DisplaySettings.cs SettingsRegistry.cs SettingsBridge.cs
-        DEPENDS "${PROJECT_SOURCE_DIR}/tests/launcher_mods.cs" Settings.cs ModPackage.cs GodotProject.cs GodotSession.cs StartupProgress.cs RendererSession.cs GameLaunch.cs DisplaySettings.cs SettingsRegistry.cs SettingsBridge.cs
+            "/out:${mod_test_native_output}" "${mod_test_source}" Settings.cs StageList.cs ModPackage.cs GodotProject.cs GodotSession.cs StartupProgress.cs RendererSession.cs GameLaunch.cs DisplaySettings.cs
+        DEPENDS "${PROJECT_SOURCE_DIR}/tests/launcher_mods.cs" Settings.cs StageList.cs ModPackage.cs GodotProject.cs GodotSession.cs StartupProgress.cs RendererSession.cs GameLaunch.cs DisplaySettings.cs
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
     add_custom_target(reintegral_mod_tests ALL DEPENDS "${mod_test_output}")
     add_test(NAME launcher_mods COMMAND "${mod_test_output}")
@@ -145,8 +143,8 @@ if(BUILD_TESTING)
     file(TO_NATIVE_PATH "${PROJECT_SOURCE_DIR}/tests/launcher_settings_registry.cs" registry_test_source)
     add_custom_command(OUTPUT "${registry_test_output}"
         COMMAND "${MGS_CSC}" /nologo /target:exe /platform:x86 /reference:System.Xml.dll /reference:System.Web.Extensions.dll
-            "/out:${registry_test_native_output}" "${registry_test_source}" Settings.cs GameLaunch.cs DisplaySettings.cs SettingsRegistry.cs SettingsBridge.cs
-        DEPENDS "${PROJECT_SOURCE_DIR}/tests/launcher_settings_registry.cs" Settings.cs GameLaunch.cs DisplaySettings.cs SettingsRegistry.cs SettingsBridge.cs
+            "/out:${registry_test_native_output}" "${registry_test_source}" Settings.cs StageList.cs GameLaunch.cs DisplaySettings.cs SettingsRegistry.cs SettingsBridge.cs
+        DEPENDS "${PROJECT_SOURCE_DIR}/tests/launcher_settings_registry.cs" Settings.cs StageList.cs GameLaunch.cs DisplaySettings.cs SettingsRegistry.cs SettingsBridge.cs
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
     add_custom_target(reintegral_settings_registry_tests ALL DEPENDS "${registry_test_output}")
     add_test(NAME launcher_settings_registry COMMAND "${registry_test_output}")

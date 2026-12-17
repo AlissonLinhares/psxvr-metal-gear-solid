@@ -42,39 +42,31 @@ internal static class LauncherSettingsTest
     {
         string path = Path.Combine(directory, "settings.xml");
         var value = Settings.Load(path);
-        Require(!value.Invulnerable && !value.BonusItems && !value.AutoCard, "Gameplay aids must default off");
-        Require(value.CodecTurbo, "Codec fast advance must default on in the user launcher");
-        Require(!value.FastLoading, "Experimental fast loading must default off");
+        Require(value.Stage == "title" && !value.AllWeapons && !value.VrRecordVideo && !value.VrRecordVoice, "Extras must default off");
+        Require(value.VrHeightCm == 0 && value.VrRoomScale && value.VrPhysicalLenses, "VR defaults changed");
+        Require(GameLaunch.RecordFolder(value) == GameLaunch.DefaultRecordFolder() &&
+            Path.GetFileName(GameLaunch.DefaultRecordFolder()) == "MGS", "Recordings must default to the MGS videos folder");
         Require(!value.GodotLegacyRendering, "Godot must default to full scene rendering");
         Require(value.GodotSharpText, "Godot must default to sharp text");
         Require(!value.TextureCorrection && !value.GeometryPrecision && !value.DepthBuffer,
             "Experimental graphics must default off");
         value.DiscOne = "C:\\日本語\\disc 1.cue";
-        value.TextPack = "C:\\my languages\\german.mgslang";
-        value.VoicePack = "C:\\my languages\\english.mgslang";
-        value.Advanced = "--mods-root \"C:\\my mods\"";
+        value.Stage = "s13a";
+        value.VrRecordFolder = "D:\\my videos";
         value.Save(path);
         value.Fullscreen = true;
         value.GodotLegacyRendering = true;
         value.GodotSharpText = false;
-        value.FastLoading = true;
-        value.CodecTurbo = false;
         value.TextureCorrection = value.GeometryPrecision = value.DepthBuffer = true;
         value.Save(path);
         var restored = Settings.Load(path);
-        Require(restored.DiscOne == value.DiscOne && restored.Advanced == value.Advanced && restored.Fullscreen,
+        Require(restored.DiscOne == value.DiscOne && restored.Stage == "s13a" && restored.Fullscreen &&
+            GameLaunch.RecordFolder(restored) == "D:\\my videos",
             "Settings round-trip or replacement failed");
         Require(restored.TextureCorrection && restored.GeometryPrecision && restored.DepthBuffer,
             "Graphics settings did not round-trip");
-        Require(!restored.CodecTurbo, "Codec fast advance opt-out did not persist");
-        Require(restored.FastLoading, "Fast loading setting did not round-trip");
         Require(restored.GodotLegacyRendering, "Legacy-through-Godot mode did not round-trip");
         Require(!restored.GodotSharpText, "Original pixel font choice did not round-trip");
-        Require(restored.TextPack == value.TextPack && restored.VoicePack == value.VoicePack,
-            "Language selections did not round-trip");
-        string languages = GameLaunch.Arguments(restored);
-        Require(languages.Contains("--text-pack " + GameLaunch.Quote(value.TextPack)) &&
-            languages.Contains("--voice-pack " + GameLaunch.Quote(value.VoicePack)), "Language paths were not quoted");
         Require(Directory.GetFiles(directory, "*.tmp").Length == 0, "Temporary settings file leaked");
         File.WriteAllText(path, "<Settings><Version>99</Version></Settings>");
         Rejected<InvalidDataException>(() => Settings.Load(path), "Unknown settings version accepted");
@@ -83,27 +75,37 @@ internal static class LauncherSettingsTest
     private static void CheckArguments()
     {
         Require(!new Settings().Widescreen, "Widescreen must be off by default (original 4:3)");
-        var settings = new Settings { Widescreen = true, BonusItems = true, Invulnerable = true, AutoCard = true, FastLoading = true,
-            DebugOverlay = true, Fullscreen = true, TextureCorrection = true, GeometryPrecision = true, DepthBuffer = true,
-            Stage = "s00a", Frames = "600", MantisMemory = "42",
-            Advanced = "--capture \"C:\\frame capture.bmp\"" };
+        var settings = new Settings { Widescreen = true, Fullscreen = true, TextureCorrection = true, GeometryPrecision = true,
+            DepthBuffer = true, AllWeapons = true, VrMode = true, Stage = "s00a" };
         string command = GameLaunch.Arguments(settings);
         string godot = GameLaunch.Arguments(settings, true);
-        Require(godot.Contains("--resolution " + settings.Resolution) && godot.Contains("--widescreen") &&
+        Require(godot.Contains("--resolution " + settings.Resolution) && godot.Contains("--widescreen") && godot.Contains("--vr 1") &&
             !godot.Contains("--texture-correction") && !godot.Contains("--depth-buffer") && !godot.Contains("--fullscreen"),
             "Godot launch received incompatible native display options");
         settings.Widescreen = false;
         Require(!GameLaunch.Arguments(settings, true).Contains("--widescreen"), "Godot ignored original-aspect selection");
         settings.Widescreen = true;
-        foreach (string flag in new[] { "--bonus-items 1", "--invulnerable 1", "--auto-card 1", "--debug-overlay",
-            "--fullscreen", "--widescreen", "--texture-correction", "--geometry-precision", "--depth-buffer", "--fast-loading 1",
-            "--stage s00a", "--frames 600", "--mantis-memory 42", settings.Advanced })
+        foreach (string flag in new[] { "--fullscreen", "--widescreen", "--texture-correction", "--geometry-precision", "--depth-buffer",
+            "--stage s00a", "--all-weapons 1" })
             Require(command.Contains(flag), "Missing option: " + flag);
+        Require(!command.Contains("--start-disc"), "A Disc 1 stage asked for Disc 2");
+        Require(GameLaunch.Arguments(new Settings { Stage = "s17a" }).Contains("--stage s17a --start-disc 2"), "A Disc 2 stage starts from Disc 1");
+        Require(GameLaunch.Arguments(new Settings { Stage = "not a stage --help" }).EndsWith("--stage title"), "An unknown saved stage reached the game");
+        CheckRemovedOptions();
         foreach (string resolution in new[] { "3840x2160", "2560x1920", "0x0", "1920x1080 --help" })
         {
             settings.Resolution = resolution;
             Rejected<ArgumentException>(() => GameLaunch.Arguments(settings), "Invalid resolution accepted");
         }
+    }
+
+    /* Options of older launchers may still be on in a settings file: they must do nothing. */
+    private static void CheckRemovedOptions()
+    {
+        var old = new Settings { BonusItems = true, Invulnerable = true, AutoCard = true, FastLoading = true, CodecTurbo = true,
+            DebugOverlay = true, MantisMemory = "42", Frames = "600", Advanced = "--fast-loading 1",
+            TextPack = "C:\\german.mgslang", VoicePack = "C:\\german.mgslang", VrRecordTas = true };
+        Require(GameLaunch.Arguments(old, true) == GameLaunch.Arguments(new Settings(), true), "A removed option still reaches the game");
     }
 
     private static void CheckDithering(string directory)

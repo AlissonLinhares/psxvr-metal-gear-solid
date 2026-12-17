@@ -17,7 +17,7 @@ namespace ReIntegral
             // (4K at 300%) without scrolling.
             var banner = new Panel { Left = 16, Top = 0, Width = 688, Height = 176, BackColor = Color.FromArgb(25, 28, 30) };
             var artwork = new Panel { Left = 0, Top = 0, Width = 688, Height = 112 };
-            var logo = new PictureBox { Left = 0, Top = -35, Width = 688, Height = 190, SizeMode = PictureBoxSizeMode.Zoom };
+            var logo = new PictureBox { Left = 0, Top = 4, Width = 688, Height = 106, SizeMode = PictureBoxSizeMode.Zoom };
             using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png"))
             using (var source = Image.FromStream(stream)) logo.Image = new Bitmap(source);
             logo.Disposed += delegate { logo.Image.Dispose(); };
@@ -27,7 +27,7 @@ namespace ReIntegral
             status.ForeColor = Color.WhiteSmoke;
             status.TextAlign = ContentAlignment.MiddleCenter;
             status.AutoEllipsis = true;
-            status.Text = "Ready. Your original disc images remain read-only.";
+            status.Text = "Ready.";
             banner.Controls.Add(status);
             status.BringToFront();
             startupBar.SetBounds(24, 156, 640, 12);
@@ -54,7 +54,6 @@ namespace ReIntegral
             return new Progress<string>(message => {
                 if (generation != startupGeneration) return;
                 if (startupActive) ShowStartupProgress(message);
-                else if (game != null && message.StartsWith("Settings ", StringComparison.Ordinal)) status.Text = message;
             });
         }
 

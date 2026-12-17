@@ -106,7 +106,7 @@ internal static class LauncherRendererLive
             settings.Mods = new System.Collections.Generic.List<VisualMod> { ModPackage.Install(args[1], args[0]) };
             settings.Save(settingsPath);
         }
-        using (var launcher = new Launcher(Path.GetFullPath(args[0]), false))
+        using (var launcher = new Launcher(Path.GetFullPath(args[0])))
         {
             launcher.Shown += async delegate {
                 try { await Run(launcher, Path.GetFullPath(args[0]), args.Length > 2 ? args[2].Split(',') : new[] { "legacy", "godot" }); }

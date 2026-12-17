@@ -39,17 +39,18 @@ supporting tools are x64. Godot uses **Vulkan Forward+** on Windows. The
 preserved Legacy renderer uses Direct3D 12.
 
 Supply your own Japanese Integral campaign discs: Disc 1 (`SLPM-86247`) and
-Disc 2 (`SLPM-86248`), as single-track MODE2/2352 BIN/CUE images. Other regional
-releases and plain ISO files are not substitutes for the gameplay discs.
+Disc 2 (`SLPM-86248`), as raw images: CUE/BIN, or a BIN, IMG or ISO with complete
+sectors (see [disc image formats](docs/PLAYER_GUIDE.md#disc-images)). Other regional releases are not
+substitutes for the gameplay discs.
 No game assets, prepared content, saves or user mods are included.
 
 1. Extract the **whole game or SDK ZIP** into a writable folder.
 2. Run **Prepare.cmd**, select both campaign **CUE** files together and let
    preparation finish. Keep the CUE files and their referenced BIN files available.
 3. Run **Play.cmd** to open the launcher. Under **Discs and display**, select
-   your discs and display settings.
-4. Under **Graphics**, select **Godot → Godot scene rendering**. Leave the
-   startup stage at `title` and frame limit at `0`, then **Save and play**.
+   your discs and output resolution.
+4. Start your OpenXR runtime, then press **Play**. The launcher always starts
+   the VR mode; see [VR mode](docs/VR_MODE.md).
 
 Missing Godot, PowerShell and Python tools download on first use, with pinned
 checksum verification. Installed tools are reused offline. You do not need a
@@ -60,28 +61,12 @@ launcher shows status and progress and caches the results.
 The earlier standalone [0.2 alpha](https://github.com/Drommedhar/mgs-reintegral/releases/tag/v0.2.0-alpha.1)
 remains available with its own [guide](docs/ALPHA.md).
 
-## Choose a renderer
+## Renderers and visual mods
 
-| Launcher selection | Presentation | Godot visual mods |
-| --- | --- | --- |
-| Godot → Godot scene rendering | Godot geometry, PBR materials, lights, shadows, effects and editable interfaces | Yes |
-| Godot → Legacy through Godot | Original native drawing commands presented by Godot | No |
-| Legacy 0.2 | Preserved standalone native renderer | No |
-
-Both 0.3 packages include both renderer choices. Switch renderers before
-starting a new game session; they use the same launcher save location.
-Compatible community renderers can be discovered through **Graphics → Renderer
-folder → Refresh**; see the [renderer package contract](docs/RENDERER_PACKAGES.md).
-
-Version 0.3.1 uses pinned **Godot 4.8-beta2** and adds **Graphics → Native
-dithering (Godot)** with a fractional pattern scale from 0.25 to 4.0. The default
-is enabled at 1.0; 0.5 gives half-size cells. This controls native-color drawing
-in both Godot modes; custom/PBR materials retain their colors. Standalone Legacy
-0.2 is unchanged.
-
-To install a visual mod, use **Mods → Add ZIPs…**, enable it, select **Godot
-scene rendering**, and start a new session. The docks remaster is a separate
-mod, not part of the game or SDK download.
+The VR launcher always uses Godot scene rendering, without visual mods, in the
+original 4:3 picture. Visual mods run from the SDK editor and
+`tools/run-godot.ps1`. The [renderer package contract](docs/RENDERER_PACKAGES.md)
+describes the descriptors that the build still installs.
 
 ## Create mods
 
@@ -128,21 +113,19 @@ SDL gamepads are supported. Integral uses **Circle/B/D to confirm** and
 **Cross/A/X to cancel**. Inventory retains the original hold-and-release controls.
 On German QWERTZ keyboards, the physical Square key is labelled Y.
 
-Hold Triangle to advance skippable Codec dialogue. This option defaults on in
-the launcher and can be disabled on **Gameplay**; it does not accelerate the
-game clock. Direct engine launches require `REI_CODEC_TURBO=1` to enable it.
-Godot scene mode places display settings under **Options → Display** and uses
-flat PC save/load lists backed by the original native memory-card storage.
+Direct engine launches accept `REI_CODEC_TURBO=1` to advance skippable Codec
+dialogue while Triangle is held; the launcher keeps the original speed.
+Godot scene mode uses flat PC save/load lists backed by the original native
+memory-card storage.
 
 The launcher keeps settings, saves, logs, installed mods and runtime caches
 under `%LOCALAPPDATA%\RE-INTEGRAL`. Back up `bu00` and `bu10` while the game is
 closed. Editor native tests use separate folders. Updates should be extracted
 to a new folder; preserve editable SDK workspaces before replacing an old SDK.
 
-Optional US English and German text/speech can be imported from your own
-matching regional discs through **Languages → Import from discs…**. Integral
-remains the gameplay base and regional coverage is partial. See
-[languages](docs/LANGUAGES.md) and the [player guide](docs/PLAYER_GUIDE.md).
+Optional US English and German text/speech packs are a command-line feature of
+the source checkout: see [languages](docs/LANGUAGES.md). The launcher always
+starts Integral's own text and speech. See the [player guide](docs/PLAYER_GUIDE.md).
 
 ## Status and roadmap
 

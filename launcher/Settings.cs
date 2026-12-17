@@ -27,38 +27,35 @@ namespace ReIntegral
         public decimal GodotDitherScale = 1.0m;
         public string DiscOne = "";
         public string DiscTwo = "";
-        public string TextPack = "";
-        public string VoicePack = "";
         public string Resolution = "1280x720";
-        public bool Widescreen;  // original 4:3 by default: fewer graphic glitches
-        public bool Fullscreen;
         public bool TextureCorrection;
         public bool GeometryPrecision;
         public bool DepthBuffer;
-        public bool BonusItems;
-        public bool Invulnerable;
-        public bool AutoCard;
-        public bool FastLoading;
-        public bool CodecTurbo = true;
-        public bool VrMode;
         public string VrMovement = "head";
         public string VrTurn = "smooth";
         public bool VrRoomScale = true;
         public int VrHeightCm;
-        // VrWorldSize: no longer used (always 100%); kept so older settings files still load.
-        public int VrWorldSize = 100; public bool VrPhysicalLenses = true;
-        public bool VrRecordTas;
-        // "Record gameplay": 5-minute MP4s of the VR session in Videos\RE-INTEGRAL (vr_recorder.gd).
+        // "Record gameplay": 5-minute MP4s of the VR session (vr_recorder.gd).
         public bool VrRecordVideo;
         // "Record my voice": the microphone in its own WAV beside each video part (mgs-vr-encoder).
         public bool VrRecordVoice;
-        public bool TasReplayOnMonitor = true;
-        public bool DebugOverlay;
+        // Where the recordings go; empty means GameLaunch.DefaultRecordFolder().
+        public string VrRecordFolder = "";
         public bool AllWeapons;
-        public string MantisMemory = "off";
-        public string Stage = "title";
-        public string Frames = "0";
-        public string Advanced = "";
+        public string Stage = StageList.Normal;
+
+        // The launcher always plays in VR with physical lenses, and never in widescreen or
+        // fullscreen: these are not read from its window. Tools and tests set them directly.
+        public bool VrMode;
+        public bool VrPhysicalLenses = true;
+        public bool Widescreen;
+        public bool Fullscreen;
+
+        // Not used any more. Kept so that settings files written by older launchers still load.
+        public string TextPack = "", VoicePack = "", MantisMemory = "off", Frames = "0", Advanced = "";
+        public bool BonusItems, Invulnerable, AutoCard, FastLoading, CodecTurbo, DebugOverlay;
+        public bool VrRecordTas, TasReplayOnMonitor;
+        public int VrWorldSize = 100;
         public List<VisualMod> Mods = new List<VisualMod>();
 
         public static Settings Load(string path)

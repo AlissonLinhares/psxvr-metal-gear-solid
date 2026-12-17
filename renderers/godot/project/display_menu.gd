@@ -4,6 +4,7 @@ var ui: Control
 var resources := preload("res://original_ui_assets.gd").new()
 var disc := 0
 var _keys_released := true
+var _provider: Node
 
 func initialize(overrides: Dictionary, directory: String, catalog: Dictionary, source_disc: int, provider: Node) -> String:
 	z_index = 100
@@ -29,10 +30,14 @@ func initialize(overrides: Dictionary, directory: String, catalog: Dictionary, s
 	ui.capture_changed.connect(func(active: bool):
 		captured = active
 		if active: _keys_released = false)
+	_provider = provider
 	ui.connect_provider(provider)
 	return ui.bind_originals(resources) if ui.has_method("bind_originals") else ""
 
+## Without a settings provider (the VR launcher has none) the page could change nothing, so
+## Options keeps its original Screen row.
 func register_options(options_ui: Control) -> String:
+	if not _provider.unavailable_reason.is_empty(): return ""
 	if not options_ui.has_method("register_page"):
 		return "Options UI must implement register_page to expose Display settings"
 	return options_ui.register_page(6,"DISPLAY",ui)

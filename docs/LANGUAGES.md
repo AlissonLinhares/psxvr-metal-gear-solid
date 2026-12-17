@@ -5,43 +5,18 @@ while retaining Integral's stages, models, animation, collision and game scripts
 This is experimental, partial localization. Movies, unmatched dialogue and
 Integral-only descriptions such as the Very Easy MP5 retain their original assets.
 
-In the launcher's **Languages** tab, select a `.mgslang` file for either field:
+The launcher always uses Integral's own text and speech. Packs are a command-line
+feature of the engine and the source checkout:
 
-- **Text pack** replaces inventory descriptions and unambiguously matched text.
-  Leaving speech empty keeps Integral's English recordings and cue timing.
-- **Speech pack** replaces matched recordings together with their timed subtitles.
-  The speech pack's subtitles take precedence during those streams, including
+- A **text pack** (`-TextPack`) replaces inventory descriptions and unambiguously matched
+  text. Without a speech pack, Integral's English recordings and cue timing remain.
+- A **speech pack** (`-VoicePack`) replaces matched recordings together with their timed
+  subtitles. The speech pack's subtitles take precedence during those streams, including
   Codec. This is necessary where translations have different cue boundaries.
-- Empty fields use Integral. **Use Integral** clears both selections.
-
-The saved Japanese/English option does not disable an explicitly selected pack.
-Independent subtitle/voice combinations are only available for matched text using
-Integral's original recordings; arbitrary mixing of donor timed subtitles is not
-implemented. A speech selection includes the donor's mixed audio track, which may
-also contain music and effects; it is not an isolated voice stem.
 
 ## Import
 
-Open **Languages → Import from discs…** in the launcher. The dialog reuses the
-Integral paths from **Discs and display**; select **German** or **US English
-v1.0**, then choose that release's Disc 1 and Disc 2. Click **Import and use**.
-The bundled importer needs 64-bit Windows, but no Python installation or network
-connection. It reads your images without changing them. Nothing is uploaded,
-downloaded, or shared.
-
-Progress and errors appear in the dialog, with a persistent import log under
-`%LOCALAPPDATA%\RE-INTEGRAL\logs`. **Cancel import** stops the process and removes
-unfinished files. Completed packs and receipts are stored in separate folders
-under `%LOCALAPPDATA%\RE-INTEGRAL\languages`; existing packs are never overwritten.
-The game checks the whole pack before the launcher selects it for text and
-speech and saves the selection. Clear either field to keep Integral for that
-part. Disc/revision errors leave the current selections intact.
-
-The application download contains only the importer software and its runtime,
-not language packs or extracted retail data. Keep your generated packs private.
-An interrupted import caused by a system crash may leave a `.import-*` folder
-in `languages`; it is never selected as a completed pack and can be removed
-while the launcher is closed.
+Keep your generated packs private.
 
 ### Command line (source checkout)
 

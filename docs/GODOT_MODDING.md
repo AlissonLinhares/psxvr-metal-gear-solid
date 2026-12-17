@@ -608,17 +608,8 @@ disc content and applies only authored material/mesh/transform changes. Original
 surface visibility and animation remain native. New geometry and textures must
 be your authored assets; the exporter rejects embedded original resources.
 
-Open `build/windows-x86-godot/RE-INTEGRAL.exe`, select **Mods â†’ Add ZIPsâ€¦**,
-choose one or more exported ZIPs, and click **Save and play**. Checkboxes enable
-or disable installed mods; selections persist across launcher restarts. Adding
-a newer ZIP with the same mod ID replaces that selection. **Remove** removes
-the selection without changing the original ZIP.
-
-The launcher installs packages and imports custom resources automatically under
-`%LOCALAPPDATA%/RE-INTEGRAL`. Only enabled mods enter the private runtime project;
-disabled extensions and editor-local mods are excluded. Imported resources are
-cached until the selected content or renderer source changes. No manual unzip,
-editor import or manifest arguments are needed. Scenes and native extensions
+The VR launcher does not load mods. Test exported ZIPs from the editor (**Maps → Test →
+Run**) or with `tools/run-godot.ps1 -ModsRoot`. Scenes and native extensions
 execute code, so the existing trusted-mod rule applies.
 
 This launcher is built with the Godot renderer module and uses the checkout's

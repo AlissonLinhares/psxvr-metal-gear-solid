@@ -26,9 +26,8 @@ playability and performance acceptance remain in progress.
    Keep each CUE with its referenced BIN. Preparation reads them locally; keep
    the images available afterwards. The optional VR disc does not establish VR
    Missions playability.
-3. **To play:** open **Play.cmd**. Select both discs in the launcher, choose
-   **Graphics → Godot → Godot scene rendering**, add visual mods through
-   **Mods → Add ZIPs…**, then **Save and play**.
+3. **To play:** open **Play.cmd**, select both discs in the launcher, then **Play**.
+   The launcher starts the VR mode and does not load visual mods.
 4. **To create:** open **Editor.cmd**. Use **Open ZIP…** for an existing mod,
    or **Mod → Workspace → Save As…** for an independent workspace. Find a map
    under **Maps → Browse** and use ordinary Godot editing tools.

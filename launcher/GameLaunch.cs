@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace ReIntegral
@@ -28,42 +27,50 @@ namespace ReIntegral
         public static string Arguments(Settings settings, bool godot = false, bool nativeGraphics = true)
         {
             DisplaySettings.Validate(settings);
-            uint frames;
-            if (!UInt32.TryParse(settings.Frames, NumberStyles.None, CultureInfo.InvariantCulture, out frames))
-                throw new ArgumentException("Frame limit must be a whole number; 0 means unlimited.");
-            if (!Regex.IsMatch(settings.Stage, "^[a-z][a-z0-9_]*$"))
-                throw new ArgumentException("Startup stage must be a stage identifier, such as title or s00a.");
+            var stage = StageList.Find(settings.Stage);
             var arguments = new List<string> { "--disc", Quote(settings.DiscOne),
                 "--disc-two", Quote(settings.DiscTwo), "--resolution", settings.Resolution,
-                "--stage", settings.Stage };
+                "--stage", stage.Id };
+            if (stage.Disc == 2) arguments.Add("--start-disc 2");
             if (settings.Widescreen) arguments.Add("--widescreen");
             if (!godot && nativeGraphics && settings.TextureCorrection) arguments.Add("--texture-correction");
             if (!godot && nativeGraphics && settings.GeometryPrecision) arguments.Add("--geometry-precision");
             if (!godot && nativeGraphics && settings.DepthBuffer) arguments.Add("--depth-buffer");
             if (!godot && settings.Fullscreen) arguments.Add("--fullscreen");
-            if (settings.DebugOverlay) arguments.Add("--debug-overlay");
-            if (settings.BonusItems) arguments.Add("--bonus-items 1");
-            if (settings.Invulnerable) arguments.Add("--invulnerable 1");
             if (settings.AllWeapons) arguments.Add("--all-weapons 1");
-            if (settings.AutoCard) arguments.Add("--auto-card 1");
             if (godot && settings.VrMode) arguments.Add("--vr 1");
-            if (settings.FastLoading) arguments.Add("--fast-loading 1");
-            if (!String.IsNullOrWhiteSpace(settings.TextPack)) arguments.Add("--text-pack " + Quote(settings.TextPack));
-            if (!String.IsNullOrWhiteSpace(settings.VoicePack)) arguments.Add("--voice-pack " + Quote(settings.VoicePack));
-            if (frames > 0) arguments.Add("--frames " + settings.Frames);
-            AddMantis(arguments, settings.MantisMemory);
-            if (!String.IsNullOrWhiteSpace(settings.Advanced)) arguments.Add(settings.Advanced.Trim());
             return String.Join(" ", arguments);
         }
 
-        private static void AddMantis(List<string> arguments, string value)
+        /// <summary>Where gameplay recordings are saved when no folder was chosen (Videos\MGS).</summary>
+        public static string DefaultRecordFolder()
         {
-            if (value == "off") return;
-            int seed;
-            if (value == "random") seed = new Random().Next(1, Int32.MaxValue);
-            else if (!Int32.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out seed) || seed < 1)
-                throw new ArgumentException("Mantis memory must be off, random, or a positive seed up to 2147483647.");
-            arguments.Add("--mantis-memory " + seed.ToString(CultureInfo.InvariantCulture));
+            string videos = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+            if (String.IsNullOrEmpty(videos)) videos = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Videos");
+            return Path.Combine(videos, "MGS");
+        }
+
+        public static string RecordFolder(Settings settings)
+        {
+            return String.IsNullOrWhiteSpace(settings.VrRecordFolder) ? DefaultRecordFolder() : Path.GetFullPath(settings.VrRecordFolder.Trim());
+        }
+
+        /// <summary>Makes sure the recordings can be written before the game starts.</summary>
+        public static void PrepareRecordFolder(Settings settings)
+        {
+            if (!settings.VrRecordVideo) return;
+            string folder = RecordFolder(settings);
+            try
+            {
+                Directory.CreateDirectory(folder);
+                string probe = Path.Combine(folder, ".write-" + Guid.NewGuid().ToString("N"));
+                File.WriteAllText(probe, "");
+                File.Delete(probe);
+            }
+            catch (Exception error)
+            {
+                throw new IOException("Recordings cannot be saved in " + folder + ". Choose another folder in Extras.\n" + error.Message, error);
+            }
         }
 
         public static ProcessStartInfo StartInfo(string executable, string arguments, string directory)
@@ -93,17 +100,9 @@ namespace ReIntegral
 
         public static async Task ValidateDisc(string executable, string path, int number, string directory)
         {
-            if (!File.Exists(path)) throw new FileNotFoundException("Select an existing Disc " + number + " CUE file.", path);
+            if (!File.Exists(path)) throw new FileNotFoundException("Select an existing Disc " + number + " image.", path);
             await ValidateResource(executable, "--check-disc " + number + " " + Quote(Path.GetFullPath(path)),
                 "Disc " + number, directory);
-        }
-
-        public static async Task ValidateLanguage(string executable, string path, string directory)
-        {
-            if (String.IsNullOrWhiteSpace(path)) return;
-            if (!File.Exists(path)) throw new FileNotFoundException("Select an existing language pack.", path);
-            await ValidateResource(executable, "--check-language " + Quote(Path.GetFullPath(path)),
-                "Language pack", directory);
         }
 
         private static async Task ValidateResource(string executable, string arguments, string label, string directory)

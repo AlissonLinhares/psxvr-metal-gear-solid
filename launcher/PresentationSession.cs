@@ -80,6 +80,11 @@ namespace ReIntegral
             native.EnvironmentVariables["MGS_PRESENTATION_MINOR"] = package.Protocol.minor.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
+        public void Cancel()
+        {
+            if (renderer != null && !renderer.HasExited) renderer.Kill();
+        }
+
         public void Dispose()
         {
             try

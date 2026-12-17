@@ -13,7 +13,9 @@ requests based on an older read; a stale client must reload before retrying.
 `validate` never writes. Invalid types, unknown setting IDs, incompatible aspect
 and resolution combinations, and storage errors return explicit errors.
 
-`GodotSession` owns the service in launcher sessions. `tools/run-godot.ps1` owns
+The VR launcher does not start this service: its display settings are fixed for the
+session, and the original **Options → Screen** row replaces the Display page.
+`PresentationSession` owns it for community renderers. `tools/run-godot.ps1` owns
 `settings-host.exe` for command-line and editor native-test sessions, using
 `settings.xml` inside the chosen runtime directory. Omitted display parameters
 use saved settings; explicit `-Resolution`, `-Widescreen:$false`/`$true` and

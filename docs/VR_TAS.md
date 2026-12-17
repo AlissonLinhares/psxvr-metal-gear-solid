@@ -2,23 +2,9 @@
 
 ## Using it
 
-Launcher, VR tab:
-
-- **Record TAS**: every "Save and play" session with the Godot renderer is recorded from boot to
-  `%LOCALAPPDATA%\RE-INTEGRAL\tas\<date-time>.tas`. Beside it, `<name>.tas.session\` holds the exact
-  engine arguments, the launcher settings (`session.json`) and a copy of the memory cards as they
-  were when the session started.
-- **Replay TAS…**: pick a `.tas`. The game boots with the recorded arguments, from copies of the
-  recorded cards in `tas\replays\<name>-<time>\` (your own saves are never touched), and plays
-  itself. When the recording ends (or diverges) you get the controls back.
-- **Replay TAS on the monitor**: the replay runs without a headset (Godot in desktop mode; the engine
-  still runs in VR mode and uses the recorded head and hand poses).
-
-Command line, for automated analysis:
-
-```
-RE-INTEGRAL.exe --replay-tas <file.tas> [--headset] [--data-dir <folder>]
-```
+The launcher no longer records or replays TAS files. The engine options below remain for
+development: start the game with them directly, with the settings and memory cards of the
+recording.
 
 ## What is recorded
 
@@ -38,7 +24,7 @@ prints `[input] END of an unfinished recording`, then continues live.
 Engine options: `--record-input`, `--replay-input`, `--input-identity` (sha256 of `session.json`),
 `--input-continue 1` (continue live after the movie ends or fails instead of exiting).
 Recording uses the deterministic game clock (like "Faster map loading").
-A native restart (exit code 75) ends the recording; the next process is not recorded.
+A native restart (exit code 75) ends the recording.
 
 ## Freeze watchdog
 

@@ -169,7 +169,10 @@ func run() -> void:
 	options.connect_provider(actions)
 	menu.ui.capture_changed.connect(actions.suspend_input)
 	options.get_node("Options/Screen/Interact").text = "VIDEO"
-	check(menu.register_options(options).is_empty(),"Display did not register in Options")
+	store.unavailable_reason = "No launcher settings provider connected"
+	check(menu.register_options(options).is_empty() and options._pages.is_empty(),"Display replaced the Screen row without a settings provider")
+	store.unavailable_reason = ""
+	check(menu.register_options(options).is_empty() and options._pages.has(6),"Display did not register in Options")
 	check(options.get_node("Options/Screen/Interact").text == "VIDEO","Registration overwrote an authored entry label")
 	render_options()
 	actions.present(options_state)
