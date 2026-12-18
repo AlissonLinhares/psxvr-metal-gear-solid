@@ -67,6 +67,7 @@ func run() -> void:
 	_worn_combinations(inventory, left, right)
 	_two_held_items(inventory)
 	_second_gun(origin, head, left, right)
+	_front_hand_over(inventory)
 	_one_hand_grenade(origin, left, right)
 	_rig_wiring()
 	_rig_handshake(origin, head, left, right, inventory)
@@ -457,12 +458,35 @@ func _one_hand_grenade(origin: XROrigin3D, left: XRController3D, right: XRContro
 
 ## The rig sends the worn mask, the second gun and its shots in reply bytes 144..179, gives the
 ## right-hand gun the B button, and passes the worn items to the goggles / mask / box view.
+## A long gun held at its support after the gun hand let go of the grip (vr_firearm.gd front):
+## the support hand is the gun hand, its trigger fires nothing, and the other hand taking the grip
+## gets the gun at once (pass_weapon) while nothing is put away or drawn again.
+func _front_hand_over(inventory) -> void:
+	_reset(inventory)
+	inventory._hold("right", WEAPON, 1, "hip")
+	inventory.native_weapon = 1
+	inventory.take_requests()
+	var front_side := [""]
+	inventory.weapon_taker = func(side: String) -> bool: return side == "left"
+	inventory.weapon_front = func(side: String) -> bool: return side == front_side[0]
+	check(inventory._hand_over("right", 0.0) and inventory._holds_weapon("left") and inventory.weapon_hand() == "left", "Front: the support hand did not keep the gun")
+	front_side[0] = "left"
+	check(inventory._front_only("left") and not inventory._front_only("right"), "Front: the support hand's trigger still fires")
+	check(not inventory.pass_weapon("right"), "Front: an empty hand passed a gun")
+	check(inventory.pass_weapon("left") and inventory._holds_weapon("right") and inventory.weapon_hand() == "right" and inventory.hands.left.state == "empty", "Front: taking the grip back did not give the gun to that hand")
+	var asked: int = inventory.take_requests().weapon
+	check(asked == inventory.KEEP, "Front: passing the gun between hands asked the game for a weapon (%d)" % asked)
+	inventory.weapon_taker = Callable()
+	inventory.weapon_front = Callable()
+	_reset(inventory)
+
 func _rig_wiring() -> void:
 	var rig := FileAccess.get_file_as_string("res://vr_rig.gd")
 	check(rig.contains("const REPLY_BYTES := 180"), "Reply is not 180 bytes")
 	for needle in ["reply.encode_u32(144, inventory.worn_mask()", "reply.encode_s32(148, VrGuns.to_native(second) + 1", "reply.encode_u32(152, shots)",
 			"reply.encode_float(156 + axis * 4", "reply.encode_float(168 + axis * 4", "payload.decode_s32(648)", "payload.decode_s32(652)",
-			"inventory.worn_mask())", "weapon_second.claims(side)"]:
+			"inventory.worn_mask())", "weapon_second.claims(side)", "inventory.pass_weapon(handler.main_side)", "inventory.weapon_front = func",
+			"weapon_second.takes_over(side)"]:
 		check(rig.contains(needle), "vr_rig.gd lacks %s" % needle)
 	var transport := FileAccess.get_file_as_string("res://../native/transport.h")
 	if not transport.is_empty(): check(transport.contains("MGS_GODOT_REPLY_WORDS 45"), "transport.h reply words are not 45")

@@ -319,6 +319,9 @@ var keep_weapon := Callable()
 # the rig: true while the gun's support grip is held by the hand `side` (vr_firearm.gd).
 # Grenades, C4 and claymores never change hands (their pin / remote use the free hand).
 var weapon_taker := Callable()
+# Set by the rig: true while the hand `side` holds its gun only at the support (the grip let go,
+# vr_firearm.gd front): its trigger fires nothing.
+var weapon_front := Callable()
 const TAKE_REACH := 0.12
 # What belongs to the hand itself (controller state), not to what it holds.
 const HAND_OWN := ["state", "grip", "trigger", "since", "position", "velocity", "zone", "by_trigger", "pull_at"]
@@ -1342,7 +1345,7 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 				# Grip holds the weapon, the trigger fires.
 				if trigger_pressed: hand["pull_at"] = now
 				# A quick pull still lasts long enough for the 30 Hz game to see it.
-				if (trigger or now - float(hand.get("pull_at", -1.0)) < 0.08) and _equipped(WEAPON) == hand.id:
+				if (trigger or now - float(hand.get("pull_at", -1.0)) < 0.08) and _equipped(WEAPON) == hand.id and not _front_only(side):
 					# Native single shots leave as Square goes down (sna_init.c, VR): a pull is a
 					# short tap; the FA-MAS fires while Square is held. With physical
 					# lenses the PSG1 and the launchers fire like the SOCOM.
@@ -1488,10 +1491,9 @@ func _grab(side: String, position: Vector3, backpack_hand: String, now: float) -
 	# Grabbing a guard is unarmed only: with a weapon drawn Square fires it.
 	if native_weapon < 0: _reach_grab(side, position, now)
 
-## Empty hand touching a guard: grab. Guard centres come from the native targets.
-func _reach_grab(side: String, position: Vector3, now: float) -> void:
-	var hand: Dictionary = hands[side]
-	var touched := Vector3.ZERO
+## The centre of the guard a hand at this point touches (native targets), null for none.
+func _touched_guard(position: Vector3) -> Variant:
+	var touched: Variant = null
 	var nearest := GUARD_REACH
 	for centre in targets:
 		var offset: Vector3 = position - (centre as Vector3)
@@ -1500,16 +1502,30 @@ func _reach_grab(side: String, position: Vector3, now: float) -> void:
 		if distance < nearest:
 			nearest = distance
 			touched = centre
-	if nearest < GUARD_REACH:
-		hand["toward"] = touched - head.transform.origin
-		hand.state = "grab"
-		hand["grab_since"] = now
-		hand["gap_until"] = 0.0
-		hand.erase("assist_left_at")
-		hand["throw_at"] = -1.0
-		for key in ["judo", "squeeze_from", "squeeze_armed", "squeezes", "taps"]: hand.erase(key)
-		# A boss (Ninja, Liquid) is thrown, never choked: the grab is one press, like walking.
-		if boss: hand["judo"] = true
+	return touched
+
+## A guard is grabbed with both hands: the hand closing on him (grip or trigger) grabs only while
+## the other one, empty, is already closed on the same guard; then it holds him too ("assist").
+## Order and timing are free: the second hand to close starts the grab. One hand alone, or a hand
+## holding a gun or an item, grabs nobody. Once he is held, either hand keeps him (as before).
+func _reach_grab(side: String, position: Vector3, now: float) -> void:
+	var hand: Dictionary = hands[side]
+	var touched: Variant = _touched_guard(position)
+	if touched == null: return
+	var other: Dictionary = hands["left" if side == "right" else "right"]
+	if other.state != "empty" or not (bool(other.get("grip", false)) or bool(other.get("trigger", false))) \
+			or not other.has("position") or _touched_guard(other.position) != touched:
+		return
+	other.state = "assist"
+	hand["toward"] = (touched as Vector3) - head.transform.origin
+	hand.state = "grab"
+	hand["grab_since"] = now
+	hand["gap_until"] = 0.0
+	hand.erase("assist_left_at")
+	hand["throw_at"] = -1.0
+	for key in ["judo", "squeeze_from", "squeeze_armed", "squeezes", "taps"]: hand.erase(key)
+	# A boss (Ninja, Liquid) is thrown, never choked: the grab is one press, like walking.
+	if boss: hand["judo"] = true
 
 ## The hand that holds a weapon (the main one) / an item (the first), "" for none.
 func _hand_with(object_side: int) -> String:
@@ -1647,6 +1663,25 @@ func _hand_over(side: String, _now: float) -> bool:
 			if taker.state != "empty" or not weapon_taker.is_valid() or not bool(weapon_taker.call(other)): return false
 		_:
 			return false
+	_pass_object(side, other)
+	return true
+
+## The free hand took the grip of the gun that the hand `side` holds only at its support
+## (vr_firearm.gd front): the gun passes to it at once and becomes its gun hand's again, while
+## `side` stays on the support. Nothing is put away or drawn again.
+func pass_weapon(side: String) -> bool:
+	if not (side in hands) or not _holds_weapon(side): return false
+	var other := "left" if side == "right" else "right"
+	if hands[other].state != "empty": return false
+	_pass_object(side, other)
+	return true
+
+func _front_only(side: String) -> bool:
+	return weapon_front.is_valid() and bool(weapon_front.call(side))
+
+func _pass_object(side: String, other: String) -> void:
+	var hand: Dictionary = hands[side]
+	var taker: Dictionary = hands[other]
 	if int(hand.side) == WEAPON and main_side == side: main_side = other
 	for key in hand:
 		if not (key in HAND_OWN): taker[key] = hand[key]
@@ -1656,7 +1691,6 @@ func _hand_over(side: String, _now: float) -> bool:
 	hand.state = "empty"
 	(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.2, 0.04, 0.0)
 	(controllers[other] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.4, 0.05, 0.0)
-	return true
 
 func _release(side: String, position: Vector3) -> void:
 	var hand: Dictionary = hands[side]

@@ -49,7 +49,6 @@ const MODELS := {
 		# Aiming laser (LaserOrigin of the module), on while the finger is on the trigger.
 		"laser": Vector3(0.0062, -0.0018, -0.1076),
 		"trigger_angle": 15.0, "trigger_offset": -0.0058, "trigger_travel": 0.0135, "hammer": "Hammer", "hammer_angle": 32.0,
-		"recoil_rise": 7.0, "recoil_kick": 0.011,
 		"muzzle": Vector3(0.0, 0.039, -0.1225), "muzzle_suppressed": Vector3(0.0, 0.039, -0.2885)},
 	# FA-MAS: original FAMAS F1-style bullpup (assets/vr_models/blender/weapons/famas_f1.py). The trigger and
 	# pistol grip sit where the nxr M4A1 ones were, so the nxr rifle grab point and poses fit.
@@ -72,7 +71,6 @@ const MODELS := {
 		"support": Vector3(0.0, -0.02, -0.083),
 		"calibre": "556", "cycle_scale": 0.65, "bolt": "Bolt", "bolt_travel": 0.05, "chamber": Vector3(0.0135, 0.0040, 0.1878), "eject": Vector3(0.0235, 0.0054, 0.243),
 		"magazine_round": Vector3(0.0, -0.0006, 0.2409), "magazine_round_pitch": 0.0, "trigger_angle": 14.0, "trigger_travel": 0.0121,
-		"recoil_rise": 1.75, "recoil_kick": 0.0125,
 		"muzzle": Vector3(0.0, 0.02, -0.316)},
 	# Launchers (assets/vr_models/blender/weapons/nikita.py, stinger.py): no slide; the round is the "Magazine"
 	# part and seating it chambers it. Nikita: the missile goes in at the rear of the tube.
@@ -88,7 +86,7 @@ const MODELS := {
 		"magazine": "Magazine", "well": Vector3(0.0, 0.085, 0.40), "hold": Vector3(0.0, 0.085, -0.04), "pouch_upright": true, "mag_anim": "mag",
 		"support": Vector3(0.0, -0.04, -0.192),
 		"rail": {"out": 1.0, "length": 0.72, "rear": Vector3(0.0, 0.085, 0.42)},
-		"recoil_rise": 1.0, "recoil_kick": 0.01, "trigger_angle": 14.0, "trigger_offset": 0.015, "trigger_travel": 0.0127,
+		"trigger_angle": 14.0, "trigger_offset": 0.015, "trigger_travel": 0.0127,
 		"muzzle": Vector3(0.0, 0.085, -0.48)},
 	4: {"file": "res://vr_models/weapons/vr_gun_stinger.glb", "grips": "weapon/stinger", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
 		"albedo": "res://vr_models/weapons/vr_gun_stinger_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_stinger_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_stinger_metallic.png",
@@ -101,7 +99,7 @@ const MODELS := {
 		"magazine": "Magazine", "well": Vector3(0.0, 0.085, -0.45), "hold": Vector3(0.0, 0.085, -0.20), "pouch_upright": true, "mag_anim": "mag",
 		"support": Vector3(0.0, -0.058, -0.25),
 		"rail": {"out": -1.0, "length": 0.83, "rear": Vector3(0.0, 0.075, 1.07)},
-		"recoil_rise": 0.75, "recoil_kick": 0.0075, "trigger_angle": 14.0, "trigger_travel": 0.0097,
+		"trigger_angle": 14.0, "trigger_travel": 0.0097,
 		"sight_eye": Vector3(-0.08, 0.137, 0.168),
 		"muzzle": Vector3(0.0, 0.075, -0.447)},
 	# PSG1: original PSG1-style sniper rifle (assets/vr_models/blender/weapons/psg1.py). HK cocking lever on the
@@ -122,7 +120,6 @@ const MODELS := {
 		"support": Vector3(0.0, -0.04, -0.235),
 		"calibre": "762", "bolt": "Bolt", "bolt_travel": 0.075, "chamber": Vector3(0.003, 0.0482, -0.146), "eject": Vector3(0.018, 0.0482, -0.0723),
 		"magazine_round": Vector3(0.0, 0.0094, -0.0857), "magazine_round_pitch": 0.0, "trigger_angle": 10.0, "trigger_travel": 0.0054,
-		"recoil_rise": 3.0, "recoil_kick": 0.0175,
 		"scope_eye": Vector3(0.0, 0.1, 0.223),
 		"muzzle": Vector3(0.0, 0.028, -0.767)},
 }
@@ -148,7 +145,6 @@ const VERY_EASY_MODELS := {
 		"support": Vector3(0.0, 0.0, -0.205),
 		"calibre": "9", "cycle_scale": 0.65, "bolt": "Bolt", "bolt_travel": 0.04, "chamber": Vector3(0.003, 0.0497, -0.0622), "eject": Vector3(0.017, 0.0497, -0.0274),
 		"magazine_round": Vector3(0.0, 0.0213, -0.0517), "magazine_round_pitch": 0.0, "trigger_angle": 14.0, "trigger_travel": 0.0129,
-		"recoil_rise": 1.25, "recoil_kick": 0.0075,
 		# Integral suppressor: hardly any flame.
 		"flash": 0.15,
 		"muzzle": Vector3(0.0, 0.034, -0.405)},
@@ -188,7 +184,6 @@ const M60_MODEL := {"file": M60_FILE, "grips": "weapon/m60", "poses": "res://vr_
 	# "trigger_pull" animation is not played on top of it).
 	"support": Vector3(0.0, -0.017, -0.300),
 	"trigger_angle": 14.0, "trigger_travel": 0.0,
-	"recoil_rise": 1.25, "recoil_kick": 0.012,
 	# A big flame (vr_effects.gd flash, strength over 1 grows it); the game burns its own too.
 	"flash": 3.0,
 	"muzzle": Vector3(0.0, 0.031, -0.725)}
@@ -202,7 +197,6 @@ const M60_PLACEHOLDER := {"file": "res://vr_models/weapons/vr_gun_psg1.glb", "gr
 	"hidden": ["Scope", "ScopeEye"], "bolt": "Bolt", "bolt_travel": 0.075,
 	"support": Vector3(0.0, -0.04, -0.235),
 	"trigger_angle": 10.0, "trigger_travel": 0.0054,
-	"recoil_rise": 1.25, "recoil_kick": 0.012,
 	"flash": 3.0,
 	"muzzle": Vector3(0.0, 0.028, -0.767)}
 ## The M60 may be held: only on the escape jeep (native MGS_VR_VIEW_M60), on the chest.

@@ -47,7 +47,8 @@ clipping check reports watch points inside the object.
 `Colisores` shows the regions the game tests the palm against, one shape per region: on guns
 the grip (the other hand holds it and takes the gun when the gun hand lets go), the support
 (two-handed aim; one-handed guns like the SOCOM have none), the slide / charging handle and the
-magazine well; on grenades the pin ring; on items the region where the other hand takes it. An
+magazine well, and on the PSG1 the scope (the free hand on it steps the zoom with its
+trigger; the game lights the whole scope green when the hand is near); on grenades the pin ring; on items the region where the other hand takes it. An
 object without any regions keeps the game's built-in reach; the editor opens each one with
 default shapes (saved with the next `Salvar`), and `Restaurar padrão` puts them back. Once an
 object has regions, a deleted one (`Del`) means it has no such region. Click a shape in the view

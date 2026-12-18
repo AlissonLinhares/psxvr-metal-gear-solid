@@ -116,6 +116,7 @@ func run() -> void:
 	check(longest <= gun.POUCH_SIZE + 0.01, "The belt missile is bigger than the pouch (%f m)" % longest)
 	check((belt * gun._hold_point()).distance_to(gun._pouch_transform() * gun._hold_point()) < 1e-4 and gun._near_pouch(belt * gun._hold_point()), "The shrunk missile is out of the pouch's reach")
 	_grabs(gun)
+	_front_hold(gun, left, right)
 	_both_rifles(gun)
 	_launchers(gun)
 	_action(gun)
@@ -188,6 +189,91 @@ func _grabs(gun) -> void:
 	VrGuns.very_easy = false
 	gun.left_hand = null
 	glove.free()
+
+## Regression (Alisson 2026-12-18: "only the pistol changes hands; the long guns' grip should
+## light green and take the gun too; holding the support and letting go of the grip, the hand
+## should stay on the support instead of the gun going back"). Two-handed guns: the free hand
+## at the grip lights it green and takes the gun when the gun hand lets go; the gun hand
+## letting go while the other holds the support leaves the gun in that hand, at the support,
+## not firing; taking the grip again makes the other hand the gun hand with the support kept.
+func _front_hold(gun, left: XRController3D, right: XRController3D) -> void:
+	var gloves := {}
+	for side in ["left", "right"]:
+		var glove = load("res://vr_hand.gd").new()
+		glove.load_hand(side, 1)
+		(left if side == "left" else right).add_child(glove)
+		gloves[side] = glove
+	var tried := 0
+	for item in [[1, false], [1, true], [9, false], [3, false], [4, false], [0, false]]:
+		VrGuns.very_easy = item[1]
+		gun.left_hand = gloves.left
+		gun.right_hand = gloves.right
+		gun.left = left
+		gun.right = right
+		gun.main_side = "right"
+		gun.set_native(-1, 0, 0, 0)
+		gun.set_native(item[0], 10, 25, 100)
+		gun._build_gun()
+		gun.held = true
+		var key: String = gun.settings.grips
+		var name: String = key
+		var two_handed: bool = gun.settings.get("two_handed", false)
+		if not VrGrips.has_colliders(key) or VrGrips.colliders(key, "grip").is_empty():
+			gun._drop_gun()
+			continue
+		tried += 1
+		var grip_at := VrGrips._vector((VrGrips.colliders(key, "grip")[0] as Dictionary).p)
+		check(gun._near_grip(grip_at), "%s: the free hand at the grip does not reach it" % name)
+		if two_handed:
+			# Touching the grip (not pressing) lights its faces green; gripping clears them.
+			gun._update_outline(grip_at, false)
+			check(gun.outlined_region == "grip" and not gun.outlined.is_empty() and gun.outlined.all(func(mesh): return mesh.visible and mesh.has_meta(&"guide")), "%s: touching the grip does not light it green" % name)
+			gun._update_outline(grip_at, true)
+			check(gun.outlined.is_empty() and gun.grip_views.all(func(mesh): return not mesh.visible), "%s: the green grip stays while gripping" % name)
+		# The free hand holds the grip: the gun passes over when the gun hand lets go.
+		gun.taking = true
+		check(gun.takes_over("left") and not gun.takes_over("right"), "%s: the hand at the grip does not take the gun" % name)
+		gun.set_main("left")
+		check(gun.main_side == "left" and not gun.front and not gun.support and gun.front_hand() == "", "%s: taken at the grip, the gun is not in the new hand's grip" % name)
+		gun.set_main("right")
+		# The free hand on the support, the gun hand lets go.
+		gun.support = true
+		check(gun.takes_over("left") == two_handed, "%s: the support hand keeping the gun should be %s" % [name, two_handed])
+		if not two_handed:
+			gun.support = false
+			gun._drop_gun()
+			continue
+		gun.set_main("left")
+		check(gun.front and not gun.support and gun.front_hand() == "left", "%s: the gun did not stay in the support hand" % name)
+		gun.swap_left = 0.0
+		gun._place_gun(1.0 / 90.0)
+		var pose: Dictionary = gun._front_pose()
+		var at_hand: Transform3D = VrGrips.hand(pose) if not pose.is_empty() else gun.settings.secondary_pose
+		var glove_at: Transform3D = gun.gun.global_transform * at_hand
+		check(glove_at.origin.distance_to(gloves.left.rest_global().origin) < 1e-3, "%s: the gun does not hang from the support hand (%.4f m)" % [name, glove_at.origin.distance_to(gloves.left.rest_global().origin)])
+		gun._update_trigger()
+		check(gun.trigger_pull == 0.0 and not gun._finger_on_trigger(), "%s: the support hand works the trigger" % name)
+		# There, the support is not offered again; the grip is, and it is lit.
+		gun._update_outline(gun.gun.global_transform * VrGrips._vector((VrGrips.colliders(key, "support")[0] as Dictionary).p), false)
+		check(gun.outlined_region != "support", "%s: the held support is offered again" % name)
+		gun._update_outline(gun.gun.global_transform * grip_at, false)
+		check(gun.outlined_region == "grip", "%s: the free grip is not lit while held at the support" % name)
+		# The other hand takes the grip: it is the gun hand again, the support stays held.
+		gun.regrip = true
+		check(gun.claims("right") and gun.take_regrip() and not gun.regrip, "%s: taking the grip back was not asked" % name)
+		check(not gun.take_regrip(), "%s: the grip was asked twice" % name)
+		gun.set_main("right")
+		check(gun.main_side == "right" and gun.support and not gun.front and gun.front_hand() == "", "%s: taking the grip back lost the support hand" % name)
+		gun.support = false
+		gun._drop_gun()
+		check(not gun.front and not gun.taking and gun.grip_views.is_empty(), "%s: hand state kept after the gun was put away" % name)
+	check(tried == 6, "Hand swap tried on %d guns" % tried)
+	VrGuns.very_easy = false
+	gun.left_hand = null
+	gun.right_hand = null
+	gun.held = false
+	gun.main_side = "right"
+	for side in gloves: gloves[side].free()
 
 ## VERY EASY with all weapons: the FA-MAS is its own gun beside the MP5 SD.
 func _both_rifles(gun) -> void:

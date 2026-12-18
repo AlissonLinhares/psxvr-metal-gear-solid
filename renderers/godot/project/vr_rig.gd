@@ -98,6 +98,7 @@ const VrPerf = preload("res://vr_perf.gd")
 const VrTorture = preload("res://vr_torture.gd")
 const VrMenuNav = preload("res://vr_menu_nav.gd")
 const VrWallBlackout = preload("res://vr_wall_blackout.gd")
+const VrTrackingWatch = preload("res://vr_tracking_watch.gd")
 const DEAD_ZONE := 0.15
 # Cinema screen only: how far the head may lean from its centre before the centre follows.
 const MAX_HEAD_OFFSET := 0.45
@@ -154,6 +155,8 @@ var screen := MeshInstance3D.new()
 var theater_environment := Environment.new()
 var scene_view: Node3D
 var effects := VrEffects.new()
+## Logs the controllers' tracking dropouts and tries a lost hand back (vr_tracking_watch.gd).
+var tracking_watch := VrTrackingWatch.new()
 ## Stun flash and item texts the game draws only on the flat window (vr_overlays.gd).
 var overlays := VrOverlays.new()
 ## Black view while the real head is behind or inside a wall or an object (vr_wall_blackout.gd).
@@ -401,7 +404,10 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 	# A readied grenade keeps the weapon drawn until it has left the hand.
 	inventory.keep_weapon = ordnance.keeps_weapon
 	# Hand to hand: the gun passes to the hand at its grip (or support) when the other lets go.
-	inventory.weapon_taker = weapon_handler.takes_over
+	inventory.weapon_taker = func(side: String) -> bool: return weapon_handler.takes_over(side) or weapon_second.takes_over(side)
+	# Let go of the grip with the other hand on the support: the gun stays in that hand, which
+	# fires nothing until the other hand takes the grip again.
+	inventory.weapon_front = func(side: String) -> bool: return weapon_handler.front_hand() == side or weapon_second.front_hand() == side
 	weapon_handler.zone_point = inventory.zone_point
 	weapon_handler.zone_reach = inventory._reach
 	weapon_second.zone_point = inventory.zone_point
@@ -422,6 +428,12 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 	scene_view.camera.cull_mask &= ~VR_LAYER
 	scene_view.metadata_camera.cull_mask &= ~VR_LAYER
 	if interface.has_signal("pose_recentered"): interface.pose_recentered.connect(recenter)
+	tracking_watch.setup(left, right, interface)
+	for pair in [["left", left], ["right", right]]:
+		var controller: XRController3D = pair[1]
+		tracking_watch.set_shots(pair[0], func(now: float) -> Array:
+			var report := weapon_handler.shot_report(controller, now)
+			return report if float(report[0]) >= 0.0 else weapon_second.shot_report(controller, now))
 	print("MGS_VR OpenXR session ready; movement reference=%s turn=%s lenses=%s" % [move_reference, "snap" if snap_turn else "smooth", "on" if inventory.lens != null else "off"])
 	return ""
 
@@ -976,6 +988,7 @@ func _process(delta: float) -> void:
 	VrPerf.add("rig", rig_started)
 
 func _process_rig(delta: float) -> void:
+	tracking_watch.update(Time.get_ticks_usec() / 1000000.0)
 	var gameplay := (native_flags & VIEW_GAMEPLAY) != 0 and have_eye
 	_update_up()
 	# The torture's eye is fixed: Snake is strapped in and cannot be turned.
@@ -1274,6 +1287,9 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 	var dual := hands and not inventory.second_hand().is_empty()
 	weapon_handler.update(hands and inventory.holding_weapon(), now, delta, b and hands and (not dual or weapon_handler.main_side == "right"))
 	_update_second(hands, now, delta, b and hands)
+	# The free hand took the grip of a gun held only at its support: it is the gun hand again.
+	for handler in [weapon_handler, weapon_second]:
+		if handler.take_regrip(): inventory.pass_weapon(handler.main_side)
 	VrPerf.add("weapon", t)
 	# The gun (magazines, slide, support grip) and ordnance (grenade pin, C4 remote) can claim the left hand.
 	var claims := func(side: String) -> bool: return weapon_handler.claims(side) or weapon_second.claims(side) or ordnance.claims(side)

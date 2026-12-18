@@ -106,7 +106,8 @@ Hands (`vr_inventory.gd`, `vr_firearm.gd`, `vr_guns.gd`, `vr_hand.gd`):
   aim. B drops the magazine (it falls and stays on the floor for 45 s; grab it again with the
   left hand). Take a new one from the pouch at the front of the belt, push it into the well,
   then grab the slide / charging handle and pull it back to chamber a round. The gun can only
-  fire with a chambered round; it cycles from the magazine and locks open when empty. Recoil,
+  fire with a chambered round; it cycles from the magazine and locks open when empty. Recoil
+  (`vr_recoil.gd`, one row per gun: strong with one hand, light with two; it moves the aim),
   muzzle flash and tracers. Other weapons keep the game's model and native reload.
 - **No inventory menu:** taking a weapon/item from a holster or the backpack equips it directly
   (native `GM_Weapon`/`GM_Item`); rations/medicine at the mouth use the native item effect.

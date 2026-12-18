@@ -49,7 +49,8 @@ in the headset. Nothing below is a full playthrough.
       Claymore, C4): a per-model grip/barrel offset table instead of the heuristic.
 - [ ] Two-handed support grip (left hand on the FAMAS/PSG1/Stinger steadies the aim).
 - [ ] Tune magazine well / slide positions per weapon model (now one generic offset).
-- [ ] Visual recoil kick per weapon (haptics done).
+- [x] Visual recoil kick per weapon (`vr_recoil.gd`): clear with one hand, about a fifth with two;
+  moves the aim, never the view. Not yet tested in the headset.
 - [x] Grenades: thrown along an aimed arc (dotted preview + landing ring, native grenade uses
   the same release point and velocity). Not yet tested in the headset.
 - [ ] Claymore / C4: place where the hand puts it; C4 detonation button.

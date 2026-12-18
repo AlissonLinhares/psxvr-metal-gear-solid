@@ -1493,9 +1493,9 @@ function watchClips() {
 // body: data.zones. Shapes: {shape: 'sphere', p, r} or {shape: 'box', p, q, half} (metres).
 // The game reads them through vr_grips.gd (colliders / zone) and uses its built-in reach when
 // an entry is missing.
-const COLLIDER_NAMES = { grip: 'Empunhadura (troca de mão)', support: 'Apoio (duas mãos)', slide: 'Ferrolho / alavanca', well: 'Carregador (encaixe)',
+const COLLIDER_NAMES = { grip: 'Empunhadura (troca de mão)', support: 'Apoio (duas mãos)', slide: 'Ferrolho / alavanca', well: 'Carregador (encaixe)', scope: 'Luneta (zoom: gatilho da outra mão)',
 	pin: 'Argola do pino', take: 'Pegar com a outra mão', hand: 'Mão (bola de toque, vale para tudo)' };
-const COLLIDER_COLORS = { grip: 0xe57373, support: 0x4fc3f7, slide: 0xffb74d, well: 0xba68c8, pin: 0xffd54f, take: 0x81c784,
+const COLLIDER_COLORS = { grip: 0xe57373, support: 0x4fc3f7, slide: 0xffb74d, well: 0xba68c8, scope: 0x00a048, pin: 0xffd54f, take: 0x81c784,
 	tablet: 0x4fc3f7, backpack: 0xa1887f, face: 0xf06292, mouth: 0xff8a65, face_use: 0xffd54f, chest: 0x81c784, hip_left: 0xba68c8, hip_right: 0x9575cd, pouch: 0xffb74d, hand: 0xffffff };
 const BODY = '@body';
 const EYE_HEIGHT = 1.70;          // display only: hips sit at height_ratio of the eye height
@@ -1547,11 +1547,20 @@ function colliderNames(grip) {
 		if ((triggerSettings[current.key] || {}).twoHanded !== false) names.push('support');
 		if (grip.markers && grip.markers.slide_grab) names.push('slide');
 		if (grip.markers && grip.markers.well) names.push('well');
+		// The sniper's scope: the free hand on it steps the zoom with its trigger.
+		if (scopeNode(grip)) names.push('scope');
 		return names;
 	}
 	if (grip.kind === 'ordnance') return grip.poses.pin ? ['pin'] : [];
 	if (grip.kind === 'item') return ['take'];
 	return [];
+}
+
+// The gun's Scope part (PSG1), or null.
+function scopeNode(grip) {
+	if (current.key !== 'weapon/psg1') return null;
+	const model = models.get(grip.model);
+	return (model && model.root.getObjectByName('Scope')) || null;
 }
 
 // Palm point of a pose (game: palm_in_controller through the hand's rest).
@@ -1572,6 +1581,15 @@ function defaultShapes(grip, name) {
 	else if (name === 'support') shapes = [sphere(palmOf(grip.poses.secondary) || marker('support'), 0.1)];
 	else if (name === 'slide') shapes = [sphere(palmOf(grip.poses.slide) || marker('slide_grab'), 0.07)];
 	else if (name === 'well') shapes = [sphere(marker('well'), 0.08)];
+	else if (name === 'scope') {
+		// The game's default (vr_firearm _scope_shapes): a box around the whole scope, 1 cm larger.
+		const node = scopeNode(grip);
+		node.updateWorldMatrix(true, true);
+		const box = new THREE.Box3().setFromObject(node, true).expandByScalar(0.01);
+		const centre = box.getCenter(new THREE.Vector3());
+		const size = box.getSize(new THREE.Vector3());
+		shapes = [{ shape: 'box', p: centre.toArray().map(round6), q: [0, 0, 0, 1], half: size.toArray().map((v) => round6(v / 2)) }];
+	}
 	else if (name === 'pin') {
 		const ring = models.get(grip.model).root.getObjectByName('RingGrab');
 		shapes = [sphere(ring ? ring.getWorldPosition(new THREE.Vector3()) : marker('ring'), 0.09)];
@@ -1729,7 +1747,7 @@ function updatePalmStatus() {
 	});
 	// Game (vr_firearm _region_at): of the grab regions touched, the nearest centre wins.
 	const centreDistance = (name) => Math.min(...shapeList(name).map((shape) => palm.distanceTo(new THREE.Vector3(...shape.p))));
-	const contest = touched.filter((name) => ['slide', 'grip', 'support'].includes(name)).sort((a, b) => centreDistance(a) - centreDistance(b));
+	const contest = touched.filter((name) => ['slide', 'grip', 'support', 'scope'].includes(name)).sort((a, b) => centreDistance(a) - centreDistance(b));
 	const wins = contest.length > 1 ? ` Pega: ${COLLIDER_NAMES[contest[0]]} (centro mais próximo).` : '';
 	$('palm-status').textContent = `A bola da mão (branca, raio ${(handReach() * 100).toFixed(1)} cm) nesta pose toca: ${touched.map((name) => COLLIDER_NAMES[name]).join(', ') || 'nenhum colisor'}.${wins}`;
 }

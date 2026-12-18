@@ -93,6 +93,7 @@ func run() -> void:
 	inventory.native_weapon = -1
 	inventory.targets = [eye + Vector3(0, -0.5, -0.5)]
 	hand.state = "empty"
+	inventory.hands.left.merge({"state": "empty", "grip": true, "position": eye + Vector3(-0.2, -0.4, -0.45)}, true)
 	inventory._reach_grab("right", eye + Vector3(0, -0.4, -0.45), 0.0)
 	check(hand.state == "grab" and bool(hand.get("judo", false)), "Grabbing a boss did not take the throw")
 	judo_presses = 0
@@ -105,6 +106,8 @@ func run() -> void:
 		if bits and not judo_last: judo_presses += 1
 		judo_last = bits
 	check(judo_presses == 1 and hand.state == "empty", "Grabbing a boss: %d presses, hand %s" % [judo_presses, hand.state])
+	check(inventory.hands.left.state == "empty", "The boss throw left the other hand holding him")
+	inventory.hands.left.merge({"grip": false, "trigger": false}, true)
 	inventory.boss = false
 	inventory.targets = []
 	for key in ["judo", "squeeze_from", "squeeze_armed"]: hand.erase(key)
@@ -166,16 +169,59 @@ func run() -> void:
 	check(presses == 10, "Bursty native reads saw %d Square presses of five pulls, not 1 + 9" % presses)
 	inventory.native_ticks = -1
 	hand.state = "empty"
-	# Reaching for a guard: his shoulder at arm's length grabs, empty air beside or above him does not.
-	inventory.targets = [Vector3(0, 1.0, -1.0)]
-	hand.state = "empty"
-	inventory._reach_grab("right", Vector3(0.1, 1.55, -0.5), now)
-	check(hand.state == "grab", "A hand on the guard's shoulder did not grab him")
-	hand.state = "empty"
-	inventory._reach_grab("right", Vector3(0, 1.0, -0.3), now)
-	check(hand.state == "empty", "A hand 0.7 m from the guard grabbed him")
-	inventory._reach_grab("right", Vector3(0, 2.2, -1.0), now)
-	check(hand.state == "empty", "A hand above the guard's head grabbed him")
+	# Reaching for a guard takes both hands closed on him (his report 2026-12-17: one hand alone
+	# grabbed, it looked wrong). Shoulders at arm's length: the second hand to close grabs, in
+	# either order, by grip or by trigger, and the first one holds him with it.
+	var guard := Vector3(0, 1.0, -1.0)
+	var on_guard := {"left": Vector3(-0.15, 1.55, -0.55), "right": Vector3(0.1, 1.55, -0.5)}
+	var reset_hands := func() -> void:
+		for side in ["left", "right"]:
+			inventory.hands[side].merge({"state": "empty", "grip": false, "trigger": false, "position": on_guard[side]}, true)
+	inventory.targets = [guard, Vector3(3, 1.0, -1.0)]
+	for first in ["left", "right"]:
+		var second: String = "right" if first == "left" else "left"
+		for button in ["grip", "trigger"]:
+			reset_hands.call()
+			# One hand alone, closed on him: nothing, however long, also when it closes again.
+			for attempt in 3:
+				inventory.hands[first][button] = true
+				inventory._reach_grab(first, on_guard[first], now)
+				check(not inventory.grabbing(), "One %s hand (%s) grabbed the guard alone" % [first, button])
+			# The other hand closes on him too: grabbed, both hands on him.
+			inventory.hands[second][button] = true
+			inventory._reach_grab(second, on_guard[second], now)
+			check(inventory.hands[second].state == "grab" and inventory.hands[first].state == "assist",
+				"Both hands (%s first, %s) did not grab: %s / %s" % [first, button, inventory.hands[first].state, inventory.hands[second].state])
+	# The other hand open, out of reach, on another guard or holding a gun or an item: no grab.
+	var partners := [
+		{"grip": false, "trigger": false},
+		{"position": Vector3(-0.6, 1.0, 0.3)},
+		{"position": Vector3(3, 1.5, -0.6)},
+		{"state": "object", "side": 1, "id": 0},
+		{"state": "object", "side": 0, "id": 9},
+	]
+	for partner in partners:
+		reset_hands.call()
+		inventory.hands.left.grip = true
+		inventory.hands.left.merge(partner, true)
+		inventory.hands.right.grip = true
+		inventory._reach_grab("right", on_guard.right, now)
+		check(not inventory.grabbing() and inventory.hands.left.state == partner.get("state", "empty"),
+			"Grabbed with the other hand %s" % [partner])
+	# Both closed, but the closing hand is 0.7 m from him or above his head: no grab.
+	for spot in [Vector3(0, 1.0, -0.3), Vector3(0, 2.2, -1.0)]:
+		reset_hands.call()
+		inventory.hands.left.grip = true
+		inventory.hands.right.grip = true
+		inventory._reach_grab("right", spot, now)
+		check(not inventory.grabbing(), "A hand at %s grabbed the guard" % spot)
+	# Held with both hands: letting go of one keeps him held by the other (as before).
+	reset_hands.call()
+	inventory.hands.left.grip = true
+	inventory.hands.right.grip = true
+	inventory._reach_grab("right", on_guard.right, now)
+	check(inventory.hands.right.state == "grab", "Two-hand grab for the hold test failed")
+	reset_hands.call()
 	inventory.targets = []
 	hand.state = "empty"
 	# A hand at the right hip takes the slotted weapon, never the backpack.

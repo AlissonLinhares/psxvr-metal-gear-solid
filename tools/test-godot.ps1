@@ -71,6 +71,7 @@ Test-GodotScript 'native_actors_test'
 Test-GodotScript 'native_binding_workflow_test'
 Test-GodotScript 'aspect_ratio_test'
 Test-GodotScript 'vr_firearm_test'
+Test-GodotScript 'vr_recoil_test'
 Test-GodotScript 'vr_inventory_test'
 Test-GodotScript 'vr_dual_wield_test' -TimeoutSeconds 120
 Test-GodotScript 'vr_m60_test' -TimeoutSeconds 120

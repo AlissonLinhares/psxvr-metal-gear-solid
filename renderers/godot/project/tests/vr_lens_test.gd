@@ -4,6 +4,7 @@ extends SceneTree
 ## Run with a window to also check the picture (headless checks the logic only).
 
 const VrLens = preload("res://vr_lens.gd")
+const VrGrips = preload("res://vr_grips.gd")
 var failures := 0
 
 func check(condition: bool, message: String) -> void:
@@ -99,32 +100,42 @@ func run() -> void:
 	check(gun.scoped and gun.lens.active, "Scope not on with the eye behind it")
 	check(absf(gun.lens.camera.fov - VrLens.fov_of(3600.0)) < 0.01, "Scope is not at 3600 zoom")
 	check(gun.lens.zoom_label != null and gun.lens.zoom_label.visible and gun.lens.zoom_label.text == "ZOOM 3x", "Scope zoom step not shown")
-	# The front hand's trigger (on the support) steps 3x -> 1x -> 2x -> 3x: a quarter, half, all of 3600.
-	gun.support = true
+	# The free hand on the scope: its trigger steps 3x -> 1x -> 2x -> 3x (a quarter, half, all of 3600).
 	gun.held = true
-	check(gun.zoom_hand(gun.off_side()) and not gun.zoom_hand(gun.main_side), "Zoom not on the front hand only")
+	_scope_hand(gun, left)
 	for wanted in [[900.0, "ZOOM 1x"], [1800.0, "ZOOM 2x"], [3600.0, "ZOOM 3x"]]:
 		gun.lens.next_scope_zoom()
 		gun._update_scope(0.016)
 		check(absf(gun.lens.camera.fov - VrLens.fov_of(wanted[0])) < 0.01 and gun.lens.zoom_label.text == wanted[1], "Scope zoom step %s wrong" % wanted[1])
-	gun.support = false
 	var line: Transform3D = gun.sight_line()
 	check(line.origin.distance_to(gun.lens.camera.global_transform.origin) < 0.03, "Shot does not leave along the scope")
 	var start := Transform3D(Basis.IDENTITY, Vector3(0.2, 1.4, -0.3))
-	# Steadiness at the scope: half the tremor without Diazepam, none with it, swings followed.
-	for frame in 30: gun._steady_frame(start, 0.011)
+	# Steadiness at the scope: with two hands half the tremor is left without Diazepam, none with
+	# it; with one hand 20% of the steadying is lost (60% and 20% of the tremor). Swings followed.
 	var shake := 0.0
-	for frame in 60:
-		var jitter := 0.004 if frame % 2 == 0 else -0.004
-		shake = maxf(shake, absf(gun._steady_frame(Transform3D(Basis(Vector3.UP, jitter), start.origin), 0.011).basis.get_euler().y))
-	check(shake > 0.0016 and shake < 0.0024, "Scope tremor is not halved: %f" % shake)
+	var two_hands := {}
+	for hands in [[true, false], [true, true], [false, false], [false, true]]:
+		gun.support = hands[0]
+		gun.calm = hands[1]
+		for frame in 60: gun._steady_frame(start, 0.011)
+		shake = 0.0
+		for frame in 60:
+			var jitter := 0.004 if frame % 2 == 0 else -0.004
+			shake = maxf(shake, absf(gun._steady_frame(Transform3D(Basis(Vector3.UP, jitter), start.origin), 0.011).basis.get_euler().y))
+		var label := "%s, %s" % ["two hands" if hands[0] else "one hand", "Diazepam" if hands[1] else "no Diazepam"]
+		if hands[0]:
+			two_hands[hands[1]] = shake
+			if hands[1]: check(shake < 0.0004, "Diazepam leaves scope tremor (%s): %f" % [label, shake])
+			else: check(shake > 0.0016 and shake < 0.0024, "Scope tremor is not halved (%s): %f" % [label, shake])
+		else:
+			# One hand: 20% of the steadying lost, so that much more of the jitter shows (the steadying
+			# cuts 50% of it, 100% with Diazepam).
+			var more: float = shake - float(two_hands[hands[1]])
+			var expected: float = 0.004 * (1.0 - gun.STEADY_ONE_HAND) * (1.0 if hands[1] else 0.5)
+			check(more > expected * 0.7 and more < expected * 1.2, "One hand is not less steady by STEADY_ONE_HAND (%s): %.6f more" % [label, more])
+	gun.support = false
 	gun.calm = true
-	for frame in 30: gun._steady_frame(start, 0.011)
-	shake = 0.0
-	for frame in 60:
-		var jitter := 0.004 if frame % 2 == 0 else -0.004
-		shake = maxf(shake, absf(gun._steady_frame(Transform3D(Basis(Vector3.UP, jitter), start.origin), 0.011).basis.get_euler().y))
-	check(shake < 0.0004, "Diazepam leaves scope tremor: %f" % shake)
+	gun.calm = false
 	var swing := Transform3D(Basis(Vector3.UP, 0.5), start.origin)
 	var swung := start
 	for frame in 30: swung = gun._steady_frame(swing, 0.011)
@@ -198,3 +209,36 @@ func run() -> void:
 		print("MGS_VR_LENS_IMAGE red=%s green=%s" % [red, green])
 	print("MGS_VR_LENS_TEST failures=%d" % failures)
 	quit(1 if failures else 0)
+
+## The PSG1 zoom: the free hand's trigger steps it while that hand is on the scope (grip editor
+## region "scope", else the whole Scope part); the hand on the support no longer does, and still
+## takes the rifle in two hands. Near the scope, the whole scope turns green.
+func _scope_hand(gun, left: XRController3D) -> void:
+	var shapes: Array = gun._scope_shapes()
+	check(not shapes.is_empty(), "PSG1 has no scope region")
+	var at: Transform3D = gun.gun.global_transform
+	var scope: Vector3 = at * VrGrips._vector(shapes[0].p)
+	_put_palm(gun, left, scope)
+	check(gun.zoom_hand(gun.off_side()) and not gun.zoom_hand(gun.main_side), "Zoom not on the free hand at the scope")
+	check(gun._region_at(scope) == "scope" and not gun._near_support(scope) and not gun._near_slide(scope) and not gun._near_grip(scope), "The hand on the scope grabs something else")
+	gun._update_outline(scope, false)
+	var lit: Array = gun.outlined
+	var part := gun.parts.model.find_child("Scope", true, false) as MeshInstance3D
+	check(gun.outlined_region == "scope" and lit.has(part) and part.material_overlay != null, "The scope is not lit green with the hand near it")
+	gun._clear_outline()
+	check(part.material_overlay == null, "The scope stays green")
+	# The support: two hands as before, but no zoom.
+	var support_shapes: Array = VrGrips.colliders(gun.settings.grips, "support")
+	var hold: Vector3 = at * (VrGrips._vector(support_shapes[0].p) if not support_shapes.is_empty() else (gun.settings.support as Vector3))
+	_put_palm(gun, left, hold)
+	check(gun._near_support(hold) and gun.claims(gun.off_side()), "The support no longer takes the rifle in two hands")
+	check(not gun.zoom_hand(gun.off_side()), "The hand on the support still steps the zoom")
+	# Far away: nothing.
+	_put_palm(gun, left, at * Vector3(0, 0, 1.0))
+	check(not gun.zoom_hand(gun.off_side()), "Zoom with the hand away from the scope")
+	# Back on the scope for the zoom steps.
+	_put_palm(gun, left, scope)
+
+func _put_palm(gun, left: XRController3D, target: Vector3) -> void:
+	left.global_transform = Transform3D.IDENTITY
+	left.global_position = target - gun._left_palm()
