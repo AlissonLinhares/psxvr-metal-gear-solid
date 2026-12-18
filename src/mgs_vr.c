@@ -415,6 +415,60 @@ int MgsVrTakeBodyShift(int *dx, int *dz)
     return 1;
 }
 
+/* Rounded away from zero, so that rounding never lets Snake creep into a body. */
+static int RoundOut(float value)
+{
+    return (int)(value < 0.0f ? floorf(value) : ceilf(value));
+}
+
+/* Where a step from from to to ends beside one body. Returns whether the body changed it. */
+static int BlockBeside(int to[2], const int from[2], const int body[2])
+{
+    float from_x = (float)(from[0] - body[0]), from_z = (float)(from[1] - body[1]);
+    float to_x = (float)(to[0] - body[0]), to_z = (float)(to[1] - body[1]);
+    float from_length = sqrtf(from_x * from_x + from_z * from_z);
+    float to_length = sqrtf(to_x * to_x + to_z * to_z);
+    float gap = from_length < MGS_VR_BODY_GAP ? from_length : MGS_VR_BODY_GAP;
+    float step_x = to_x - from_x, step_z = to_z - from_z;
+    float inward;
+
+    if (to_length >= gap)
+        return 0;
+    /* Within 30 degrees of straight at him: stop at the contact instead of slipping around him. */
+    inward = -(step_x * from_x + step_z * from_z);
+    if (to_length < 1.0f || inward > 0.866f * from_length * sqrtf(step_x * step_x + step_z * step_z))
+    {
+        to_x = from_x;
+        to_z = from_z;
+        to_length = from_length;
+    }
+    to[0] = body[0] + RoundOut(to_x * gap / to_length);
+    to[1] = body[1] + RoundOut(to_z * gap / to_length);
+    return 1;
+}
+
+int MgsVrBlockStep(int step[2], const int from[2], const int (*bodies)[2], int count)
+{
+    int to[2] = {from[0] + step[0], from[1] + step[1]};
+    int index, pass, cut, changed = 0;
+
+    /* Sliding off one body can run into the next one: settled within a few rounds, or no step. */
+    for (pass = 0; pass < 4; ++pass)
+    {
+        cut = 0;
+        for (index = 0; index < count; ++index)
+            cut |= BlockBeside(to, from, bodies[index]);
+        changed |= cut;
+        if (!cut)
+            break;
+    }
+    if (!changed)
+        return 0;
+    step[0] = cut ? 0 : to[0] - from[0];
+    step[1] = cut ? 0 : to[1] - from[1];
+    return 1;
+}
+
 int MgsVrGetPose(MgsVrPose *out)
 {
     if (!enabled || !(pose.flags & MGS_VR_POSE_VALID))

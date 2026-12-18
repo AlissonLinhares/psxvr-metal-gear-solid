@@ -246,6 +246,14 @@ int MgsVrPadSlot(void);
  * (at most 1.2 m in all, taken one run-sized step per frame); collision applies normally.
  */
 int MgsVrTakeBodyShift(int *dx, int *dz);
+/*
+ * Enemies are solid: cuts this frame's step of Snake (x, z) so that he comes no closer than
+ * MGS_VR_BODY_GAP to any body centre. Walking square into one stops him, at a slant he slides
+ * along it. When an enemy has come closer by himself, Snake gets no deeper and can always leave.
+ * Returns whether the step changed.
+ */
+#define MGS_VR_BODY_GAP 500
+int MgsVrBlockStep(int step[2], const int from[2], const int (*bodies)[2], int count);
 /* Analog stick bytes (PlayStation convention, 128 = centre, 0 = up/left). */
 int MgsVrStickBytes(unsigned char *lx, unsigned char *ly);
 /*

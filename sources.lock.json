@@ -224,7 +224,8 @@
         "patches/mgs-vr-fist-hits.patch",
         "patches/mgs-vr-dual-wield.patch",
         "patches/mgs-vr-m60.patch",
-        "patches/mgs-mantis-one-port.patch"
+        "patches/mgs-mantis-one-port.patch",
+        "patches/mgs-vr-body-block.patch"
       ]
     },
     {

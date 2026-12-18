@@ -520,6 +520,12 @@ if(BUILD_TESTING)
     target_compile_definitions(mgs_vr_cinema_test PRIVATE __psyz MGS_NATIVE INTEGRAL)
     target_compile_options(mgs_vr_cinema_test PRIVATE -UNDEBUG)
     add_test(NAME mgs_vr_cinema_test COMMAND mgs_vr_cinema_test)
+    add_executable(mgs_vr_body_block_test tests/mgs_vr_body_block_test.c src/mgs_vr.c)
+    target_include_directories(mgs_vr_body_block_test PRIVATE
+        include vendor/mgs/source vendor/mgs/source/include vendor/psyz/psyz/include)
+    target_compile_definitions(mgs_vr_body_block_test PRIVATE __psyz MGS_NATIVE INTEGRAL)
+    target_compile_options(mgs_vr_body_block_test PRIVATE -UNDEBUG)
+    add_test(NAME mgs_vr_body_block_test COMMAND mgs_vr_body_block_test)
     add_executable(mgs_vr_snow_fog_test tests/mgs_vr_snow_fog_test.c src/mgs_vr.c)
     target_include_directories(mgs_vr_snow_fog_test PRIVATE
         include vendor/mgs/source vendor/mgs/source/include vendor/psyz/psyz/include)
