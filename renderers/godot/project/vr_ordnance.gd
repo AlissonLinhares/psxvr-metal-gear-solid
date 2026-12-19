@@ -1,13 +1,16 @@
 extends Node3D
 ## VR grenades, C4 and claymores, handled like the real things (models: assets/vr_models).
 ##
-##  - Grenades (frag, stun, chaff): held in the right hand. The left hand pinches the ring
-##    (grip or trigger) and pulls the pin out; only then does the hand "hold the spoon"
-##    (Square held, the game readies the throw, its fuse runs as in the original). A dotted
-##    arc shows where the grenade lands. Opening the right hand or pulling the right trigger
-##    lets the spoon fly and throws (Square released): the native grenade leaves the hand
-##    along that same arc (MGS_VR_LOB_VALID, weapon/grenade.c). Without the pin out nothing
-##    happens.
+##  - Grenades (frag, stun, chaff): held in the right hand (grip), its trigger holding the
+##    spoon (lever) down. The left hand pinches the ring (grip or trigger) and pulls the pin
+##    out; the ring stays between its fingers until it opens. With the pin out the grenade is
+##    still safe while the trigger holds the spoon. Letting go of the trigger frees the spoon:
+##    it flies off and the fuse starts (Square held, the game readies the throw and its fuse
+##    runs as in the original, so holding on too long goes off in the hand). A pin pulled
+##    without the trigger held frees the spoon at once. Opening the hand (grip) throws
+##    (Square released): the native grenade leaves the hand along the dotted arc
+##    (MGS_VR_LOB_VALID, weapon/grenade.c); a spoon still held flies off as it leaves. Without
+##    the pin out nothing happens.
 ##  - C4: the block is held in the right hand, the trigger sets it (Square): the game sticks it
 ##    where the hand points, on the first wall or floor within 2 m (chara/snake/sna_init.c,
 ##    sna_vr_place_c4), Snake need not touch the wall. The remote sits in the free left hand:
@@ -77,6 +80,17 @@ const ITEM_COLOR := Color(1.0, 0.3, 0.25)
 ## item use (chara/snake_vr/sna_init.c, sna_act_helper3_helper_80056650).
 const ITEM_THROW_HOLD := 4.0
 const NATIVE_TO_GODOT := Vector3(0.001, -0.001, -0.001)
+## Game frames per second (lob_step is per game frame).
+const GAME_FPS := 30.0
+## The freed spoon: pushed out from the body and up (tracked m/s), tumbling about its hinge.
+const SPOON_POP_OUT := 1.2
+const SPOON_POP_UP := 0.9
+const SPOON_SPIN := 22.0
+const SPOON_LIFE := 3.0
+## Share of the throw's speed a spoon let go with the grenade keeps.
+const SPOON_CARRY := 0.6
+## How long a dropped pin stays in view.
+const PIN_LIFE := 3.0
 
 var layer := 1
 var left: XRController3D
@@ -91,7 +105,8 @@ var weapon := -1
 var held := false
 var model: Node3D
 var parts: Dictionary = {}
-## Grenade state: "safe" (pin in), "pulling", "armed" (pin out, spoon held), "thrown".
+## Grenade state: "safe" (pin in), "pulling", "spoon" (pin out, the trigger holds the spoon:
+## no fuse yet), "armed" (spoon gone, fuse running), "thrown".
 var state := "safe"
 var pull_start := Vector3.ZERO
 var square_until := 0.0
@@ -103,9 +118,15 @@ var remote_cover_open := false
 var remote_only := false
 const REMOTE_KEEP_AFTER_SET := 3.0
 var flying: Array = []
+## The pulled pin, its ring still pinched by the free hand: it falls once that hand opens.
+var pin_carried: Node3D
+var pin_carry_at := Transform3D.IDENTITY
+var pin_carry_glove := false
+var pin_carry_fingers: Dictionary = {}
 var left_grip_was := false
-## Dual wield: the other hand holds a gun, so the grenade hand pulls the pin by itself (its
-## trigger); a new pull, or opening the hand, then throws.
+## Dual wield: the other hand holds a gun, so the grenade hand's thumb flicks the pin out (a
+## trigger pull, which then keeps holding the spoon); letting go of the trigger frees the
+## spoon, opening the hand throws.
 var one_hand := false
 var left_trigger_was := false
 var right_trigger_was := false
@@ -152,6 +173,7 @@ func off_side() -> String:
 func set_main(side: String) -> void:
 	if side == main_side or not (side in ["left", "right"]): return
 	if state == "pulling": _pin_back()
+	_drop_pin()
 	main_side = side
 	var controller := left
 	left = right
@@ -179,6 +201,7 @@ func grip_pose(pose_name: String) -> Dictionary:
 ## the Codec, a menu or a cutscene pauses the hands (an armed grenade is not thrown then).
 func update(active: bool, native_weapon: int, left_free: bool, now: float, delta: float, gameplay: bool = true) -> void:
 	_update_flying(delta)
+	_update_pin_carried()
 	if native_weapon != weapon:
 		var last_c4_set: bool = MODELS.has(weapon) and MODELS[weapon].kind == C4 and native_weapon < 0 and remote != null and now - square_until < REMOTE_KEEP_AFTER_SET
 		if remote_only and native_weapon >= 0: _end_remote()
@@ -199,8 +222,8 @@ func update(active: bool, native_weapon: int, left_free: bool, now: float, delta
 		lob_aimed = false
 	held = active and MODELS.has(weapon) and right != null and right.get_has_tracking_data()
 	if not held:
-		# Opening the hand with the pin out throws: the spoon flies off.
-		if state == "armed" and model != null and gameplay: _throw(now)
+		# Opening the hand with the pin out throws (a spoon still held flies off now).
+		if (state == "armed" or state == "spoon") and model != null and gameplay: _throw(now)
 		if state == "pulling": _pin_back()
 		if model != null: model.visible = false
 		if remote != null: remote.visible = false
@@ -246,6 +269,7 @@ func filter(bits: int, now: float) -> int:
 ## hand reaching for the ring is claimed too, so the chest radar or a guard grab never wins.
 func claims(side: String) -> bool:
 	if remote_only: return side == off_side() and remote != null and remote.visible
+	if pin_carried != null and side == off_side(): return true
 	if not held or side != off_side(): return false
 	if _is_grenade() and one_hand: return false
 	if _is_grenade(): return state == "pulling" or (state == "safe" and _ring_near())
@@ -255,12 +279,12 @@ func claims(side: String) -> bool:
 ## delays putting it away), or the game would cancel the throw.
 func keeps_weapon() -> bool:
 	var now := Time.get_ticks_usec() / 1000000.0
-	return _is_grenade() and (state == "armed" or (state == "thrown" and now < throw_until))
+	return _is_grenade() and (state == "spoon" or state == "armed" or (state == "thrown" and now < throw_until))
 
 ## The arc sent to the game (MGS_VR_LOB_VALID): aimed while armed, frozen once thrown.
 func lob_active() -> bool:
 	if not item_state.is_empty(): return true
-	return lob_aimed and _is_grenade() and (state == "armed" or state == "thrown")
+	return lob_aimed and _is_grenade() and (state == "spoon" or state == "armed" or state == "thrown")
 
 ## Called every frame after update(): `controller` holds a throwable item (null for none) and
 ## `point` is where the item sits (Godot space). Aims and shows its arc; an armed grenade wins.
@@ -271,7 +295,7 @@ func aim_item(controller: XRController3D, point: Vector3, now: float) -> void:
 			return
 		item_state = ""
 		lob_aimed = false
-	var grenade_arc := lob_aimed and _is_grenade() and (state == "armed" or state == "thrown")
+	var grenade_arc := lob_aimed and _is_grenade() and (state == "spoon" or state == "armed" or state == "thrown")
 	if controller == null or not controller.get_has_tracking_data() or grenade_arc:
 		if item_state == "aiming":
 			item_state = ""
@@ -314,20 +338,17 @@ func _update_grenade(now: float) -> void:
 	var left_pinch := (left.get_float(&"grip") > 0.6 or left.get_float(&"trigger") > 0.6) and not one_hand
 	var pressed := left_pinch and not left_grip_was
 	left_grip_was = left_pinch
+	# The grenade hand's trigger holds the spoon down.
 	var right_trigger := right.get_float(&"trigger") > 0.6
 	var pin: Node3D = parts.get("Pin")
 	if one_hand and state == "pulling": _pin_back()
 	if one_hand and state == "safe" and pin != null and right_trigger and not right_trigger_was:
-		# One hand: the thumb flicks the pin out; this pull does not throw.
-		state = "armed"
-		armed_at = now
-		next_tick = now + 1.0
-		right_trigger_was = right_trigger
+		# One hand: the thumb flicks the pin out; the trigger still pressed holds the spoon.
 		_fly(pin, -model.global_transform.basis.x.normalized() * 0.5 * world_scale)
 		parts.erase("Pin")
 		_light_pin(false)
 		right.trigger_haptic_pulse(&"haptic", 0.0, 0.6, 0.06, 0.0)
-		return
+		_pin_out(now, right_trigger)
 	var hand := _palm(left, left_hand)
 	# The free hand at the ring, not pinching yet: the pin turns green (the guns' guide style).
 	_light_pin(state == "safe" and not left_pinch and pin != null and _ring_near())
@@ -346,37 +367,87 @@ func _update_grenade(now: float) -> void:
 			pin.transform = (parts.pin_rest as Transform3D).translated(Vector3(minf(pulled, PIN_PULL), 0, 0))
 			# The left glove pinches the ring and follows the pin (vr_grips.json "pin").
 			var pin_grip := grip_pose("pin")
-			if not pin_grip.is_empty() and left_hand != null:
+			var hand_pose := left.global_transform
+			var on_glove := not pin_grip.is_empty() and left_hand != null
+			if on_glove:
 				var travel := (pin.get_parent() as Node3D).global_transform * pin.transform * (parts.pin_rest as Transform3D).affine_inverse() * (pin.get_parent() as Node3D).global_transform.affine_inverse()
-				left_hand.hold_fingers(travel * model.global_transform * VrGrips.hand(pin_grip), VrGrips.fingers(pin_grip, off_side()))
+				hand_pose = travel * model.global_transform * VrGrips.hand(pin_grip)
+				left_hand.hold_fingers(hand_pose, VrGrips.fingers(pin_grip, off_side()))
 			if pulled > PIN_PULL:
-				state = "armed"
-				armed_at = now
-				next_tick = now + 1.0
-				# A trigger already held does not throw: only a new pull does.
-				right_trigger_was = right_trigger
-				var away := model.global_transform.basis * (local - pull_start)
-				_fly(pin, (away.normalized() if away.length_squared() > 1e-8 else Vector3.ZERO) * 0.5 * world_scale)
+				# The ring stays between the fingers: the pin goes with the free hand.
 				parts.erase("Pin")
+				_carry_pin(pin, hand_pose, on_glove, VrGrips.fingers(pin_grip, off_side()) if on_glove else {})
 				left.trigger_haptic_pulse(&"haptic", 0.0, 0.6, 0.06, 0.0)
 				right.trigger_haptic_pulse(&"haptic", 0.0, 0.3, 0.04, 0.0)
-	if state != "armed":
-		right_trigger_was = right_trigger
+				_pin_out(now, right_trigger)
+	# Pin out, spoon held: letting go of the trigger frees the spoon and starts the fuse.
+	if state == "spoon" and not right_trigger: _release_spoon(now)
+	right_trigger_was = right_trigger
+	if state != "spoon" and state != "armed":
 		_hide_arc()
 		return
-	# Armed: the right trigger throws as well as opening the hand.
-	if right_trigger and not right_trigger_was:
-		right_trigger_was = right_trigger
-		_throw(now)
-		return
-	right_trigger_was = right_trigger
 	_aim_lob()
 	_draw_arc(now)
-	# The fuse runs from the moment the throw is readied (as in the original): a light tick
-	# every second reminds the hand that holds it.
-	if now >= next_tick:
+	# The fuse runs from the moment the spoon is off (Square held, as the original's readied
+	# throw): a light tick every second reminds the hand that holds it.
+	if state == "armed" and now >= next_tick:
 		next_tick = now + 1.0
 		right.trigger_haptic_pulse(&"haptic", 0.0, 0.15, 0.02, 0.0)
+
+## The pin is out: the spoon stays while the trigger holds it, else it flies off at once.
+func _pin_out(now: float, spoon_held: bool) -> void:
+	state = "spoon"
+	if not spoon_held: _release_spoon(now)
+
+## The spoon springs off (it swings out about its hinge at the top and flies), the striker
+## fires: the fuse runs from now (Square held from here on, filter()).
+func _release_spoon(now: float, carry := Vector3.ZERO) -> void:
+	var spoon: Node3D = parts.get("Spoon")
+	if spoon != null and model != null:
+		var basis := model.global_transform.basis
+		# vr_grenade_*.glb: the spoon lies along the body's -Z side, hinged at the top.
+		var out := -basis.z.normalized()
+		var up := basis.y.normalized()
+		_fly(spoon, carry + (out * SPOON_POP_OUT + up * SPOON_POP_UP) * world_scale, Vector3.RIGHT * SPOON_SPIN, SPOON_LIFE)
+		parts.erase("Spoon")
+	state = "armed"
+	armed_at = now
+	next_tick = now + 1.0
+	if right != null: right.trigger_haptic_pulse(&"haptic", 0.0, 0.5, 0.05, 0.0)
+
+## The pulled pin goes with the free hand (its ring pinched) until that hand opens.
+func _carry_pin(pin: Node3D, hand_pose: Transform3D, on_glove: bool, fingers: Dictionary) -> void:
+	_drop_pin()
+	var at := pin.global_transform
+	pin.get_parent().remove_child(pin)
+	add_child(pin)
+	pin.global_transform = at
+	pin_carried = pin
+	pin_carry_at = hand_pose.affine_inverse() * at
+	pin_carry_glove = on_glove
+	pin_carry_fingers = fingers
+
+func _update_pin_carried() -> void:
+	if pin_carried == null: return
+	if not is_instance_valid(pin_carried):
+		pin_carried = null
+		return
+	var tracked := left != null and left.get_has_tracking_data()
+	var pinch := tracked and (left.get_float(&"grip") > 0.6 or left.get_float(&"trigger") > 0.6)
+	if not pinch:
+		_drop_pin()
+		return
+	if pin_carry_glove and left_hand != null:
+		left_hand.hold_fingers_at_rest(pin_carry_fingers)
+		pin_carried.global_transform = left_hand.rest_global() * pin_carry_at
+	else:
+		pin_carried.global_transform = left.global_transform * pin_carry_at
+
+## The free hand opened: the pin with its ring falls away.
+func _drop_pin() -> void:
+	if pin_carried == null: return
+	if is_instance_valid(pin_carried): _fly(pin_carried, Vector3.DOWN * 0.2 * world_scale, Vector3.RIGHT * 4.0, PIN_LIFE)
+	pin_carried = null
 
 ## The left hand is at the ring: its palm near the ring marker, or the glove near the
 ## vr_grips.json "pin" pose (where the hand sits when it pinches the ring).
@@ -450,14 +521,14 @@ static func aimed_step(direction: Vector3) -> Vector3:
 	if biggest > THROW_STEP_LIMIT: step *= THROW_STEP_LIMIT / biggest
 	return step
 
-## The spoon flies off and the grenade leaves the hand along the aimed arc.
+## The grenade leaves the hand along the aimed arc (Square released after MIN_READY).
 func _throw(now: float) -> void:
 	if model == null: return
 	if not lob_aimed: _aim_lob()
-	var spoon: Node3D = parts.get("Spoon")
-	if spoon != null:
-		_fly(spoon, model.global_transform.basis.y.normalized() * 1.5 * world_scale)
-		parts.erase("Spoon")
+	# A spoon still held is let go with the grenade: it springs off as the grenade leaves,
+	# carried along part of the way, and the fuse starts now.
+	if state == "spoon" or parts.has("Spoon"):
+		_release_spoon(now, lob_step * NATIVE_TO_GODOT * GAME_FPS * SPOON_CARRY)
 	state = "thrown"
 	thrown_pending = true
 	ready_until = maxf(now, armed_at + MIN_READY)
@@ -754,19 +825,21 @@ func _clear(keep_remote := false) -> void:
 	lob_aimed = false
 	_hide_arc()
 
-## Loose parts (pin, spoon) fall away and disappear.
-func _fly(node: Node3D, velocity: Vector3) -> void:
+## Loose parts (pin, spoon) fall away, tumbling about `spin` (local axis * rad/s), and disappear.
+func _fly(node: Node3D, velocity: Vector3, spin := Vector3.RIGHT * 12.0, life := 2.0) -> void:
 	var at := node.global_transform
-	node.get_parent().remove_child(node)
-	add_child(node)
+	if node.get_parent() != self:
+		node.get_parent().remove_child(node)
+		add_child(node)
 	node.global_transform = at
-	flying.append({"node": node, "velocity": velocity, "life": 2.0})
+	flying.append({"node": node, "velocity": velocity, "spin": spin, "life": life})
 
 func _update_flying(delta: float) -> void:
 	for item in flying.duplicate():
 		item.velocity += Vector3.DOWN * 9.8 * world_scale * delta
 		(item.node as Node3D).global_position += item.velocity * delta
-		(item.node as Node3D).rotate_object_local(Vector3.RIGHT, delta * 12.0)
+		var spin: Vector3 = item.spin
+		if spin.length_squared() > 1e-8: (item.node as Node3D).rotate_object_local(spin.normalized(), spin.length() * delta)
 		item.life -= delta
 		if item.life <= 0.0:
 			(item.node as Node3D).queue_free()

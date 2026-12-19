@@ -43,7 +43,8 @@ func load_model(name: String, layer: int) -> Node3D:
 	if model == null: return null
 	var material := _material(name)
 	for mesh in model.find_children("*", "MeshInstance3D", true, false):
-		mesh.material_override = material
+		var own := _own_material(mesh)
+		mesh.material_override = own if own != null else material
 		mesh.layers = layer
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return model
@@ -81,6 +82,35 @@ static func tablet_screen(model: Node3D) -> Dictionary:
 	if centre == null or corner == null: return {}
 	return {"centre": centre.position, "half": Vector2(absf(corner.position.x - centre.position.x), absf(corner.position.y - centre.position.y)),
 		"normal": Vector3(0, 0, -1)}
+
+## Surfaces that keep a material of their own instead of the palette (items.py marks them
+## own_material): the optical disc's printed inserts, label and note ("DiscPrint", texture in the
+## .glb) and its clear jewel case ("DiscCaseClear", made transparent here: glTF transmission is
+## not imported).
+const OWN_MATERIALS := ["DiscPrint", "DiscCaseClear"]
+
+func _own_material(mesh: MeshInstance3D) -> Material:
+	var imported := mesh.get_active_material(0)
+	if imported == null or not OWN_MATERIALS.has(imported.resource_name): return null
+	var key := "own/" + imported.resource_name
+	if _materials.has(key): return _materials[key]
+	var material: StandardMaterial3D
+	if imported.resource_name == "DiscCaseClear":
+		material = StandardMaterial3D.new()
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.albedo_color = Color(0.86, 0.92, 0.94, 0.14)
+		material.roughness = 0.06
+		material.metallic_specular = 0.8
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	else:
+		material = imported.duplicate() as StandardMaterial3D
+		if material == null: material = StandardMaterial3D.new()
+		material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		material.metallic = 0.0
+		material.roughness = 0.62
+	material.resource_name = imported.resource_name
+	_materials[key] = material
+	return material
 
 func _material(name: String) -> StandardMaterial3D:
 	if _materials.has(name): return _materials[name]

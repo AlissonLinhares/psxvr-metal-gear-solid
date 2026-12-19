@@ -348,8 +348,10 @@ def palette_material(name, images):
 
 
 def assign_material(mat):
+    """Palette material on every mesh, except those flagged obj["own_material"] (printed or
+    clear surfaces that carry their own material)."""
     for obj in bpy.data.objects:
-        if obj.type == 'MESH':
+        if obj.type == 'MESH' and not obj.get("own_material"):
             obj.data.materials.clear()
             obj.data.materials.append(mat)
 
@@ -375,18 +377,39 @@ def report():
             print(f"POINT {obj.name:14s} godot {(round(t.x, 4), round(t.z, 4), round(-t.y, 4))}")
 
 
-def render_preview(path, target=(0, 0, 0), distance=0.55, azimuth=-60, elevation=15, lens=50):
+def render_preview(path, target=(0, 0, 0), distance=0.55, azimuth=-60, elevation=15, lens=50, engine='BLENDER_WORKBENCH'):
+    """engine 'CYCLES' for models with clear or printed surfaces (soft studio light)."""
     scene = bpy.context.scene
-    scene.render.engine = 'BLENDER_WORKBENCH'
+    scene.render.engine = engine
     scene.display.shading.light = 'STUDIO'
     scene.display.shading.color_type = 'TEXTURE'
     scene.display.shading.show_cavity = True
     scene.display.shading.show_shadows = False
+    lights = []
+    if engine == 'CYCLES':
+        scene.cycles.device = 'CPU'
+        scene.cycles.samples = 48
+        scene.cycles.use_denoising = True
+        scene.view_settings.view_transform = 'Standard'
+        az0 = math.radians(azimuth)
+        for name, energy, size, daz, el0, dist in (("Key", 16.0, 0.6, 35, 50, 0.9), ("Fill", 6.0, 0.9, -70, 15, 0.9), ("Rim", 10.0, 0.4, 170, 40, 0.9)):
+            light = bpy.data.lights.new(name, 'AREA')
+            light.energy, light.size = energy, size
+            obj = bpy.data.objects.new("Preview" + name, light)
+            a, e = az0 + math.radians(daz), math.radians(el0)
+            obj.location = Vector(target) + Vector((math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), math.sin(e))) * dist
+            obj.rotation_euler = (Vector(target) - obj.location).to_track_quat('-Z', 'Y').to_euler()
+            scene.collection.objects.link(obj)
+            lights.append(obj)
     scene.render.resolution_x = 1400
     scene.render.resolution_y = 900
     scene.render.film_transparent = False
     world = bpy.data.worlds.new("w") if scene.world is None else scene.world
     scene.world = world
+    if engine == 'CYCLES':
+        world.use_nodes = True
+        world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.16, 0.16, 0.17, 1.0)
+        world.node_tree.nodes["Background"].inputs["Strength"].default_value = 1.0
     cam_data = bpy.data.cameras.new("preview")
     cam_data.lens = lens
     cam_data.clip_start = 0.002
@@ -410,6 +433,8 @@ def render_preview(path, target=(0, 0, 0), distance=0.55, azimuth=-60, elevation
     scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
     bpy.data.objects.remove(cam, do_unlink=True)
+    for obj in lights:
+        bpy.data.objects.remove(obj, do_unlink=True)
 
 
 def torus(name, centre, axis, major, minor, color, segments=20, ring=6):

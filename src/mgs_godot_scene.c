@@ -430,6 +430,21 @@ static int FaceShaded(const POLY_GT4 *pack) {
     return (pack->tag & 0xffffu) && (pack->code & ~3u) == 0x3c;
 }
 
+/*
+ * How a face blends when libdg did not shade it this frame. libdg never decides that per
+ * frame: InitPacks and DG_ShadeObj make every face of a DG_MODEL_TRANS model
+ * semi-transparent, and DG_WriteObjPacketUV writes the texture's tpage (its abr) once; only
+ * the colour words, where the code byte lives, are rewritten. A face that the native camera
+ * had never shaded used to get blend 0, opaque: the dock water in the opening cutscene showed
+ * solid grey patches, and the patches changed as the native camera turned and the
+ * ShakeModel waves moved faces in and out of its frame (opaque, then see-through, flicker).
+ */
+static unsigned ModelBlend(const DG_MDL *definition, int face, const POLY_GT4 *pack) {
+    if (!(definition->flag & DG_MODEL_TRANS) || !definition->texids || !definition->texids[face]) return 0;
+    const unsigned page = pack ? pack->tpage : DG_GetTexture(definition->texids[face])->tpage;
+    return 1 + ((page >> 5) & 3);
+}
+
 static void AppendColors(uint32_t *bytes, Instance *instance, const Model *model, int buffer_index) {
     DG_OBJS *objects = instance->objects;
     uint32_t faces = 0;
@@ -498,6 +513,11 @@ static void AppendPackets(uint32_t *bytes, Instance *instance, const Model *mode
         const int raise = objects->objs[model->owner[part]].raise;
         for (int face = 0; face < definition->n_faces; ++face, record += SHADED_RECORD) {
             float packet[4][4] = {{0}};
+            /* Blend of a face libdg did not shade this frame: the last frame that shaded it,
+               else the model's own (ModelBlend). */
+            const unsigned unshaded_blend = record[17] ? record[16] : ModelBlend(definition, face, pack);
+            if (!pack)
+                for (int corner = 0; corner < 4; ++corner) packet[corner][3] = (float)unshaded_blend;
             if (pack && definition->texids[face]) {
                 const DG_TEX *texture = DG_GetTexture(definition->texids[face]);
                 const unsigned char u[] = {pack->u0, pack->u1, pack->u3, pack->u2};
@@ -506,7 +526,7 @@ static void AppendPackets(uint32_t *bytes, Instance *instance, const Model *mode
                     packet[corner][0] = ((unsigned char)(u[corner] - texture->off_x) + 0.5f) / (texture->w + 1);
                     packet[corner][1] = ((unsigned char)(v[corner] - texture->off_y) + 0.5f) / (texture->h + 1);
                     packet[corner][2] = (unsigned short)((pack->tag & 0xffffu) - raise);
-                    packet[corner][3] = FaceShaded(pack) ? ((pack->code & 2) ? 1 + ((pack->tpage >> 5) & 3) : 0) : record[16];
+                    packet[corner][3] = FaceShaded(pack) ? ((pack->code & 2) ? 1 + ((pack->tpage >> 5) & 3) : 0) : unshaded_blend;
                 }
             }
             AppendScene(bytes, packet, sizeof(packet));
@@ -518,7 +538,10 @@ static void AppendPackets(uint32_t *bytes, Instance *instance, const Model *mode
 static int PartTransparent(DG_OBJS *objects, const Model *model, int part, int buffer_index) {
     const POLY_GT4 *pack = PartPackets(objects, model, part, buffer_index);
     const DG_MDL *definition = &objects->def->models[part];
-    if (!pack) return (definition->flag & DG_MODEL_TRANS) != 0;
+    /* A semi-transparent model stays transparent when the native camera shades none of its
+       faces this frame (looking up from under the dock water, or a part leaving the PS1
+       frame): switching the part to the opaque material made it flash solid (ModelBlend). */
+    if (!pack || (definition->flag & DG_MODEL_TRANS)) return (definition->flag & DG_MODEL_TRANS) != 0;
     for (int face = 0; face < definition->n_faces; ++face)
         if ((pack[face].tag & 0xffffu) && (pack[face].code & ~3u) == 0x3c && (pack[face].code & 2)) return 1;
     return 0;

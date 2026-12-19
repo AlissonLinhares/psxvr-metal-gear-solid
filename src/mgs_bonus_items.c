@@ -11,6 +11,7 @@ static int enabled;
 static int pending;
 static int all_weapons;
 static int famas_picked;
+static int all_weapons_vr;
 
 void MgsBonusItemsConfigure(int requested) {
   enabled = requested != 0;
@@ -51,7 +52,13 @@ int MgsFamasRequest(int weapon) {
   return weapon;
 }
 
-int MgsFamasIsMp5(int game_level) { return game_level < 0 && !famas_picked; }
+void MgsAllWeaponsConfigureVr(int vr) { all_weapons_vr = vr != 0; }
+
+int MgsBothRiflesOffered(int game_level) { return all_weapons && (game_level < 0 || all_weapons_vr); }
+
+int MgsFamasIsMp5(int game_level) {
+  return (game_level < 0 || MgsBothRiflesOffered(game_level)) && !famas_picked;
+}
 
 /* Ammunition caps used when the stage scripts have not set one yet (normal difficulty values). */
 static const short fallback_max[WP_Max] = {

@@ -35,6 +35,8 @@ const CARD_HOVER := Color(0.1, 0.2, 0.14)
 const WEAPON_ACCENT := Color(1.0, 0.62, 0.22)
 const ITEM_ACCENT := Color(0.35, 0.95, 0.55)
 const EQUIP_COLOR := Color(1.0, 0.85, 0.3)
+## The VR field manual's card (vr_manual.gd), apart from the game's items.
+const MANUAL_ACCENT := Color("#c084fc")
 
 # Game inventory sprite per id (menu/item.c gMenuItemRpkInfo, menu/weapon.c gMenuWeaponRpkInfo).
 const ITEM_ICONS := [14, 30, 17, 17, 17, 15, 16, 19, 18, 25, 32, 31, 12, 22, 21, 21, 23, 27, 26, 20, 28, 24, 29, 13]
@@ -186,9 +188,10 @@ func show_page(entries: Array, page: int, pages: int, equipped: Array, hover: in
 			continue
 		var side: int = entry.side
 		var id: int = entry.id
-		(slot.stripe as MeshInstance3D).material_override = _material(WEAPON_ACCENT if side == 1 else ITEM_ACCENT)
+		(slot.stripe as MeshInstance3D).material_override = _material(WEAPON_ACCENT if side == 1 else MANUAL_ACCENT if side > 1 else ITEM_ACCENT)
 		_set_icon(slot.icon, side, id, equipped)
-		(slot.equip as Node3D).visible = equipped[side] == id
+		# VR-only objects (side 2, the field manual) are never the game's equipped one.
+		(slot.equip as Node3D).visible = side < equipped.size() and equipped[side] == id
 		(slot.name as Label3D).text = String(names.call(side, id))
 		(slot.count as Label3D).text = count_text(side, id, int(entry.quantity))
 		var key := VrGuns.view_key(side, id)
@@ -238,6 +241,7 @@ static func count_text(side: int, id: int, quantity: int) -> String:
 
 ## Game icon sprite index for an entry (the SOCOM without suppressor has its own sprite).
 static func icon_index(side: int, id: int, suppressed: bool) -> int:
+	if side > 1: return -1  # VR-only objects have no game sprite
 	if side == 1:
 		if id == 10: id = 1  # The FA-MAS beside the MP5 SD (vr_guns.gd FAMAS).
 		if id == 0 and not suppressed: return SOCOM_BARE_ICON

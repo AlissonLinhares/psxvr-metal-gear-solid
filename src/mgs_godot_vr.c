@@ -293,8 +293,9 @@ void MgsGodotPublishVr(void)
         }
         state.mine_count = MgsVrGetMines(state.mines, near, GV_Time);
     }
-    if (GM_GameLevel < 0)
-        flags |= MGS_VR_VIEW_VERY_EASY | (MgsAllWeaponsEnabled() ? MGS_VR_VIEW_BOTH_RIFLES : 0) |
+    /* VERY EASY: the FA-MAS slot is the MP5 SD. With all weapons (any difficulty) both rifles. */
+    if (GM_GameLevel < 0 || MgsBothRiflesOffered(GM_GameLevel))
+        flags |= MGS_VR_VIEW_VERY_EASY | (MgsBothRiflesOffered(GM_GameLevel) ? MGS_VR_VIEW_BOTH_RIFLES : 0) |
                  (MgsFamasIsMp5(GM_GameLevel) ? 0 : MGS_VR_VIEW_FAMAS);
     if ((GM_GameStatus & STATE_TAKING_PHOTO) && MgsVrLensEnabled())
         flags |= MGS_VR_VIEW_PHOTO;

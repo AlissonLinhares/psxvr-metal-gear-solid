@@ -35,7 +35,7 @@ new file mode 100644
 index 00000000..3d8e90ab
 --- /dev/null
 +++ b/source/chara/snake/vr_dual.c
-@@ -0,0 +1,238 @@
+@@ -0,0 +1,239 @@
 +/*
 + * VR (MGS_NATIVE): two weapons and several items at once.
 + *
@@ -151,7 +151,8 @@ index 00000000..3d8e90ab
 +
 +static int IsMp5(int raw)
 +{
-+    return raw == WP_Famas && GM_GameLevel < 0;
++    /* VERY EASY, or VR with all weapons on any level: the FA-MAS slot unpicked is the MP5 SD. */
++    return raw == WP_Famas && (GM_GameLevel < 0 || MgsBothRiflesOffered(GM_GameLevel));
 +}
 +
 +/* Magazine (with the chambered round) of the firearm the renderer may hold as its second

@@ -18,6 +18,8 @@ const SECTION := "holsters"
 ## Each gun's own state when it was put away (vr_inventory.gd gun_memory): magazine in or out,
 ## its rounds, the chambered round, the slide; so a gun loaded from a save comes as it was kept.
 const GUNS_SECTION := "guns"
+## Whether the player had the VR field manual (vr_manual.gd) when the save was written.
+const MANUAL_SECTION := "manual"
 
 var path := "user://vr_holsters.cfg"
 ## Names an object (side, id) for the logs; vr_inventory.gd gives the inventory names.
@@ -33,6 +35,10 @@ var _load_key := ""
 var _load_ready := false
 ## The guns of the save a load just read ({} when it stored none), until the inventory takes it.
 var restored_guns: Variant = null
+## The field manual of the save a load just read: true / false, or null when the save stored
+## nothing (written before the manual existed), until the inventory takes it.
+var restored_manual: Variant = null
+## The load just read had a record (restored_manual is meaningful) once restored_guns is set.
 
 ## The save's identity, "" when the list could not decode its name.
 static func key(entry: Dictionary) -> String:
@@ -42,10 +48,11 @@ static func key(entry: Dictionary) -> String:
 
 ## Follows the Save/Load screen; `holster` is the inventory's two slots. Returns the slots to
 ## restore once a load has finished, null otherwise.
-func observe(view: Dictionary, holster: Array, guns: Dictionary = {}) -> Variant:
+func observe(view: Dictionary, holster: Array, guns: Dictionary = {}, manual: bool = false) -> Variant:
 	if view.is_empty() or not view.get("active", false):
 		if _load_ready and not _load_key.is_empty():
 			restored_guns = read_guns(_load_key)
+			restored_manual = read_manual(_load_key)
 			var restored: Variant = read(_load_key)
 			_load_ready = false
 			_load_key = ""
@@ -86,12 +93,12 @@ func observe(view: Dictionary, holster: Array, guns: Dictionary = {}) -> Variant
 	# Saving: the new file just written, else (same name overwritten) the chosen one.
 	if state == BROWSE: _selected = selected
 	for entry in fresh:
-		if write(key(entry), holster, guns): _stored = true
-	if state == RESULT and not _stored and write(_selected, holster, guns): _stored = true
+		if write(key(entry), holster, guns, manual): _stored = true
+	if state == RESULT and not _stored and write(_selected, holster, guns, manual): _stored = true
 	return null
 
 ## Stores the two slots under a save; false when the save has no identity.
-func write(save: String, holster: Array, guns: Dictionary = {}) -> bool:
+func write(save: String, holster: Array, guns: Dictionary = {}, manual: bool = false) -> bool:
 	if save.is_empty(): return false
 	var config := ConfigFile.new()
 	config.load(path)
@@ -103,6 +110,7 @@ func write(save: String, holster: Array, guns: Dictionary = {}) -> bool:
 	var kept := {}
 	for id in guns: kept[int(id)] = (guns[id] as Dictionary).duplicate()
 	config.set_value(GUNS_SECTION, save, kept)
+	config.set_value(MANUAL_SECTION, save, manual)
 	var error := config.save(path)
 	print("MGS_VR holsters saved for %s: %s%s" % [save, describe_slots(holster), "" if error == OK else " (write failed: %d)" % error])
 	return error == OK
@@ -119,6 +127,12 @@ func read_guns(save: String) -> Dictionary:
 		if typeof(state) == TYPE_DICTIONARY and int((state as Dictionary).get("weapon", -1)) == int(id): guns[int(id)] = state
 	print("MGS_VR guns loaded for %s: %s" % [save, guns])
 	return guns
+
+## Whether the player had the field manual in a save; null when the save stored nothing.
+func read_manual(save: String) -> Variant:
+	var config := ConfigFile.new()
+	if save.is_empty() or config.load(path) != OK or not config.has_section_key(MANUAL_SECTION, save): return null
+	return bool(config.get_value(MANUAL_SECTION, save))
 
 ## The slots stored under a save, null when there are none.
 func read(save: String) -> Variant:

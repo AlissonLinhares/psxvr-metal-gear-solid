@@ -503,6 +503,7 @@ int main(int argc, char **argv)
     active_options = &options;
     MgsBonusItemsConfigure(options.bonus_items);
     MgsAllWeaponsConfigure(options.all_weapons);
+    MgsAllWeaponsConfigureVr(options.vr);
     MgsInvulnerabilityConfigure(options.invulnerable);
     MgsFirstPersonConfigure(options.first_person || options.vr);
     MgsVrConfigure(options.vr);

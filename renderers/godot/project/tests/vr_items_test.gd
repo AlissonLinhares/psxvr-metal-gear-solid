@@ -33,6 +33,21 @@ func run() -> void:
 		# From a capsule (2 cm) to the mine detector (about 1.1 m).
 		check(longest > 0.012 and longest < 1.5, "Item %d size not real-world: %f" % [id, longest])
 		model.free()
+	# Optical disc: printed surfaces keep their atlas, the case is clear, the lid is hinged.
+	var disc := items.item(20, 1)
+	if disc != null:
+		for name in ["CoverInsert", "BackInlay", "DiscLabel", "CodecNote"]:
+			var printed := disc.find_child(name, true, false) as MeshInstance3D
+			var material: StandardMaterial3D = printed.material_override as StandardMaterial3D if printed != null else null
+			check(material != null and material.albedo_texture != null and material.resource_name == "DiscPrint",
+				"Disc %s lost its printed texture" % name)
+		var lid := disc.find_child("Lid", true, false) as MeshInstance3D
+		var clear: StandardMaterial3D = lid.material_override as StandardMaterial3D if lid != null else null
+		check(clear != null and clear.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA, "Disc case is not clear")
+		var tray := disc.find_child("Tray", true, false) as MeshInstance3D
+		check(tray != null and tray.material_override is StandardMaterial3D and (tray.material_override as StandardMaterial3D).albedo_texture != null
+			and (tray.material_override as StandardMaterial3D).resource_name != "DiscPrint", "Disc tray should use the palette")
+		disc.free()
 	var tablet := items.load_model(VrItems.TABLET, 1)
 	check(tablet != null, "Tablet did not load")
 	if tablet != null:

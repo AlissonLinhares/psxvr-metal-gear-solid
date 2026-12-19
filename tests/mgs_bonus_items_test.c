@@ -93,6 +93,47 @@ static void CheckAllWeapons(void) {
   MgsAllWeaponsConfigure(0);
 }
 
+/* Alisson 2026-12-19: "Libere a mp5 tb". In VR with all weapons the MP5 SD is offered beside
+ * the FA-MAS on every level (as on VERY EASY); off without all weapons, and in the flat game. */
+static void CheckBothRifles(void) {
+  MgsAllWeaponsConfigure(0);
+  MgsAllWeaponsConfigureVr(0);
+  MgsFamasRequest(WP_Famas);
+  /* The original: the MP5 SD on VERY EASY only, never both. */
+  for (int level = -1; level <= 3; ++level) {
+    assert(!MgsBothRiflesOffered(level));
+    assert(MgsFamasIsMp5(level) == (level < 0));
+  }
+  /* VR without all weapons: unchanged, the FA-MAS request is ignored. */
+  MgsAllWeaponsConfigureVr(1);
+  for (int level = -1; level <= 3; ++level) {
+    assert(!MgsBothRiflesOffered(level) && MgsFamasIsMp5(level) == (level < 0));
+    assert(MgsFamasRequest(WP_Famas | MGS_FAMAS_REQUEST) == (WP_Famas | MGS_FAMAS_REQUEST));
+  }
+  /* Flat game with all weapons: both only on VERY EASY (it has no way to pick the FA-MAS back). */
+  MgsAllWeaponsConfigureVr(0);
+  MgsAllWeaponsConfigure(1);
+  for (int level = -1; level <= 3; ++level) {
+    assert(MgsBothRiflesOffered(level) == (level < 0));
+    assert(MgsFamasIsMp5(level) == (level < 0));
+  }
+  /* VR with all weapons: both on every level; the FA-MAS slot is the MP5 SD until the hand
+   * picks the FA-MAS, and the MP5 SD again on a plain slot request. */
+  MgsAllWeaponsConfigureVr(1);
+  for (int level = -1; level <= 3; ++level) {
+    assert(MgsBothRiflesOffered(level) && MgsFamasIsMp5(level));
+    assert(MgsFamasRequest(WP_Famas | MGS_FAMAS_REQUEST) == WP_Famas && !MgsFamasIsMp5(level));
+    assert(MgsFamasRequest(WP_Socom) == WP_Socom && !MgsFamasIsMp5(level));
+    assert(MgsFamasRequest(WP_Famas) == WP_Famas && MgsFamasIsMp5(level));
+  }
+  /* The MP5 SD comes with the FA-MAS slot's ammunition: all weapons fills it on any level. */
+  OriginalInventory(2);
+  assert(MgsAllWeaponsApply("s00a") > 0 && GM_Weapons[WP_Famas] > 0 && GM_Weapons[WP_Famas] == GM_WeaponsMax[WP_Famas]);
+  MgsAllWeaponsConfigure(0);
+  assert(!MgsBothRiflesOffered(2) && !MgsFamasIsMp5(2));
+  MgsAllWeaponsConfigureVr(0);
+}
+
 static void CheckContinueAndRealSaveRoundTrip(void) {
   unsigned int save_buffer[2048] = {0};
   MgsBonusItemsConfigure(1);
@@ -191,6 +232,7 @@ int main(void) {
   CheckDefaultAndNewGame();
   CheckMalformedStageName();
   CheckAllWeapons();
+  CheckBothRifles();
   puts("Bonus items: original checkpoint/save persistence, equipment restrictions, "
        "five difficulties and unchanged default inventory pass.");
   return 0;

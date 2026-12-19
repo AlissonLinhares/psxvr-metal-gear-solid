@@ -64,6 +64,7 @@ func run() -> void:
 	_support_hand(origin, head, left, right, inventory)
 	_chest(inventory, left, right)
 	_unlock()
+	_all_weapons(inventory)
 	_flash(origin)
 	_jeep_gun()
 	for side in trackers: XRServer.remove_tracker(trackers[side])
@@ -141,6 +142,25 @@ func _owned(inventory) -> void:
 
 ## On the jeep the M60 hangs on the chest and grip there takes it; let go it goes back there
 ## (never to a hip slot); off the jeep it leaves the hand, the chest and the slots.
+## Alisson 2026-12-19: "Libere a mp5 tb". With all weapons the game sends VERY_EASY | BOTH_RIFLES
+## on any level (mgs_godot_vr.c MgsBothRiflesOffered): the MP5 SD beside the FA-MAS. The M60
+## stays the jeep's ("A M60 fica no peito"): all weapons sends no M60 flag (mgs_vr_m60_test).
+func _all_weapons(inventory) -> void:
+	var VrRig = load("res://vr_rig.gd")
+	check(not VrRig.m60_available(VrRig.m60_seen(VrRig.VIEW_GAMEPLAY | VrRig.VIEW_VERY_EASY | VrRig.VIEW_BOTH_RIFLES, -INF, 5.0), 5.0), "All weapons flags made the M60 available")
+	_reset(inventory)
+	# The rifles: the FA-MAS slot is the MP5 SD, the FA-MAS its own gun beside it.
+	var rifles: int = VrRig.VIEW_VERY_EASY | VrRig.VIEW_BOTH_RIFLES
+	VrGuns.very_easy = (rifles & VrRig.VIEW_VERY_EASY) != 0
+	VrGuns.both_rifles = (rifles & VrRig.VIEW_BOTH_RIFLES) != 0
+	check(VrGuns.config(1).file.ends_with("mp5sd.glb") and VrGuns.config(VrGuns.FAMAS).file.ends_with("famas.glb"), "All weapons: MP5 SD / FA-MAS models mixed up")
+	check(VrGuns.from_native(1, false) == 1 and VrGuns.from_native(1, true) == VrGuns.FAMAS, "All weapons: native rifle pick not followed")
+	check(VrGuns.to_native(VrGuns.FAMAS) == (1 | VrGuns.FAMAS_REQUEST) and VrGuns.to_native(1) == 1, "All weapons: rifle request wrong")
+	VrGuns.very_easy = false
+	VrGuns.both_rifles = false
+	# Without all weapons on NORMAL: the FA-MAS slot is the FA-MAS, nothing else.
+	check(VrGuns.config(1).file.ends_with("famas.glb"), "Without all weapons the FA-MAS slot is not the FA-MAS")
+
 func _chest(inventory, left: XRController3D, right: XRController3D) -> void:
 	var controllers := {"left": left, "right": right}
 	for side in ["right", "left"]:

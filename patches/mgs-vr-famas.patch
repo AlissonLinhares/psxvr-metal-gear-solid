@@ -44,19 +44,20 @@ index 77fd5f2f..3c03c069 100644
      is_mp5 = work->is_mp5;
  
      if (work->root_obj->objs->flag & DG_FLAG_INVISIBLE)
-@@ -170,6 +193,11 @@ static int GetResources(Work *work, OBJECT *root_obj, int unit, int is_mp5)
+@@ -170,6 +193,12 @@ static int GetResources(Work *work, OBJECT *root_obj, int unit, int is_mp5)
          id = FAMAS_MODEL;
      else
          id = MP5SD_MODEL;
 +#ifdef MGS_NATIVE
-+    /* VERY EASY stages may carry only the MP5 SD model (VR hides it and shows its own). */
-+    if (GM_GameLevel < 0)
-+        id = MP5SD_MODEL;
++    /* The stage's own model: VERY EASY stages may carry only the MP5 SD, the others only the
++     * FA-MAS (VR with all weapons offers the MP5 SD on any level; VR hides this model and
++     * shows its own). */
++    id = GM_GameLevel < 0 ? MP5SD_MODEL : FAMAS_MODEL;
 +#endif
  
      GM_InitObjectNoRots(obj, id, BODY_FLAG, 0);
  
-@@ -232,5 +260,9 @@ static void *InitFAMAS(CONTROL *root_ctrl, OBJECT *root_obj, int unit, u_long *f
+@@ -232,5 +261,9 @@ static void *InitFAMAS(CONTROL *root_ctrl, OBJECT *root_obj, int unit, u_long *f
  
  void *NewFAMAS(CONTROL *root_ctrl, OBJECT *root_obj, int unit, u_long *flags, int side)
  {

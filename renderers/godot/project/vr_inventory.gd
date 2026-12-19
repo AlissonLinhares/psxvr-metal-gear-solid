@@ -17,6 +17,9 @@ extends Node3D
 ##    in it, which goes back to the backpack). Let go in the air (away from the backpack, the
 ##    tablet, the face, mouth, chest and pouch) it goes to a free slot, the hand's side first;
 ##    with both slots taken, or let go at one of those places, it returns to the backpack.
+##    Let go behind the body (the backpack's zone on the back, or over the shoulders) or at the
+##    open backpack screen, it goes into the backpack even when it came from a slot, which is
+##    then left free (a short buzz); a hand at a hip slot puts it in that slot instead.
 ##    Put away without a hand (a grenade thrown, a weapon not allowed under water) it returns
 ##    to the backpack too. Weapons hang barrel down, grip to the back; items sit fitted inside the slot.
 ##  - Prone (crawling, also in ducts): the Nikita and the Stinger cannot be held (put away if in
@@ -31,7 +34,8 @@ extends Node3D
 ##    by the trigger and stays on after letting go (the gloves turn see-through). The time bomb is
 ##    thrown like a grenade: its arc shows while held and the trigger throws it there (standing
 ##    only, as the original's item use; vr_ordnance.gd aim_item), leaving the hand empty. Releasing the grip sends a
-##    holstered object back to its hip and leaves the hand empty (weapon/item unequipped).
+##    holstered object back to its hip (behind the body: into the backpack) and leaves the hand
+##    empty (weapon/item unequipped).
 ##  - Fitted items: with the SOCOM in one hand and the suppressor in the other, a see-through
 ##    green suppressor shows in front of the barrel; the body armour shows one around the chest
 ##    while held. Letting go of the grip, or pulling the trigger, with the item inside its green
@@ -53,6 +57,9 @@ const VrOrdnance = preload("res://vr_ordnance.gd")
 const VrLens = preload("res://vr_lens.gd")
 const VrBackpackPanel = preload("res://vr_backpack_panel.gd")
 const VrHolsterSaves = preload("res://vr_holster_saves.gd")
+const VrManual = preload("res://vr_manual.gd")
+## VR-only objects (never in the game's inventory): the field manual (vr_manual.gd).
+const MANUAL := VrManual.SIDE
 const WEAPON := 1
 const REACH := 0.16
 const PAGE_SIZE := 6
@@ -186,6 +193,8 @@ var restored_epoch := -1
 ## gun no longer owned is forgotten.
 var gun_memory := {}
 var restored_guns: Variant = null
+## The field manual a load restores (true / false), null when no load is pending.
+var restored_manual: Variant = null
 # Last slots written to the log (MGS_VR holsters ...).
 var logged_holster: Array = [{}, {}]
 const SLOT_SIZE := Vector3(0.12, 0.17, 0.1)
@@ -309,6 +318,11 @@ var shot_clock := 0.0
 # The flat game screen while the native game takes and saves the photo (set by the rig).
 var photo_screen: Texture2D
 var ordnance_models := VrOrdnance.new()
+## The VR field manual: picked up at the docks, kept in the backpack, read in the hands.
+var manual := VrManual.new()
+## Copies of objects let go in the air: thrown on from the hand, lying in the world until the
+## object is taken again (vr_loose.gd).
+var loose := preload("res://vr_loose.gd").new()
 # Set by the rig: returns the game's inventory artwork (inventory_art.gd) once the UI is loaded.
 var inventory_art := Callable()
 # Set by the rig: true while the weapon must stay drawn although the hand opened (a grenade
@@ -324,7 +338,7 @@ var weapon_taker := Callable()
 var weapon_front := Callable()
 const TAKE_REACH := 0.12
 # What belongs to the hand itself (controller state), not to what it holds.
-const HAND_OWN := ["state", "grip", "trigger", "since", "position", "velocity", "zone", "by_trigger", "pull_at"]
+const HAND_OWN := ["state", "grip", "trigger", "since", "position", "velocity", "zone", "by_trigger", "pull_at", "support"]
 var pending_unequip := -1
 var hover_card := -1
 var holster_boxes: Array = []
@@ -351,6 +365,11 @@ func setup(vr_layer: int, view: Node3D, inventory_actions: Node, texture: Textur
 		hand_views[side] = null
 	_build_radar()
 	_build_backpack()
+	manual.name = "FieldManual"
+	add_child(manual)
+	manual.setup(layer)
+	loose.name = "LooseCopies"
+	add_child(loose)
 	beep.name = "MineBeep"
 	beep.stream = _beep_stream()
 	beep.volume_db = -6.0
@@ -614,11 +633,15 @@ func _stow(object_side: int, id: int) -> void:
 ## The native Save/Load screen (save_state.gd current view, {} when closed), every frame:
 ## saving stores the slots beside the save, loading takes back the slots stored with it.
 func observe_saves(view: Dictionary) -> void:
-	var restored: Variant = holster_saves.observe(view, holster, gun_memory)
+	var restored: Variant = holster_saves.observe(view, holster, gun_memory, manual.owned)
 	if holster_saves.restored_guns != null:
-		# A load: its guns as saved (none stored: as the game loads them).
+		# A load: its guns as saved (none stored: as the game loads them). The field manual as
+		# the save had it; a save written before it existed comes with it (a later stage has no
+		# docks to find it at).
 		restored_guns = holster_saves.restored_guns
+		restored_manual = true if holster_saves.restored_manual == null else bool(holster_saves.restored_manual)
 		holster_saves.restored_guns = null
+		holster_saves.restored_manual = null
 		restored_epoch = int(_snapshot().get("epoch", -1))
 	if restored == null: return
 	restored_holster = restored
@@ -628,13 +651,17 @@ func observe_saves(view: Dictionary) -> void:
 ## the one the load was chosen in); whatever the save no longer owns is dropped by
 ## _drop_used_up as usual.
 func _apply_restored_holster() -> void:
-	if restored_holster == null and restored_guns == null: return
+	if restored_holster == null and restored_guns == null and restored_manual == null: return
 	var snapshot := _snapshot()
 	if snapshot.get("entries", []).is_empty() or int(snapshot.get("epoch", -1)) == restored_epoch: return
 	if restored_guns != null:
 		gun_memory = (restored_guns as Dictionary).duplicate(true)
 		restored_guns = null
 		print("MGS_VR guns restored: %s" % gun_memory)
+	if restored_manual != null:
+		manual.owned = bool(restored_manual)
+		restored_manual = null
+		print("MGS_VR field manual restored: %s" % ("owned" if manual.owned else "not picked up"))
 	if restored_holster == null: return
 	holster = (restored_holster as Array).duplicate(true)
 	restored_holster = null
@@ -846,6 +873,7 @@ func _make_view(side: int, id: int) -> Node3D:
 	var root := Node3D.new()
 	root.set_meta("key", key)
 	var model: Node3D = null
+	if side == MANUAL: model = manual.make_model(layer)
 	if side == ITEM and VrItems.has_model(id): model = items.item(id, layer)
 	if side == ITEM and id == VrItems.CARD and model != null:
 		VrItems.show_card_level(model, card_level)
@@ -900,6 +928,7 @@ func set_pal_shape(shape: int) -> void:
 	for view in pal_views: VrItems.show_pal_shape(view, pal_shape)
 
 static func _name(side: int, id: int) -> String:
+	if side == MANUAL: return VrManual.NAME
 	if side == WEAPON and id == 1 and VrGuns.very_easy: return "MP5 SD"
 	if side == WEAPON: return WEAPON_NAMES[id] if id >= 0 and id < WEAPON_NAMES.size() else "?"
 	return ITEM_NAMES[id] if id >= 0 and id < ITEM_NAMES.size() else "?"
@@ -1057,6 +1086,10 @@ func _owned() -> Array:
 			var famas: Dictionary = entry.duplicate()
 			famas.id = VrGuns.FAMAS
 			owned.append(famas)
+	# The field manual is VR's own: always the last entry of the backpack once picked up, while
+	# the game lists its inventory (scripted scenes list nothing).
+	if manual.owned and not (_snapshot().get("entries", []) as Array).is_empty():
+		owned.append({"side": MANUAL, "id": VrManual.ID, "quantity": 1})
 	# The M60 (vr_guns.gd) is never in the backpack: it hangs on the chest on the jeep alone.
 	return owned
 
@@ -1130,6 +1163,8 @@ func update(active: bool, now: float, delta: float, magazine_busy: Callable) -> 
 		if hands[side].state == "backpack": backpack_hand = side
 	for side in ["left", "right"]:
 		bits |= _update_hand(side, now, delta, backpack_hand, magazine_busy)
+	_update_manual(now, delta)
+	_update_loose(delta)
 	_update_fit_guides()
 	_place_static(now)
 	_update_mine_detector(now)
@@ -1240,8 +1275,9 @@ func _release_all() -> void:
 	for side in hands:
 		var hand: Dictionary = hands[side]
 		# Transient states end; held objects stay in the hand.
-		if hand.state in ["grab", "assist", "backpack", "radar", "take"]:
+		if hand.state in ["grab", "assist", "backpack", "radar", "take", "page", "support"]:
 			hand.state = "empty"
+	manual.release_turn()
 
 func _update_hand(side: String, now: float, delta: float, backpack_hand: String, magazine_busy: Callable) -> int:
 	var controller: XRController3D = controllers[side]
@@ -1257,6 +1293,12 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 	var previous: Vector3 = hand.get("position", position)
 	hand["velocity"] = (position - previous) / delta if delta > 0.0 else Vector3.ZERO
 	hand["position"] = position
+	# Speed and spin of the throw (loose copies): smoothed over the last frames, the release
+	# frame alone is already slowing down.
+	var basis_now := controller.transform.basis.orthonormalized()
+	hand["throw_velocity"] = (hand.get("throw_velocity", Vector3.ZERO) as Vector3).lerp(hand.velocity, THROW_SMOOTHING)
+	hand["throw_spin"] = (hand.get("throw_spin", Vector3.ZERO) as Vector3).lerp(_spin(hand.get("basis", basis_now), basis_now, delta), THROW_SMOOTHING)
+	hand["basis"] = basis_now
 	if not controller.get_has_tracking_data(): return 0
 	# Feel the zones: entering one, the empty hand gets its own tick (tablet: a sharp double
 	# tap; backpack: a long soft buzz; head with something worn: one firm tap).
@@ -1272,10 +1314,23 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 	if hand.state == "empty" and hands[other].state == "grab" and (grip_pressed or trigger_pressed):
 		# The second hand joins the grab: both hands hold the guard.
 		hand.state = "assist"
+	elif hand.state == "empty" and trigger_pressed and _start_page_turn(side):
+		# TRIGGER on the manual the other hand holds pinches a sheet (as its cover says).
+		hand.state = "page"
+		hand["support"] = false
+		controller.trigger_haptic_pulse(&"haptic", 0.0, 0.15, 0.03, 0.0)
+	elif hand.state == "empty" and grip_pressed and manual.can_pick_up(_global_point(position), world_scale):
+		# The field manual lying at the docks: GRIP takes it.
+		manual.pick_up()
+		_hold(side, MANUAL, VrManual.ID, "world")
+		print("MGS_VR field manual picked up by the %s hand" % side)
 	elif hand.state == "empty" and grip_pressed and _can_take(side, position):
 		# The free hand grips the item the other hand holds: it takes it once that one lets go.
-		hand.state = "take"
+		# The field manual is held with both hands meanwhile, each glove at its own side.
+		hand.state = "support" if int(hands[other].side) == MANUAL else "take"
 		controller.trigger_haptic_pulse(&"haptic", 0.0, 0.2, 0.03, 0.0)
+	elif hand.state == "empty" and grip_pressed and not bool(magazine_busy.call(side)) and _take_loose(side, position):
+		pass # A thrown or dropped copy caught in the air or picked up from the floor.
 	elif hand.state == "empty" and (grip_pressed or trigger_pressed) and not worn.is_empty() and not bool(magazine_busy.call(side)) and _on_head(position) and not _on_open_backpack(side, position, backpack_hand):
 		# Grip or trigger at the head takes the last worn item back into the hand; the others
 		# stay on.
@@ -1310,7 +1365,37 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 			hand.state = "empty"
 	elif hand.state == "take":
 		# Opened first, or the other hand no longer holds an item: nothing passes over.
-		if not grip or hands[other].state != "object" or int(hands[other].side) != ITEM: hand.state = "empty"
+		if not grip or hands[other].state != "object" or not (int(hands[other].side) in [ITEM, MANUAL]): hand.state = "empty"
+	elif hand.state == "support":
+		# Both hands hold the field manual: this glove sits at its side of the magazine
+		# (_place_manual_support). GRIP opened: it stays in the other hand. TRIGGER on a page
+		# turns it, and the hand comes back to its side afterwards.
+		if not grip or _manual_hand().is_empty() or _manual_hand() == side:
+			hand.state = "empty"
+		elif trigger_pressed and _start_page_turn(side):
+			hand.state = "page"
+			hand["support"] = true
+			controller.trigger_haptic_pulse(&"haptic", 0.0, 0.15, 0.03, 0.0)
+	elif hand.state == "object" and int(hand.side) == MANUAL and trigger_pressed and hands[other].state == "support" \
+		and _begin_page_turn(side):
+		# Both hands hold the field manual and the one it hangs from turns a page: the magazine
+		# stays in the other hand while this one turns, then this one comes back to its side.
+		_pass_object(side, other)
+		hand.state = "page"
+		hand["support"] = true
+	elif hand.state == "page":
+		# Turning a page of the field manual the other hand holds: the hand stays free (nothing
+		# is placed in it); the page follows it until the trigger opens.
+		if not trigger or _manual_hand().is_empty() or _manual_hand() == side:
+			manual.release_turn()
+			# Still gripping it with both hands: back to its side of the magazine.
+			var back_to_side: bool = bool(hand.get("support", false)) and grip and not _manual_hand().is_empty() and _manual_hand() != side
+			hand.state = "support" if back_to_side else "empty"
+		else:
+			# The fingers close in a pinch on the sheet; the sheet follows the pinch.
+			var pinch := VrManual.pinch(side)
+			if not pinch.is_empty() and gloves.has(side): (gloves[side] as Node3D).hold_fingers_at_rest(VrGrips.fingers(pinch, side))
+			manual.follow(_manual_point(side, true), delta)
 	elif hand.state == "grab":
 		if not grip and not trigger:
 			var assisted: bool = hands[other].state == "assist" and (hands[other].grip or hands[other].trigger)
@@ -1339,7 +1424,9 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 	match hand.state:
 		"object":
 			var object_side: int = hand.side
-			if object_side == WEAPON:
+			if object_side == MANUAL:
+				pass # held on its pose (_place_hand_view); the other hand turns the pages
+			elif object_side == WEAPON:
 				# Only the main weapon is the game's; the second gun is drawn by vr_firearm.gd.
 				if side == weapon_hand(): _keep_asking_weapon(side, hand, now)
 				# Grip holds the weapon, the trigger fires.
@@ -1466,6 +1553,11 @@ func _grab(side: String, position: Vector3, backpack_hand: String, now: float) -
 	if not backpack_hand.is_empty() and backpack_hand != side:
 		var card := backpack.card_at(_on_backpack(position))
 		var entry: Dictionary = backpack.slots[card].entry if card >= 0 else {}
+		if not entry.is_empty() and int(entry.side) == MANUAL:
+			# The field manual: into the hand (one hand at a time).
+			if _can_hold(side, MANUAL, int(entry.id)): _hold(side, MANUAL, int(entry.id), "backpack")
+			else: (controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.15, 0.03, 0.0)
+			return
 		if not entry.is_empty():
 			# The camouflage is taken out still on: the trigger in the hand switches it off.
 			var stealth_back: bool = int(entry.side) == ITEM and int(entry.id) == STEALTH and not _in_hand(ITEM, STEALTH)
@@ -1594,6 +1686,7 @@ func native_hand() -> String:
 ## Whether the empty hand `side` may take this weapon / item beside what the other hand holds:
 ## two items (not the same one), or a firearm with any weapon (not the same gun).
 func _can_hold(side: String, object_side: int, id: int) -> bool:
+	if object_side == MANUAL: return not _in_hand(MANUAL, id)
 	if not _allowed(object_side, id): return false
 	var other := "left" if side == "right" else "right"
 	var hand: Dictionary = hands[other]
@@ -1607,6 +1700,8 @@ func _can_hold(side: String, object_side: int, id: int) -> bool:
 
 func _hold(side: String, object_side: int, id: int, source: String) -> void:
 	var hand: Dictionary = hands[side]
+	# Taken again (slot, backpack or the copy itself): its loose copy is gone.
+	loose.remove(object_side, id)
 	var other := "left" if side == "right" else "right"
 	var paired := object_side == WEAPON and _holds_weapon(other)
 	hold_seq += 1
@@ -1638,7 +1733,13 @@ func _hold(side: String, object_side: int, id: int, source: String) -> void:
 func _can_take(side: String, position: Vector3) -> bool:
 	var other := "left" if side == "right" else "right"
 	var holder: Dictionary = hands[other]
-	if holder.state != "object" or int(holder.side) != ITEM: return false
+	if holder.state != "object" or not (int(holder.side) in [ITEM, MANUAL]): return false
+	if int(holder.side) == MANUAL:
+		# Field manual: GRIP anywhere on it (its "page" region, either page) takes it over.
+		var held_view: Node3D = hand_views.get(other)
+		if held_view == null or not held_view.is_inside_tree(): return false
+		var scale := maxf(held_view.global_transform.basis.get_scale().x, 1e-3)
+		return manual.touches(held_view.global_transform.affine_inverse() * _global_point(position), VrGrips.hand_reach() * maxf(world_scale, 1e-3) / scale)
 	# Editable region (grip editor "take" collider, item frame) for items held on a grip pose.
 	var key := VrItems.grip_key(int(holder.id))
 	var shapes := VrGrips.colliders(key, "take")
@@ -1659,6 +1760,10 @@ func _hand_over(side: String, _now: float) -> bool:
 	match int(hand.side):
 		ITEM:
 			if taker.state != "take" or not bool(taker.grip): return false
+		MANUAL:
+			# Held with both hands (or the other one turning a page with GRIP still closed).
+			if not _manual_support(other) or not bool(taker.grip): return false
+			if taker.state == "page": manual.release_turn()
 		WEAPON:
 			if taker.state != "empty" or not weapon_taker.is_valid() or not bool(weapon_taker.call(other)): return false
 		_:
@@ -1696,26 +1801,46 @@ func _release(side: String, position: Vector3) -> void:
 	var hand: Dictionary = hands[side]
 	var was_main: bool = hand.state == "object" and int(hand.side) == WEAPON and weapon_hand() == side
 	var other := "left" if side == "right" else "right"
+	# A grenade with its pin out is thrown as the hand opens (vr_ordnance.gd): it leaves as
+	# empty_weapon_hand does, never into a slot, the backpack or a loose copy on the floor.
+	# With the pin in it is let go like anything else.
+	if was_main and VrOrdnance.is_grenade(int(hand.id)) and keep_weapon.is_valid() and bool(keep_weapon.call()):
+		position = Vector3(INF, INF, INF)
 	if hand.state == "object":
 		var object_side: int = hand.side
 		var id: int = hand.id
 		var target := _slot_near(position)
+		var drawn_at: Variant = _loose_frame(side, object_side, id)
+		if object_side == MANUAL:
+			# The page being turned lands where it was heading; the turning hand is free again.
+			manual.settle_now()
+			if hands[other].state in ["page", "support"]: hands[other].state = "empty"
 		if object_side == WEAPON and id == VrGuns.M60:
 			pass # never in a slot or the backpack: back on the chest
 		elif target >= 0:
 			# Into this slot (either one, any kind); what was in it goes back to the backpack.
 			_unstow(object_side, id)
 			holster[target] = {"side": object_side, "id": id}
+		elif _into_backpack(side, position):
+			# Let go behind the body or at the open backpack screen: back into the backpack,
+			# also when it came from a slot (that slot is left free).
+			_unstow(object_side, id)
+			(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.35, 0.06, 0.0)
+			print("MGS_VR %s put back in the backpack by the %s hand" % [_name(object_side, id), side])
 		elif hand.source == "hip" and _slot_of(object_side, id) >= 0:
-			pass # back to its slot
+			# Back to its slot; a copy flies on from the hand (not at the body's places).
+			if position.is_finite() and not _at_body_place(side, position): _drop_loose(side, object_side, id, drawn_at, position)
 		else:
 			_unstow(object_side, id)
 			# Let go in the air (not at the body's places): into a free slot, the hand's own
-			# side first; with both slots taken it goes back to the backpack.
-			var free := _free_slot(side) if position.is_finite() and not _at_body_place(side, position) else -1
+			# side first; with both slots taken it goes back to the backpack. The field manual
+			# goes back to the backpack (into a slot only when dropped in one).
+			var free := _free_slot(side) if object_side != MANUAL and position.is_finite() and not _at_body_place(side, position) else -1
 			if free >= 0:
 				holster[free] = {"side": object_side, "id": id}
 				(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.2, 0.04, 0.0)
+			# Put away all the same; a copy flies on from the hand (not at the body's places).
+			if position.is_finite() and not _at_body_place(side, position): _drop_loose(side, object_side, id, drawn_at, position)
 		# The hand is left empty: put the weapon away, switch the held item off (not worn ones).
 		if object_side == WEAPON and was_main and _holds_weapon(other) and not _holds_m60(other):
 			# Dual wield: the other hand's gun becomes the main weapon (once a thrown grenade
@@ -1731,12 +1856,92 @@ func _release(side: String, position: Vector3) -> void:
 			_queue("equip", ITEM, _back_on(id))
 	hand.state = "empty"
 
+## ---------------------------------------------------------------- loose copies
+
+## How much of this frame's hand speed / spin goes into the throw's (the rest: earlier frames).
+const THROW_SMOOTHING := 0.5
+
+## Where the object the hand `side` holds is drawn (global, scale included): the gun as
+## vr_firearm.gd places it, an item's hand view, else (grenades, C4: vr_ordnance.gd) the palm.
+func _loose_frame(side: String, object_side: int, id: int) -> Variant:
+	var controller: XRController3D = controllers.get(side)
+	if controller == null or not controller.is_inside_tree(): return null
+	if object_side == WEAPON and VrGuns.has_model(id):
+		var in_hand := VrGuns.gun_in_hand(id, side)
+		return controller.global_transform * Transform3D(in_hand.basis, in_hand.origin * world_scale).scaled_local(Vector3.ONE * world_scale)
+	var view = hand_views.get(side)
+	if view != null and is_instance_valid(view) and (view as Node3D).is_inside_tree(): return (view as Node3D).global_transform
+	return controller.global_transform * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * world_scale), (palms[side] as Vector3) + Vector3(0, 0.02, -0.03) * world_scale)
+
+## Let go in the air: the object is already put away (slot or backpack); a copy of it flies on
+## with the hand's speed and spin and lies on the floor until the object is taken again (the
+## field manual too, as it was: open on its page or shut). Not the M60 (back on the chest).
+func _drop_loose(side: String, object_side: int, id: int, at: Variant, position: Vector3) -> void:
+	if at == null or not position.is_finite(): return
+	if object_side == WEAPON and id == VrGuns.M60: return
+	var hand: Dictionary = hands[side]
+	var to_global := global_transform.basis if is_inside_tree() else Basis.IDENTITY
+	var velocity: Vector3 = to_global * (hand.get("throw_velocity", Vector3.ZERO) as Vector3)
+	var spin: Vector3 = to_global * (hand.get("throw_spin", Vector3.ZERO) as Vector3)
+	# The floor under the player now: the XROrigin (the inventory's parent).
+	var origin_xform: Transform3D = (get_parent() as Node3D).global_transform if get_parent() is Node3D else global_transform
+	var view := _make_view(object_side, id)
+	if object_side == MANUAL: manual.apply(view)
+	loose.drop(object_side, id, view, at, velocity, spin, origin_xform.origin, origin_xform.basis.y, scene_view)
+	print("MGS_VR %s let go in the air by the %s hand: put away, a copy thrown at %.1f m/s" % [_name(object_side, id), side, velocity.length() / maxf(world_scale, 1e-3)])
+
+## Grip at a loose copy (in the air or on the floor): the object comes back into this hand,
+## from its slot when it is in one, else from the backpack.
+func _take_loose(side: String, position: Vector3) -> bool:
+	if loose.copies.is_empty(): return false
+	var found: Dictionary = loose.reached(global_transform * position if is_inside_tree() else position, world_scale)
+	if found.is_empty(): return false
+	var object_side := int(found.side)
+	var id := int(found.id)
+	if not _can_hold(side, object_side, id): return false
+	_hold(side, object_side, id, "hip" if _slot_of(object_side, id) >= 0 else "backpack")
+	print("MGS_VR %s caught / picked up by the %s hand" % [_name(object_side, id), side])
+	return true
+
+## Copies fall and settle; those of objects no longer owned go, a new stage clears them.
+func _update_loose(delta: float) -> void:
+	var stage := String(scene_view.get("scene_stage")) if scene_view != null and scene_view.get("scene_stage") != null else ""
+	# Scripted scenes list nothing: then no copy counts as used up.
+	var listed := not (_snapshot().get("entries", []) as Array).is_empty()
+	var owned: Array = _owned() if listed else []
+	var keep := func(object_side: int, id: int) -> bool:
+		if not listed: return true
+		for entry in owned:
+			if int(entry.side) == object_side and int(entry.id) == id: return true
+		return false
+	loose.prune(keep, stage)
+	loose.update(delta, world_scale)
+
+## Rotation from `was` to `now` over `delta` seconds: axis * rad/s (same frame as the bases).
+static func _spin(was: Basis, now: Basis, delta: float) -> Vector3:
+	if delta <= 0.0: return Vector3.ZERO
+	var turn := Quaternion(now * was.inverse()).normalized()
+	if turn.w < 0.0: turn = -turn
+	var angle := turn.get_angle()
+	if angle < 1e-5: return Vector3.ZERO
+	return turn.get_axis().normalized() * angle / delta
+
 ## A free hip slot for an object let go in the air: the releasing hand's side first (left hand,
 ## left hip), else the other one; -1 with both taken.
 func _free_slot(side: String) -> int:
 	for index in ([0, 1] if side == "left" else [1, 0]):
 		if (holster[index] as Dictionary).is_empty(): return index
 	return -1
+
+## Let go here the object goes back into the backpack, wherever it came from: behind the body
+## (the backpack's zone on the back, or the tablet's behind the head and over the shoulders,
+## torso frame) or at the open backpack screen the other hand holds. The hip slots win over it
+## (_release checks them first). Never for a put-away without a hand (position INF).
+func _into_backpack(side: String, position: Vector3) -> bool:
+	if not position.is_finite(): return false
+	var other := "left" if side == "right" else "right"
+	if hands[other].state == "backpack" and VrBackpackPanel.near(_on_backpack(position)): return true
+	return _behind_body(position) or _at_shoulder(position)
 
 ## Let go at one of the body's places that do something with a hand: the backpack (on the back,
 ## or its screen the other hand holds open), the radar tablet, the face, the mouth, the chest
@@ -1748,6 +1953,115 @@ func _at_body_place(side: String, position: Vector3) -> bool:
 	for name in ["mouth", "face_use", "chest", "pouch"]:
 		if position.distance_to(zone_point(name)) < _reach(name): return true
 	return false
+
+## ---------------------------------------------------------------- field manual
+
+## The hand holding the field manual, "" for none.
+func _manual_hand() -> String:
+	return _hand_holding(MANUAL, VrManual.ID)
+
+## A point given origin-local, in the global frame.
+func _global_point(position: Vector3) -> Vector3:
+	return global_transform * position if is_inside_tree() else position
+
+## The other hand holds the field manual with this one (GRIP closed on it), also while it turns
+## a page with the trigger.
+func _manual_support(side: String) -> bool:
+	var hand: Dictionary = hands[side]
+	return hand.state == "support" or (hand.state == "page" and bool(hand.get("support", false)))
+
+## The pose of the hand holding the manual: its two-hand pose while the other hand holds it too,
+## else its own (vr_manual.gd).
+func _manual_grip(side: String) -> Dictionary:
+	var other := "left" if side == "right" else "right"
+	return manual.two_hand_grip(side) if _manual_support(other) else manual.grip(side)
+
+## The hand helping to hold the manual: its glove locked on the magazine at its side's pose (the
+## magazine hangs from the other hand, placed from that hand's two-hand pose).
+func _place_manual_support() -> void:
+	var holder := _manual_hand()
+	if holder.is_empty(): return
+	var other := "left" if holder == "right" else "right"
+	if hands[other].state != "support" or not gloves.has(other): return
+	var view: Node3D = hand_views.get(holder)
+	if view == null or not view.is_inside_tree(): return
+	var pose := manual.two_hand_grip(other)
+	if pose.is_empty(): return
+	(gloves[other] as Node3D).hold_fingers(view.global_transform * VrGrips.hand(pose), VrGrips.fingers(pose, other))
+
+## The hand's touch point in the held manual's own frame (metres of the model), or far away
+## when it is not held.
+## With `pinch`, the point between the thumb and index tips of the glove (where the sheet is held)
+## instead of the hand's touch point.
+func _manual_point(side: String, pinch: bool = false) -> Vector3:
+	var holder := _manual_hand()
+	var view: Node3D = hand_views.get(holder) if not holder.is_empty() else null
+	if view == null or not view.is_inside_tree(): return Vector3(INF, INF, INF)
+	var tip: Variant = _pinch_tip(side) if pinch else null
+	var point: Vector3 = tip if tip != null else _global_point(_hand_position(side))
+	return view.global_transform.affine_inverse() * point
+
+## The middle of the glove's thumb and index fingertips (global), null without the glove.
+func _pinch_tip(side: String) -> Variant:
+	var glove: Node3D = gloves.get(side)
+	if glove == null or not glove.is_inside_tree() or not (glove.get("skeleton") is Skeleton3D): return null
+	var skeleton: Skeleton3D = glove.get("skeleton")
+	var suffix := "_L" if side == "left" else "_R"
+	var thumb := skeleton.find_bone("Thumb_Tip" + suffix)
+	var index := skeleton.find_bone("Index_Tip" + suffix)
+	if thumb < 0 or index < 0: return null
+	var between := (skeleton.get_bone_global_pose(thumb).origin + skeleton.get_bone_global_pose(index).origin) / 2.0
+	return skeleton.global_transform * between
+
+## The empty hand closed its grip on the manual the other hand holds (its "page" region: the right
+## page, or the left one as its mirror): it starts turning a sheet.
+func _start_page_turn(side: String) -> bool:
+	if _manual_hand() == side: return false
+	return _begin_page_turn(side)
+
+## The hand at `side` (the free one, or the one holding the magazine with both) starts turning a
+## sheet where it touches the magazine.
+func _begin_page_turn(side: String) -> bool:
+	var holder := _manual_hand()
+	if holder.is_empty(): return false
+	var view: Node3D = hand_views.get(holder)
+	if view == null or not view.is_inside_tree(): return false
+	# The hand's touch radius in the model's units (the view may be scaled with the world).
+	var scale := maxf(view.global_transform.basis.get_scale().x, 1e-3)
+	return manual.begin_turn(_manual_point(side), VrGrips.hand_reach() * maxf(world_scale, 1e-3) / scale)
+
+## Every gameplay frame: a page let go finishes (or falls back) and the manual lies at the docks
+## until it is picked up.
+func _update_manual(now: float, delta: float) -> void:
+	var finished := manual.update(delta)
+	var holder := _manual_hand()
+	# The anchor hand may have changed its pose this frame (the other hand joined or left).
+	if not holder.is_empty(): _place_hand_view(holder)
+	_place_manual_support()
+	if finished != 0 and not holder.is_empty():
+		(controllers[holder] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.25 if finished > 0 else 0.1, 0.03, 0.0)
+	var stage := String(scene_view.get("scene_stage")) if scene_view != null and scene_view.get("scene_stage") != null else ""
+	var spot := func() -> Transform3D:
+		# The spot Alisson chose by the duct (native units, scene frame), lying on the floor.
+		if scene_view != null and scene_view.is_inside_tree():
+			var native := Vector3(float(manual.spot.x), float(manual.spot.y), float(manual.spot.z))
+			var scene_xform: Transform3D = scene_view.global_transform
+			var up_axis := scene_xform.basis.y.normalized()
+			var lying := Basis(up_axis, float(manual.spot.yaw)) * scene_xform.basis.orthonormalized()
+			# Always cover up (never upside down, with its hint under the floor).
+			if lying.y.dot(Vector3.UP) < 0.0: lying = lying * Basis(Vector3.RIGHT, PI)
+			return Transform3D(lying, scene_xform * (native * NATIVE_TO_GODOT))
+		# Not chosen yet: flat at the waist in front of Snake, cover up and readable (top edge
+		# away from the player, spine on the left).
+		var frame := _yaw_frame()
+		var at := _body_point(VrManual.SPAWN_OFFSET, VrManual.SPAWN_HEIGHT)
+		var lying := Transform3D(frame.basis, at)
+		return global_transform * lying if is_inside_tree() else lying
+	var eyes := head.global_transform.origin if head != null and head.is_inside_tree() else Vector3.ZERO
+	manual.update_pickup(gameplay, stage, spot, eyes, world_scale, now)
+
+## Native world units -> Godot renderer space (vr_rig.gd NATIVE_TO_GODOT).
+const NATIVE_TO_GODOT := Vector3(0.001, -0.001, -0.001)
 
 ## ---------------------------------------------------------------- fitted items
 
@@ -1910,8 +2224,10 @@ func _turn_page(direction: int, pages: int, side: String) -> void:
 ## Backpack order: weapons first, then items, each in id order (stable pages).
 static func _sorted(owned: Array) -> Array:
 	var sorted := owned.duplicate()
+	# Weapons, then items, then the field manual (VR's own) always last.
+	var rank := func(entry: Dictionary) -> int: return -1 if int(entry.side) == MANUAL else int(entry.side)
 	sorted.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return int(a.side) > int(b.side) if int(a.side) != int(b.side) else int(a.id) < int(b.id))
+		return int(rank.call(a)) > int(rank.call(b)) if int(a.side) != int(b.side) else int(a.id) < int(b.id))
 	return sorted
 
 ## Holding a guard: Square stays pressed (the choke). Pumping him back and forth snaps his
@@ -2210,9 +2526,11 @@ func _place_hand_view(side: String) -> void:
 				view.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * world_scale), (palms[side] as Vector3) + Vector3(0, 0.02, -0.03) * world_scale)
 		return
 	var show: bool = hand.state == "object" and not (hand.side == WEAPON)
-	hand_views[side] = _set_view(controller, hand_views[side], ITEM, hand.id if show else -1)
+	hand_views[side] = _set_view(controller, hand_views[side], int(hand.side) if show else ITEM, hand.id if show else -1)
 	if hand_views[side] != null:
-		var grip := _item_grip(side, hand.id)
+		var is_manual: bool = int(hand.side) == MANUAL
+		var grip: Dictionary = (_manual_grip(side) if gloves.has(side) else {}) if is_manual else _item_grip(side, hand.id)
+		if is_manual: manual.apply(hand_views[side])
 		if not grip.is_empty():
 			# vr_grips.json: real size, in the glove at its grip pose, fingers posed.
 			var glove: Node3D = gloves[side]

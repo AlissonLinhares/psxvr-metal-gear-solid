@@ -73,6 +73,8 @@ Test-GodotScript 'aspect_ratio_test'
 Test-GodotScript 'vr_firearm_test'
 Test-GodotScript 'vr_recoil_test'
 Test-GodotScript 'vr_inventory_test'
+Test-GodotScript 'vr_manual_test' -TimeoutSeconds 60
+Test-GodotScript 'vr_holster_backpack_test' -TimeoutSeconds 60
 Test-GodotScript 'vr_dual_wield_test' -TimeoutSeconds 120
 Test-GodotScript 'vr_m60_test' -TimeoutSeconds 120
 Test-GodotScript 'scene_shear_test'

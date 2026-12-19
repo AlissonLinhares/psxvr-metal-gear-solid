@@ -42,7 +42,9 @@ const PALM_BONES = ['Wrist', 'Palm', 'Index_Metacarpal', 'Middle_Metacarpal', 'R
 const POSE_NAMES = { primary: 'Empunhadura', trigger: 'Gatilho puxado', secondary: 'Mão de apoio', slide: 'Ferrolho', magazine: 'Carregador',
 	right: 'Mão direita', left: 'Mão esquerda', pin: 'Pino', remote: 'Detonador',
 	primary_left: 'Empunhadura (esq.)', trigger_left: 'Gatilho (esq.)', secondary_right: 'Apoio (dir.)', slide_right: 'Ferrolho (dir.)',
-	magazine_right: 'Carregador (dir.)', pin_right: 'Pino (dir.)', remote_right: 'Detonador (dir.)' };
+	magazine_right: 'Carregador (dir.)', pin_right: 'Pino (dir.)', remote_right: 'Detonador (dir.)',
+	closed: 'Segurando', closed_right: 'Segurando (dir.)', pinch: 'Pinça (virar folha)', pinch_left: 'Pinça (esq.)',
+	open_left: 'Aberta, mão esquerda (duas mãos)' };
 // Main gun hand poses (the gun hangs on the controller's aim pose): right, and the gun's own
 // left-hand grip used when the left hand is the main one (hand swap in the game).
 const MAIN_POSES = { primary: 'right', trigger: 'right', primary_left: 'left', trigger_left: 'left' };
@@ -51,7 +53,25 @@ const mainPoseNames = (side) => (side === 'left' ? ['primary_left', 'trigger_lef
 // Own poses for the swapped hand (game: vr_grips.gd pose_for): "<name>_<side>"; ordnance's
 // main hand "right" becomes "left".
 const SWAPPED = { weapon: { primary: 'primary_left', trigger: 'trigger_left', secondary: 'secondary_right', slide: 'slide_right', magazine: 'magazine_right' },
-	ordnance: { right: 'left', pin: 'pin_right', remote: 'remote_right' } };
+	ordnance: { right: 'left', pin: 'pin_right', remote: 'remote_right' },
+	// The field manual (item/manual): one pose per hand for every state; the other hand turns pages.
+	item: { closed: 'closed_right', pinch: 'pinch_left' } };
+// Field manual preview state (the hand pose is the same in all of them): closed, open, page turning.
+const MANUAL_VIEWS = { closed: ['Fechada', {}], open: ['Aberta', { Front: 180 }], turning: ['Folheando', { Front: 180, Leaf: 90 }] };
+let manualView = 'closed';
+// The field manual held with both hands and open: the left hand on the open magazine's left edge.
+// Without one in vr_grips.json the game (vr_manual.gd default_open_left) uses the mirror of
+// "closed_right" across the spine with the left "closed" fingers: the editor starts from that.
+function addOpenLeft(grip) {
+	if (!grip || !grip.regions || !grip.poses || grip.poses.open_left || !grip.poses.closed_right) return;
+	const edge = grip.poses.closed_right, closed = grip.poses.closed || {};
+	grip.poses.open_left = { p: [round6(-edge.p[0]), edge.p[1], edge.p[2]], q: [edge.q[0], round6(-edge.q[1]), round6(-edge.q[2]), edge.q[3]],
+		hand: 'left', fingers: JSON.parse(JSON.stringify(closed.fingers || {})), turns: {} };
+}
+// The preview state for a pose: open_left is always on the open magazine.
+const manualViewFor = (name) => (name === 'open_left' ? 'open' : manualView);
+// Page surfaces of the field manual: plain paper here (the game puts the page images on them).
+const PAGE_MESHES = new Set(['CoverArt', 'BackArt', 'PageLeft', 'PageRight', 'LeafFront', 'LeafBack']);
 const AXES = { '+X': [1, 0, 0], '-X': [-1, 0, 0], '+Y': [0, 1, 0], '-Y': [0, -1, 0], '+Z': [0, 0, 1], '-Z': [0, 0, -1] };
 
 let data = null;
@@ -314,12 +334,20 @@ async function loadModel(entry) {
 	const meshes = [];
 	root.traverse((child) => {
 		if (!child.isMesh) return;
-		child.material = new THREE.MeshStandardMaterial({ map: albedo, color: albedo ? 0xffffff : 0x888888, roughness: 0.6, metalness: 0.2 });
+		const page = PAGE_MESHES.has(child.name) || PAGE_MESHES.has(child.parent && child.parent.name);
+		child.material = page ? new THREE.MeshStandardMaterial({ color: 0xd8d8d0, roughness: 0.6, side: THREE.DoubleSide })
+			: new THREE.MeshStandardMaterial({ map: albedo, color: albedo ? 0xffffff : 0x888888, roughness: 0.6, metalness: 0.2 });
 		meshes.push(child);
 	});
+	// Hinged parts (field manual Front / Leaf) and their rest, for the pose's "turns".
+	const hinges = {};
+	for (const name of ['Front', 'Leaf']) {
+		const node = root.getObjectByName(name);
+		if (node) hinges[name] = { node, rest: node.quaternion.clone() };
+	}
 	// The trigger part and its rest, so the trigger pose can show it at the end of its travel.
 	const trigger = root.getObjectByName('Trigger') || null;
-	const model = { root, meshes, trigger, triggerRest: trigger ? trigger.quaternion.clone() : null, triggerRestPosition: trigger ? trigger.position.clone() : null };
+	const model = { root, meshes, hinges, trigger, triggerRest: trigger ? trigger.quaternion.clone() : null, triggerRestPosition: trigger ? trigger.position.clone() : null };
 	models.set(entry.model, model);
 	return model;
 }
@@ -400,6 +428,23 @@ function buildPoseTabs() {
 		button.onclick = () => selectPose(name);
 		box.appendChild(button);
 	}
+	// Field manual: one pose per hand; see it on the magazine closed, open or turning a page.
+	if (entry().regions) {
+		const row = document.createElement('div');
+		row.className = 'row';
+		const label = document.createElement('label');
+		label.textContent = 'Ver revista:';
+		row.appendChild(label);
+		for (const view in MANUAL_VIEWS) {
+			const button = document.createElement('button');
+			button.className = 'tool' + (view === manualView ? ' on' : '');
+			button.textContent = MANUAL_VIEWS[view][0];
+			button.title = 'A mão fica igual em todos: confira se os dedos atravessam a revista assim';
+			button.onclick = () => { manualView = view; buildPoseTabs(); selectPose(current.pose); };
+			row.appendChild(button);
+		}
+		box.appendChild(row);
+	}
 	// Hand swap: own poses for when the left hand holds the gun / charge (else the game mirrors).
 	const grip = entry(), swapped = SWAPPED[grip.kind];
 	if (!swapped) return;
@@ -462,6 +507,7 @@ async function selectPose(name) {
 		mesh.visible = !hidden.has(mesh.name) && (!parts || parts.has(mesh.name));
 	}
 	placeTrigger(grip, name === 'trigger' || name === 'trigger_left' ? 1 : 0);
+	placeHinges(grip, active);
 	scene.updateMatrixWorld(true);
 	buildColliders();
 	// Active glove and, for weapons, the other hand on its main pose for reference.
@@ -490,9 +536,23 @@ async function selectPose(name) {
 	const swappedFrom = swappedBase(grip, name);
 	$('mirror').style.display = swappedFrom || (grip.kind === 'item' && grip.poses.right && grip.poses.left && (name === 'right' || name === 'left')) ? '' : 'none';
 	$('mirror').textContent = swappedFrom ? 'Copiar espelho da outra mão' : name === 'left' ? 'Copiar da mão direita' : 'Copiar da mão esquerda';
-	$('hud').textContent = `${grip.label} · ${POSE_NAMES[name] || name} · mão ${active.hand === 'right' ? 'direita' : 'esquerda'}`;
+	$('hud').textContent = `${grip.label} · ${POSE_NAMES[name] || name} · mão ${active.hand === 'right' ? 'direita' : 'esquerda'}` + (grip.regions ? ` · revista ${MANUAL_VIEWS[manualViewFor(name)][0].toLowerCase()}` : '');
 	updateMarksInList();
 	if (quad) placeQuadCameras();
+}
+
+// Hinged parts: {node: degrees about its hinge (local Z)}; the field manual's Front opens
+// 0 -> 180, its Leaf (a page being turned) shows only when it has a turn. The field manual shows
+// the preview state picked under the pose tabs (the hand keeps its one pose in all of them).
+function placeHinges(grip, active) {
+	const model = models.get(grip.model);
+	const turns = grip.regions ? MANUAL_VIEWS[manualViewFor(current.pose)][1] : (active.turns || {});
+	for (const name in model.hinges) {
+		const hinge = model.hinges[name];
+		const angle = turns[name] ?? 0;
+		hinge.node.quaternion.copy(hinge.rest).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), angle * DEG));
+		if (name === 'Leaf') hinge.node.visible = name in turns;
+	}
 }
 
 // Trigger part at `pull` (0..1) of its travel, as vr_guns.gd / vr_firearm.gd place it: rest moved
@@ -544,6 +604,14 @@ function otherPose() {
 			return active.hand === 'right' ? grip.poses.secondary : swappedPose(grip, 'secondary', 'right');
 		}
 		return active.hand === 'left' ? grip.poses.primary : swappedPose(grip, 'primary', 'left');
+	}
+	if (grip.regions && current.pose === 'open_left') {
+		// Field manual open in both hands: the right hand stays at the right edge.
+		return swappedPose(grip, 'closed', 'right');
+	}
+	if (grip.regions && current.pose.startsWith('pinch')) {
+		// Field manual: the turning hand's pinch beside the other hand holding the magazine.
+		return swappedPose(grip, 'closed', active.hand === 'right' ? 'left' : 'right');
 	}
 	if (grip.kind === 'ordnance') {
 		if (active.hand === 'left' && current.pose !== 'left') return grip.poses.right;
@@ -1309,6 +1377,7 @@ $('import').onchange = async (event) => {
 	const imported = JSON.parse(await file.text());
 	if (!imported.grips) { status('Arquivo sem "grips".'); return; }
 	data = imported;
+	for (const key in data.grips) addOpenLeft(data.grips[key]);
 	buildList();
 	await select(Object.keys(data.grips)[0]);
 	setDirty();
@@ -1494,8 +1563,10 @@ function watchClips() {
 // The game reads them through vr_grips.gd (colliders / zone) and uses its built-in reach when
 // an entry is missing.
 const COLLIDER_NAMES = { grip: 'Empunhadura (troca de mão)', support: 'Apoio (duas mãos)', slide: 'Ferrolho / alavanca', well: 'Carregador (encaixe)', scope: 'Luneta (zoom: gatilho da outra mão)',
-	pin: 'Argola do pino', take: 'Pegar com a outra mão', hand: 'Mão (bola de toque, vale para tudo)' };
+	pin: 'Argola do pino', take: 'Pegar com a outra mão', hand: 'Mão (bola de toque, vale para tudo)',
+	page: 'Folha (virar: na direita avança ou abre; a esquerda é o espelho e volta ou fecha)' };
 const COLLIDER_COLORS = { grip: 0xe57373, support: 0x4fc3f7, slide: 0xffb74d, well: 0xba68c8, scope: 0x00a048, pin: 0xffd54f, take: 0x81c784,
+	page: 0xc084fc,
 	tablet: 0x4fc3f7, backpack: 0xa1887f, face: 0xf06292, mouth: 0xff8a65, face_use: 0xffd54f, chest: 0x81c784, hip_left: 0xba68c8, hip_right: 0x9575cd, pouch: 0xffb74d, hand: 0xffffff };
 const BODY = '@body';
 const EYE_HEIGHT = 1.70;          // display only: hips sit at height_ratio of the eye height
@@ -1540,6 +1611,8 @@ const otherBall = makeBall(0.08);
 let mannequin = null;
 
 function colliderNames(grip) {
+	// An object that names its own regions (the field manual: page edge, cover edge).
+	if (Array.isArray(grip.regions)) return grip.regions;
 	if (grip.kind === 'weapon') {
 		// One region each: grip (hand swap), support (two hands; not on one-handed guns),
 		// slide / charging handle, magazine well. A gun with regions has none of a missing name.
@@ -1593,6 +1666,10 @@ function defaultShapes(grip, name) {
 	else if (name === 'pin') {
 		const ring = models.get(grip.model).root.getObjectByName('RingGrab');
 		shapes = [sphere(ring ? ring.getWorldPosition(new THREE.Vector3()) : marker('ring'), 0.09)];
+	} else if (name === 'page') {
+		// Field manual (vr_manual.gd default_shapes): the right page / closed cover and a little
+		// above it, where the fingers touch the sheet; the left page is its mirror in the game.
+		shapes = [{ shape: 'box', p: [0.105, 0.025, 0], q: [0, 0, 0, 1], half: [0.115, 0.035, 0.148] }];
 	} else if (name === 'take') {
 		const box = new THREE.Box3();
 		for (const collider of colliders) box.union(collider.geometry.boundingBox);
@@ -2078,6 +2155,7 @@ async function start() {
 		ghosts[side] = await loadGlove(side, true);
 	}
 	await loadWatch();
+	for (const key in data.grips) addOpenLeft(data.grips[key]);
 	lockWeaponHands();
 	buildList();
 	await select(Object.keys(data.grips)[0]);

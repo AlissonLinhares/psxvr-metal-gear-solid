@@ -55,11 +55,30 @@ m60_at = sna.find("MgsVrM60Act(&work->control)")
 dual_at = sna.find("MgsVrDualAct(&work->control")
 check(0 <= m60_at < dual_at, "sna_init.c: MgsVrM60Act must run before MgsVrDualAct")
 # Regression (Alisson 2026-12-14: the M60 held early shot the drums and skipped the scene): no
-# M60T1 box, no "all weapons" M60, no lasting unlock. It exists only on the jeep.
+# M60T1 box, no "all weapons" M60, no lasting unlock. It exists only on the jeep (kept so on
+# 2026-12-19: "A M60 fica no peito", the all weapons unlock was reverted).
 item = read(VENDOR / "game" / "item.c")
 check("M60" not in item and "m60" not in item, "item.c still has the M60T1 box")
 m60_source = read(ROOT / "src" / "mgs_vr_m60.c")
 check("MgsAllWeaponsEnabled" not in m60_source and "box" not in m60_source.lower(), "mgs_vr_m60.c: the M60 is given outside the jeep")
+main_c = read(ROOT / "src" / "main.c")
+check("MgsAllWeaponsConfigure(options.all_weapons);" in main_c and 'strcmp(name, "--all-weapons")' in main_c, "main.c does not take --all-weapons")
+check('arguments.Add("--all-weapons 1")' in read(ROOT / "launcher" / "GameLaunch.cs"), "Launcher does not pass --all-weapons")
+# The MP5 SD beside the FA-MAS with all weapons on any level, in VR (Alisson 2026-12-19).
+check("MgsAllWeaponsConfigureVr(options.vr);" in main_c, "main.c does not tell the rifles option it runs in VR")
+godot_vr = read(ROOT / "src" / "mgs_godot_vr.c")
+check("if (GM_GameLevel < 0 || MgsBothRiflesOffered(GM_GameLevel))" in godot_vr and
+      "MgsBothRiflesOffered(GM_GameLevel) ? MGS_VR_VIEW_BOTH_RIFLES : 0" in godot_vr,
+      "mgs_godot_vr.c does not offer both rifles with all weapons")
+check("const VIEW_VERY_EASY := 4" in rig and "const VIEW_BOTH_RIFLES := 16" in rig and "const VIEW_FAMAS := 32" in rig,
+      "vr_rig.gd rifle flags differ from mgs_vr.h")
+check("(GM_GameLevel < 0 || MgsBothRiflesOffered(GM_GameLevel))" in read(VENDOR / "chara" / "snake" / "vr_dual.c"),
+      "vr_dual.c: a second MP5 SD outside VERY EASY counts as an FA-MAS")
+famas_c = read(VENDOR / "weapon" / "famas.c")
+check("id = GM_GameLevel < 0 ? MP5SD_MODEL : FAMAS_MODEL;" in famas_c,
+      "famas.c: the MP5 SD outside VERY EASY asks for a model the stage does not carry")
+for name, text in [("mgs-vr-famas.patch", "MP5SD_MODEL : FAMAS_MODEL"), ("mgs-vr-dual-wield.patch", "MgsBothRiflesOffered(GM_GameLevel)")]:
+    check(text in read(ROOT / "patches" / name), "%s does not record the all weapons rifles" % name)
 check("vr_unlocks" not in rig and "M60_BOX" not in rig, "vr_rig.gd keeps an M60 unlock")
 check("M60" not in read(ROOT / "launcher" / "Launcher.cs"), "Launcher still offers the M60")
 # The tunnel (s19b) gunner reports its half-size scene, the garage's (s19a) does not.

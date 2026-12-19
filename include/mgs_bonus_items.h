@@ -26,4 +26,12 @@ int MgsAllWeaponsApply(const char *stage);
 int MgsFamasRequest(int weapon);
 int MgsFamasIsMp5(int game_level);
 
+/*
+ * VR with all weapons on any difficulty (Alisson 2026-12-19: "Libere a mp5 tb"): the MP5 SD is
+ * offered beside the FA-MAS as on VERY EASY. VR only: the flat game keeps its FA-MAS (it has no
+ * way to pick the FA-MAS back, and outside VERY EASY the stages carry no MP5 SD model).
+ */
+void MgsAllWeaponsConfigureVr(int vr);
+int MgsBothRiflesOffered(int game_level);
+
 #endif

@@ -428,8 +428,9 @@ func _second_gun(origin: XROrigin3D, head: XRCamera3D, left: XRController3D, rig
 	check(back._desired() == 10 and back.take_request() == back.KEEP, "The second gun asked the game for a magazine (or lost its own: %d)" % back._desired())
 	for node in [gun, main, back]: node.queue_free()
 
-## Grenade beside a gun: the grenade hand's trigger pulls the pin; that pull does not throw,
-## the next one does. The free-hand pin pull is off (that hand holds the gun).
+## Grenade beside a gun: the grenade hand's trigger pulls the pin and, still pressed, holds the
+## spoon; letting go of it frees the spoon (fuse), a new pull throws nothing, opening the hand
+## throws. The free-hand pin pull is off (that hand holds the gun).
 func _one_hand_grenade(origin: XROrigin3D, left: XRController3D, right: XRController3D) -> void:
 	var ord = VrOrdnance.new()
 	origin.add_child(ord)
@@ -445,15 +446,18 @@ func _one_hand_grenade(origin: XROrigin3D, left: XRController3D, right: XRContro
 	check(not ord.claims("left"), "One-hand grenade claimed the gun hand for the pin")
 	_press("right", 0.0, 1.0)
 	ord._update_grenade(1.1)
-	check(ord.state == "armed" and not ord.parts.has("Pin"), "The grenade hand's trigger did not pull the pin")
+	check(ord.state == "spoon" and not ord.parts.has("Pin") and ord.parts.has("Spoon"), "The grenade hand's trigger did not pull the pin (spoon held)")
 	ord._update_grenade(1.2)
-	check(ord.state == "armed", "The pin pull threw the grenade")
+	check(ord.state == "spoon" and ord.filter(0, 1.2) & (1 << 7) == 0, "The fuse ran while the trigger held the spoon")
 	_press("right", 0.0, 0.0)
 	ord._update_grenade(1.3)
+	check(ord.state == "armed" and not ord.parts.has("Spoon"), "Letting go of the trigger did not free the spoon")
 	_press("right", 0.0, 1.0)
 	ord._update_grenade(1.4)
-	check(ord.state == "thrown", "A new pull did not throw the one-hand grenade")
+	check(ord.state == "armed", "A trigger pull threw the one-hand grenade")
 	_press("right", 0.0, 0.0)
+	ord.update(false, 2, false, 1.5, 0.016)
+	check(ord.state == "thrown", "Opening the hand did not throw the one-hand grenade")
 	ord.queue_free()
 
 ## The rig sends the worn mask, the second gun and its shots in reply bytes 144..179, gives the

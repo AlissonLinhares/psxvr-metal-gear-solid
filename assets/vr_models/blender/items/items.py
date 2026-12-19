@@ -452,56 +452,189 @@ def handkerchief():
         parts.append(region(0.13 + 0.02 * math.cos(a), 0.16 + 0.02 * math.cos(a), 0.13 + 0.02 * math.sin(a), 0.16 + 0.02 * math.sin(a), 2, 2, "blue", 0.0008))
     return [kit.join("Handkerchief", *parts)]
 
+DISC_ART = os.path.join(os.path.dirname(os.path.abspath(__file__)), "disc_art", "disc_print.png")
+DISC_ATLAS = 2048
+DISC_RECTS = {      # pixel rectangles in disc_print.png (see disc_art/make_disc_art.py)
+    "cover": (0, 0, 1024, 1024), "label": (1024, 0, 2048, 1024), "back": (55, 1024, 1225, 2024),
+    "spine_l": (0, 1024, 55, 2024), "spine_r": (1225, 1024, 1280, 2024),
+    "note": (1280, 1024, 2048, 1536), "tape": (1280, 1560, 2048, 1688),
+}
+
+def _disc_materials():
+    """Own materials of the optical disc (kept by kit.assign_material): the printed atlas and
+    the clear polystyrene of the case."""
+    printed = bpy.data.materials.get("DiscPrint")
+    if printed is None:
+        printed = bpy.data.materials.new("DiscPrint")
+        printed.use_nodes = True
+        bsdf = printed.node_tree.nodes.get("Principled BSDF")
+        tex = printed.node_tree.nodes.new("ShaderNodeTexImage")
+        tex.image = bpy.data.images.load(DISC_ART, check_existing=True)
+        printed.node_tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+        printed.node_tree.nodes.active = tex
+        bsdf.inputs["Roughness"].default_value = 0.62
+    clear = bpy.data.materials.get("DiscCaseClear")
+    if clear is None:
+        clear = bpy.data.materials.new("DiscCaseClear")
+        clear.use_nodes = True
+        bsdf = clear.node_tree.nodes.get("Principled BSDF")
+        bsdf.inputs["Base Color"].default_value = (0.92, 0.95, 0.96, 1.0)
+        bsdf.inputs["Roughness"].default_value = 0.04
+        bsdf.inputs["IOR"].default_value = 1.59
+        bsdf.inputs["Transmission Weight"].default_value = 1.0
+        clear.surface_render_method = 'BLENDED'
+    return printed, clear
+
+def _own(obj, material):
+    obj.data.materials.clear()
+    obj.data.materials.append(material)
+    obj["own_material"] = True
+    return obj
+
+def _print_mesh(name, outline, centre, right, up, rect, material, size, fan_from=None):
+    """Flat printed surface: outline = [(s, t)] in metres on the print (s right, t up as the
+    reader sees it, centred), mapped onto the atlas rectangle rect that covers size = (w, h)."""
+    centre, right, up = Vector(centre), Vector(right).normalized(), Vector(up).normalized()
+    bm = bmesh.new()
+    uv = bm.loops.layers.uv.new("UVMap")
+    verts = [bm.verts.new(centre + right * s + up * t) for s, t in outline]
+    if fan_from is None:
+        faces = [bm.faces.new(verts)]
+    else:                             # concave outline: fan from an inside point
+        hub = bm.verts.new(centre + right * fan_from[0] + up * fan_from[1])
+        faces = [bm.faces.new((hub, verts[k], verts[(k + 1) % len(verts)])) for k in range(len(verts))]
+    x0, y0, x1, y1 = rect
+    for loop in (l for f in faces for l in f.loops):
+        d = loop.vert.co - centre
+        s, t = d.dot(right), d.dot(up)
+        px = x0 + (s / size[0] + 0.5) * (x1 - x0)
+        py = y0 + (0.5 - t / size[1]) * (y1 - y0)
+        loop[uv].uv = (px / DISC_ATLAS, 1.0 - py / DISC_ATLAS)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return _own(obj, material)
+
+def _rect(w, h):
+    return [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2)]
+
+def _turn(vec_a, vec_b, deg):
+    a, b, r = Vector(vec_a), Vector(vec_b), math.radians(deg)
+    return a * math.cos(r) + b * math.sin(r), b * math.cos(r) - a * math.sin(r)
+
 def disc():
-    """Clear CD case showing the disc inside: disc with a printed circuit design, case drawn as
-    clear edges (hinge, spine, frame) so the disc stays visible; the back insert carries the
-    Codec frequency."""
+    """Optical disc: a standard CD jewel case (142 x 125 x 10.4 mm) in clear polystyrene with a
+    black tray, a printed data CD-R (120 mm) and paper inserts: front cover and back inlay of the
+    Metal Gear REX test data (ArmsTech), and a torn notepad scrap with Meryl's Codec frequency
+    taped on the lid. Printed surfaces use the atlas disc_art/disc_print.png (material
+    "DiscPrint"), the clear plastic its own material "DiscCaseClear"; the rest the palette.
+    Front (lid) faces +Y, hinge on the right edge seen from the back (+X), origin at the middle of
+    the bottom edge. "Lid" is a separate object with its origin on the hinge axis (Z): rotate it
+    about local Z from 0 to ~110 deg to open the case."""
+    printed, clear = _disc_materials()
     W, T, H = 0.142, 0.0104, 0.125
-    tray = _box("Tray", (-W / 2, -T / 2, 0.0), (W / 2, -T / 2 + 0.0025, H), "polymer", bevel=0.0008)
-    back = _box("BackInsert", (-W / 2 + 0.003, -T / 2 - 0.0006, 0.004), (W / 2 - 0.003, -T / 2, H - 0.004), "white")
-    freq = kit.text("Frequency", "140.15", (0, -T / 2 - 0.0008, 0.068), 0.026, 0.0004, "polymer", rotation=(math.radians(90), 0, 0))
-    codec = kit.text("CodecLabel", "CODEC", (0, -T / 2 - 0.0008, 0.035), 0.012, 0.0004, "green", rotation=(math.radians(90), 0, 0))
-    spine = _box("Spine", (-W / 2 - 0.004, -T / 2, 0.0), (-W / 2, T / 2, H), "polymer", bevel=0.0006)
-    frame = [_box("Edge", (-W / 2, T / 2 - 0.0012, z), (W / 2, T / 2, z + 0.003), "glass") for z in (0.0, H - 0.003)]
-    frame.append(_box("EdgeR", (W / 2 - 0.003, T / 2 - 0.0012, 0.0), (W / 2, T / 2, H), "glass"))
-    hub_ring = kit.cylinder("HubRing", (0, -T / 2 + 0.0025, H / 2), (0, -T / 2 + 0.0045, H / 2), 0.012, "polymer", segments=36)
-    cy = -T / 2 + 0.0045
-    cd = kit.cylinder("Disc", (0, cy, H / 2), (0, cy + 0.0012, H / 2), 0.060, "aluminium", segments=72)
-    kit.cut(cd, kit.cylinder("Hole", (0, cy - 0.01, H / 2), (0, cy + 0.01, H / 2), 0.0075, "aluminium", segments=32))
+    wall = 0.0012
+    yb = -T / 2                       # back face
+    yf = T / 2                        # front face
+    zc = H / 2
+    FRONT_R, BACK_R, UP = (-1, 0, 0), (1, 0, 0), (0, 0, 1)
+
+    # Base: clear back plate with the two spine walls; the back inlay sits inside it.
+    base = kit.join("CaseBase",
+                    kit.box("BackPlate", (-W / 2, yb, wall), (W / 2, yb + wall, H - wall), "white", bevel=0.0003),
+                    *[kit.box("SpineWall", (x0, yb, wall), (x0 + wall, yb + 0.0074, H - wall), "white", bevel=0.0003)
+                      for x0 in (-W / 2, W / 2 - wall)])
+    _own(base, clear)
+    inlay_y = yb + wall + 0.0001
+    back_art = _print_mesh("BackInlay", _rect(0.138, 0.118), (0, inlay_y, zc), BACK_R, UP, DISC_RECTS["back"], printed, (0.138, 0.118))
+    spines = [_print_mesh("SpineLeft", _rect(0.0065, 0.118), (-W / 2 + wall + 0.0001, yb + 0.0005 + 0.00325, zc), (0, -1, 0), UP, DISC_RECTS["spine_l"], printed, (0.0065, 0.118)),
+              _print_mesh("SpineRight", _rect(0.0065, 0.118), (W / 2 - wall - 0.0001, yb + 0.0005 + 0.00325, zc), (0, 1, 0), UP, DISC_RECTS["spine_r"], printed, (0.0065, 0.118))]
+    for s in spines:                  # printed side faces outwards
+        s.data.flip_normals()
+
+    # Black tray with the hub rosette, the finger recesses and the corner ribs.
+    ty0, ty1 = inlay_y + 0.0002, inlay_y + 0.0020
+    tray = [kit.box("Tray", (-W / 2 + wall + 0.0002, ty0, wall + 0.0004), (W / 2 - wall - 0.0002, ty1, H - wall - 0.0004), "polymer", bevel=0.0003)]
+    tray.append(kit.cylinder("TrayWell", (0, ty1 - 0.0004, zc), (0, ty1 + 0.0001, zc), 0.0605, "rubber", segments=96))
+    tray.append(kit.cylinder("HubBase", (0, ty1, zc), (0, ty1 + 0.0008, zc), 0.0118, "polymer", segments=48))
+    for k in range(12):
+        a = 2 * math.pi * (k + 0.5) / 12
+        p = Vector((math.cos(a) * 0.0068, 0, math.sin(a) * 0.0068))
+        tray.append(kit.box("HubTooth", (p.x - 0.0008, ty1, zc + p.z - 0.0008), (p.x + 0.0008, ty1 + 0.0030, zc + p.z + 0.0008), "polymer", bevel=0.0002))
+    for x in (-W / 2 + 0.0080, W / 2 - 0.0080):
+        for z in (0.0080, H - 0.0080):
+            tray.append(kit.cylinder("TrayPost", (x, ty1, z), (x, ty1 + 0.0010, z), 0.0016, "polymer", segments=12))
+    tray = kit.join("Tray", *tray)
+
+    # The CD: silver disc (polycarbonate under aluminium), clear hub ring, printed label on top.
+    cy0, cy1 = ty1 + 0.0006, ty1 + 0.0018
+    cd = kit.cylinder("Disc", (0, cy0, zc), (0, cy1, zc), 0.060, "aluminium", segments=96)
+    kit.cut(cd, kit.cylinder("Hole", (0, cy0 - 0.01, zc), (0, cy1 + 0.01, zc), 0.0075, "aluminium", segments=48))
     for poly in cd.data.polygons:
         poly.use_smooth = False
-    face = cy + 0.0013
-    parts = [tray, back, freq, codec, spine, *frame, hub_ring, cd]
-    # Printed circuit design: concentric rings, radial traces with pads, a chip.
-    for r in (0.020, 0.052):
-        ring = kit.torus("Ring", (0, face, H / 2), (0, 1, 0), r, 0.0006, "green", segments=40, ring=4)
-        parts.append(ring)
-    for i in range(12):
-        a = i * math.pi / 6 + 0.13
-        r0, r1 = 0.021, 0.050 - 0.006 * (i % 3)
-        p0 = (math.cos(a) * r0, face, H / 2 + math.sin(a) * r0)
-        p1 = (math.cos(a) * r1, face, H / 2 + math.sin(a) * r1)
-        parts.append(kit.cylinder("Trace", p0, p1, 0.0005, "green", segments=4))
-        parts.append(kit.cylinder("Pad", (p1[0], face - 0.0002, p1[2]), (p1[0], face + 0.0004, p1[2]), 0.0016, "brass", segments=8))
-        b = a + 0.25
-        p2 = (math.cos(b) * (r1 + 0.004), face, H / 2 + math.sin(b) * (r1 + 0.004))
-        parts.append(kit.cylinder("Trace", p1, p2, 0.0005, "green", segments=4))
-    parts.append(_box("Chip", (0.024, face - 0.0002, H / 2 - 0.006), (0.036, face + 0.0008, H / 2 + 0.006), "polymer"))
-    # Case details: hub teeth, data rings, rim, finger notches, hinge pins and lid tabs.
-    for k in range(10):
-        a = 2 * math.pi * k / 10
-        parts.append(kit.cylinder("HubTooth", (math.cos(a) * 0.0052, cy - 0.001, H / 2 + math.sin(a) * 0.0052), (math.cos(a) * 0.0052, cy + 0.0026, H / 2 + math.sin(a) * 0.0052), 0.0012, "polymer", segments=10))
-    for r, w, color in ((0.0590, 0.0005, "slide"), (0.0180, 0.0004, "slide"), (0.0135, 0.0003, "slide")):
-        parts.append(kit.torus("DataRing", (0, face - 0.0001, H / 2), (0, 1, 0), r, w, color, segments=64, ring=5))
-    for z0, z1 in ((0.0, 0.0028), (H - 0.0028, H)):
-        for x in (-0.034, 0.034):
-            parts.append(_box("LidTab", (x - 0.0090, T / 2 - 0.0026, z0), (x + 0.0090, T / 2 - 0.0008, z1 + (0.0020 if z0 == 0.0 else 0.0) - (0.0)), "glass", bevel=0.0004))
-        parts.append(kit.cylinder("HingePin", (-W / 2 - 0.0005, 0.0015, z0 + 0.0004), (-W / 2 - 0.0005, 0.0015, z1 - 0.0004), 0.0020, "polymer", segments=16))
-    parts += [_box("SpineRib", (-W / 2 - 0.0043, -0.0030, 0.006 + k * 0.0062), (-W / 2 - 0.0037, 0.0030, 0.0085 + k * 0.0062), "slide") for k in range(18)]
-    parts += [_box("ChipLeg", (x, face - 0.0002, H / 2 - 0.0050 + k * 0.0024), (x + 0.0016, face + 0.0004, H / 2 - 0.0042 + k * 0.0024), "aluminium") for x in (0.0226, 0.0358) for k in range(5)]
-    for side in (-1, 1):
-        parts.append(_box("BackBorder", (-W / 2 + 0.005, -T / 2 - 0.0009, H / 2 + side * 0.054 - 0.0008), (W / 2 - 0.005, -T / 2 - 0.0004, H / 2 + side * 0.054 + 0.0008), "green"))
-    return [kit.join("Disc", *parts)]
+    # Label: flat annulus (outer ring to the centre hole) on the top face.
+    bm = bmesh.new()
+    uv = bm.loops.layers.uv.new("UVMap")
+    n = 96
+    outer = [bm.verts.new((-math.cos(2 * math.pi * k / n) * 0.0598, cy1 + 0.00004, zc + math.sin(2 * math.pi * k / n) * 0.0598)) for k in range(n)]
+    inner = [bm.verts.new((-math.cos(2 * math.pi * k / n) * 0.0076, cy1 + 0.00004, zc + math.sin(2 * math.pi * k / n) * 0.0076)) for k in range(n)]
+    x0, y0, x1, y1 = DISC_RECTS["label"]
+    for k in range(n):
+        q = [inner[k], inner[(k + 1) % n], outer[(k + 1) % n], outer[k]]
+        f = bm.faces.new(q)
+        for loop in f.loops:
+            s, t = -loop.vert.co.x, loop.vert.co.z - zc
+            loop[uv].uv = ((x0 + (s / 0.12 + 0.5) * (x1 - x0)) / DISC_ATLAS, 1.0 - (y0 + (0.5 - t / 0.12) * (y1 - y0)) / DISC_ATLAS)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    for f in bm.faces:
+        if f.normal.y < 0:
+            f.normal_flip()
+    mesh = bpy.data.meshes.new("DiscLabel")
+    bm.to_mesh(mesh)
+    bm.free()
+    label = bpy.data.objects.new("DiscLabel", mesh)
+    bpy.context.scene.collection.objects.link(label)
+    _own(label, printed)
+
+    # Lid: clear front plate wrapping the top and bottom edges, hinge knuckles on +X, tabs that
+    # hold the front insert; the insert (cover), the note and its tape go with the lid.
+    hinge = (W / 2 - 0.0016, yf - 0.0030, 0.0)
+    shell = [kit.box("LidFront", (-W / 2, yf - wall, 0.0), (W / 2 - 0.0010, yf, H), "white", bevel=0.0004)]
+    for z0, z1 in ((0.0, wall), (H - wall, H)):
+        shell.append(kit.box("LidLip", (-W / 2, yb + 0.0006, z0), (W / 2 - 0.0034, yf, z1), "white", bevel=0.0003))
+        for x in (-W / 2 + 0.030, -W / 2 + 0.062):
+            shell.append(kit.box("LidTab", (x, yf - 0.0030, z0 + (wall if z0 == 0 else -0.0016)), (x + 0.010, yf - wall, z0 + (wall + 0.0016 if z0 == 0 else 0)), "white"))
+    for z0, z1 in ((wall + 0.0002, wall + 0.0102), (H - wall - 0.0102, H - wall - 0.0002)):
+        shell.append(kit.cylinder("Knuckle", (hinge[0], hinge[1], z0), (hinge[0], hinge[1], z1), 0.0019, "white", segments=20))
+    shell.append(kit.box("InsertTab", (-W / 2 + 0.0008, yf - 0.0026, zc - 0.012), (-W / 2 + 0.0030, yf - wall, zc + 0.012), "white"))
+    lid = _own(kit.join("Lid", *shell), clear)
+    cover_x = W / 2 - 0.0165 - 0.060
+    booklet = kit.box("Booklet", (cover_x - 0.060, yf - wall - 0.0009, zc - 0.060), (cover_x + 0.060, yf - wall - 0.0002, zc + 0.060), "white")
+    cover = _print_mesh("CoverInsert", _rect(0.120, 0.120), (cover_x, yf - wall - 0.0001, zc), FRONT_R, UP, DISC_RECTS["cover"], printed, (0.120, 0.120))
+
+    # Torn notepad scrap with Meryl's frequency, taped on the lid, sticking out past the edge.
+    import random
+    rnd = random.Random(14015)
+    nw, nh = 0.072, 0.048
+    torn = [(nw / 2 - nw * k / 18, nh / 2 - 0.0012 * rnd.random() - (0.0006 if k % 3 == 0 else 0)) for k in range(19)]
+    outline = [(-nw / 2, -nh / 2), (nw / 2, -nh / 2)] + torn
+    n_right, n_up = _turn(FRONT_R, UP, 6.0)
+    n_centre = Vector((-0.040, yf + 0.00012, 0.040))
+    note = _print_mesh("CodecNote", outline, n_centre, n_right, n_up, DISC_RECTS["note"], printed, (nw, nh), fan_from=(0, 0))
+    note_back = _print_mesh("CodecNoteBack", list(reversed(outline)), n_centre + Vector((0, -0.00006, 0)), n_right, n_up, DISC_RECTS["note"], printed, (nw, nh), fan_from=(0, 0))
+    del note_back["own_material"]
+    note_back.data.materials.clear()
+    kit.paint(note_back, "white")
+    t_right, t_up = _turn(n_right, n_up, -78.0)
+    t_centre = n_centre + n_right * (-nw / 2 + 0.006) + n_up * 0.004 + Vector((0, 0.0001, 0))
+    tape = _print_mesh("NoteTape", [(-0.019, -0.0065), (0.019, -0.0062), (0.0192, 0.0064), (-0.0188, 0.0066)], t_centre, t_right, t_up, DISC_RECTS["tape"], printed, (0.038, 0.013))
+    kit.set_origin(lid, hinge)
+    for part in (booklet, cover, note, note_back, tape):
+        kit.parent(part, lid)
+    return [base, back_art, *spines, tray, cd, label, lid]
 
 def keycard(color):
     """Level card: CARD KEY LV1, contact chip and a black magnetic stripe across the front."""
@@ -1708,7 +1841,24 @@ PREVIEWS = {
               ("strap", dict(target=(0, 0, -0.03), distance=0.20, azimuth=-120, elevation=-38))],
 }
 PREVIEWS["pal_key"] = [("normal", dict(distance=None, azimuth=90, elevation=6)), ("view", dict(distance=None, azimuth=125, elevation=25))]
-PREVIEW_SETUP = {"watch": _watch_preview_screen, "pal_key": _pal_key_previews}
+_DISC_VIEW = dict(target=(0, 0, 0.0625), engine='CYCLES')
+PREVIEWS["disc"] = [("view", dict(_DISC_VIEW, distance=0.36, azimuth=68, elevation=14)),
+                    ("front", dict(_DISC_VIEW, distance=0.30, azimuth=90, elevation=0)),
+                    ("note", dict(_DISC_VIEW, target=(-0.045, 0.005, 0.040), distance=0.15, azimuth=100, elevation=10)),
+                    ("back", dict(_DISC_VIEW, distance=0.32, azimuth=-90, elevation=0)),
+                    ("spine", dict(_DISC_VIEW, distance=0.30, azimuth=-150, elevation=12))]
+
+def _disc_previews(out_dir):
+    """Preview renders only: the case opened, showing the disc (rendered before the closed shots)."""
+    lid = bpy.data.objects["Lid"]
+    lid.rotation_euler = (0, 0, math.radians(105))
+    bpy.context.view_layer.update()
+    kit.render_preview(os.path.join(out_dir, "vr_item_disc_preview_open.png"), **dict(_DISC_VIEW, distance=0.38, azimuth=112, elevation=32))
+    kit.render_preview(os.path.join(out_dir, "vr_item_disc_preview_label.png"), **dict(_DISC_VIEW, target=(0, 0, 0.0625), distance=0.24, azimuth=90, elevation=0))
+    lid.rotation_euler = (0, 0, 0)
+    bpy.context.view_layer.update()
+
+PREVIEW_SETUP = {"watch": _watch_preview_screen, "pal_key": _pal_key_previews, "disc": _disc_previews}
 
 wanted = [a for a in sys.argv[sys.argv.index("--") + 2:] if not a.startswith("--")] if "--" in sys.argv else []
 for name, build in ITEMS.items():
