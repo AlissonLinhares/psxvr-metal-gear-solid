@@ -307,9 +307,10 @@ func run_spot() -> void:
 		check(at.origin.is_equal_approx(floor_point), "Same spot (%s): %s" % [up, at.origin])
 		check((at.basis * model_up).normalized().dot(up) > 0.999, "Cover normal up in the player's world (up %s, scene %s): %s" % [up, scene.basis, at.basis * model_up])
 		check(absf(at.basis.determinant() - 1.0) < 1e-4, "A rotation, not a mirror (%s)" % at.basis.determinant())
-		# The same yaw: the spine-to-edge line (model X) lies where SPOT_NATIVE's yaw puts it.
+		# The same yaw: the top edge (model -Z) points where SPOT_NATIVE's yaw puts it, also when it
+		# is turned over (about its own Z, so the cover text faces the player: Alisson 2026-12-20).
 		var yawed := Basis(scene.basis.y.normalized(), float(VrManual.SPOT_NATIVE.yaw)) * scene.basis.orthonormalized()
-		check((at.basis.x).is_equal_approx(yawed.x), "Same yaw (%s): %s vs %s" % [up, at.basis.x, yawed.x])
+		check((at.basis.z).is_equal_approx(yawed.z), "Same yaw, top edge the same way (%s): %s vs %s" % [up, at.basis.z, yawed.z])
 	# The hint floats above the magazine in the player's world, the game's turned-over world too.
 	var holder := Node3D.new()
 	root.add_child(holder)

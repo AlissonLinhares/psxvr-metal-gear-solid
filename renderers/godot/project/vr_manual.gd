@@ -85,13 +85,15 @@ const NATIVE_TO_GODOT := Vector3(0.001, -0.001, -0.001)
 ## `scene_xform` (scene_view's global transform), with the cover (model +Y) up in the player's
 ## world `up` (the XROrigin's +Y). In the game the rig flips the VR world upside down when the
 ## native camera's up is Godot -Y (vr_rig.gd _update_up), so the model's +Y in the scene frame
-## points at the floor there: then it is turned over about its own X (the spine-to-edge line
-## stays where it is, the cover comes up and the hint above it).
+## points at the floor there: then it is turned over about its own Z (the top edge keeps its
+## direction, the cover comes up readable and the hint above it).
 static func spot_transform(at: Dictionary, scene_xform: Transform3D, up: Vector3) -> Transform3D:
 	var native := Vector3(float(at.x), float(at.y), float(at.z))
 	var world_up := up.normalized() if up.length_squared() > 1e-8 else Vector3.UP
 	var lying := Basis(scene_xform.basis.y.normalized(), float(at.yaw)) * scene_xform.basis.orthonormalized()
-	if lying.y.dot(world_up) < 0.0: lying = lying * Basis(Vector3.RIGHT, PI)
+	# Turned over about its own Z (Alisson 2026-12-20: the top edge keeps pointing where it did, so
+	# the cover text faces the player, not upside down).
+	if lying.y.dot(world_up) < 0.0: lying = lying * Basis(Vector3.BACK, PI)
 	return Transform3D(lying, scene_xform * (native * NATIVE_TO_GODOT))
 
 func setup(view_layer: int) -> void:
