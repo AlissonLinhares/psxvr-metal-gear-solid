@@ -1970,14 +1970,13 @@ func _manual_support(side: String) -> bool:
 	var hand: Dictionary = hands[side]
 	return hand.state == "support" or (hand.state == "page" and bool(hand.get("support", false)))
 
-## The pose of the hand holding the manual: its two-hand pose while the other hand holds it too,
-## else its own (vr_manual.gd).
+## The pose of the hand holding the manual: always its own (vr_manual.gd), with one hand or both,
+## open or closed: the magazine never moves in the anchor hand when the other hand joins.
 func _manual_grip(side: String) -> Dictionary:
-	var other := "left" if side == "right" else "right"
-	return manual.two_hand_grip(side) if _manual_support(other) else manual.grip(side)
+	return manual.grip(side)
 
-## The hand helping to hold the manual: its glove locked on the magazine at its side's pose (the
-## magazine hangs from the other hand, placed from that hand's two-hand pose).
+## The hand helping to hold the manual: its glove locked on the magazine at its own pose (the
+## magazine hangs from the other hand at that hand's own pose: neither changes, open or closed).
 func _place_manual_support() -> void:
 	var holder := _manual_hand()
 	if holder.is_empty(): return
@@ -1985,7 +1984,7 @@ func _place_manual_support() -> void:
 	if hands[other].state != "support" or not gloves.has(other): return
 	var view: Node3D = hand_views.get(holder)
 	if view == null or not view.is_inside_tree(): return
-	var pose := manual.two_hand_grip(other)
+	var pose := manual.grip(other)
 	if pose.is_empty(): return
 	(gloves[other] as Node3D).hold_fingers(view.global_transform * VrGrips.hand(pose), VrGrips.fingers(pose, other))
 
@@ -2035,22 +2034,15 @@ func _begin_page_turn(side: String) -> bool:
 func _update_manual(now: float, delta: float) -> void:
 	var finished := manual.update(delta)
 	var holder := _manual_hand()
-	# The anchor hand may have changed its pose this frame (the other hand joined or left).
-	if not holder.is_empty(): _place_hand_view(holder)
 	_place_manual_support()
 	if finished != 0 and not holder.is_empty():
 		(controllers[holder] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.25 if finished > 0 else 0.1, 0.03, 0.0)
 	var stage := String(scene_view.get("scene_stage")) if scene_view != null and scene_view.get("scene_stage") != null else ""
 	var spot := func() -> Transform3D:
-		# The spot Alisson chose by the duct (native units, scene frame), lying on the floor.
+		# The spot Alisson chose by the duct (native units, scene frame), lying on the floor, cover
+		# up in the player's world (the rig may turn the world upside down: vr_manual.gd).
 		if scene_view != null and scene_view.is_inside_tree():
-			var native := Vector3(float(manual.spot.x), float(manual.spot.y), float(manual.spot.z))
-			var scene_xform: Transform3D = scene_view.global_transform
-			var up_axis := scene_xform.basis.y.normalized()
-			var lying := Basis(up_axis, float(manual.spot.yaw)) * scene_xform.basis.orthonormalized()
-			# Always cover up (never upside down, with its hint under the floor).
-			if lying.y.dot(Vector3.UP) < 0.0: lying = lying * Basis(Vector3.RIGHT, PI)
-			return Transform3D(lying, scene_xform * (native * NATIVE_TO_GODOT))
+			return VrManual.spot_transform(manual.spot, scene_view.global_transform, _world_up())
 		# Not chosen yet: flat at the waist in front of Snake, cover up and readable (top edge
 		# away from the player, spine on the left).
 		var frame := _yaw_frame()
@@ -2058,10 +2050,17 @@ func _update_manual(now: float, delta: float) -> void:
 		var lying := Transform3D(frame.basis, at)
 		return global_transform * lying if is_inside_tree() else lying
 	var eyes := head.global_transform.origin if head != null and head.is_inside_tree() else Vector3.ZERO
-	manual.update_pickup(gameplay, stage, spot, eyes, world_scale, now)
+	manual.update_pickup(gameplay, stage, spot, eyes, world_scale, now, _world_up())
 
 ## Native world units -> Godot renderer space (vr_rig.gd NATIVE_TO_GODOT).
 const NATIVE_TO_GODOT := Vector3(0.001, -0.001, -0.001)
+
+## Up in the player's world: the XROrigin's +Y (vr_rig.gd turns it to Godot -Y when the native
+## camera's up is -Y), as the loose copies' floor uses it.
+func _world_up() -> Vector3:
+	var origin := get_parent() as Node3D
+	if origin != null and origin.is_inside_tree(): return origin.global_transform.basis.y.normalized()
+	return global_transform.basis.y.normalized() if is_inside_tree() else Vector3.UP
 
 ## ---------------------------------------------------------------- fitted items
 

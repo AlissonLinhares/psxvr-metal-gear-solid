@@ -78,6 +78,22 @@ var spawned_stage := ""
 const SPOT_NATIVE := {"x": -7849.0, "y": 0.0, "z": -1139.0, "yaw": 0.717331}
 var spot: Dictionary = SPOT_NATIVE
 
+## Native world units -> Godot renderer space (vr_rig.gd NATIVE_TO_GODOT).
+const NATIVE_TO_GODOT := Vector3(0.001, -0.001, -0.001)
+
+## The lying magazine's global transform for `at` (SPOT_NATIVE: native units + yaw) in the scene
+## `scene_xform` (scene_view's global transform), with the cover (model +Y) up in the player's
+## world `up` (the XROrigin's +Y). In the game the rig flips the VR world upside down when the
+## native camera's up is Godot -Y (vr_rig.gd _update_up), so the model's +Y in the scene frame
+## points at the floor there: then it is turned over about its own X (the spine-to-edge line
+## stays where it is, the cover comes up and the hint above it).
+static func spot_transform(at: Dictionary, scene_xform: Transform3D, up: Vector3) -> Transform3D:
+	var native := Vector3(float(at.x), float(at.y), float(at.z))
+	var world_up := up.normalized() if up.length_squared() > 1e-8 else Vector3.UP
+	var lying := Basis(scene_xform.basis.y.normalized(), float(at.yaw)) * scene_xform.basis.orthonormalized()
+	if lying.y.dot(world_up) < 0.0: lying = lying * Basis(Vector3.RIGHT, PI)
+	return Transform3D(lying, scene_xform * (native * NATIVE_TO_GODOT))
+
 func setup(view_layer: int) -> void:
 	layer = view_layer
 	_blank = _page_material(null)
@@ -136,41 +152,11 @@ func is_leaf_turn() -> bool:
 	return not turn.is_empty() and turn.part == "Leaf"
 
 ## The holding hand's pose for the glove of `side` ({} without one in vr_grips.json): one pose
-## per hand, the same with the magazine closed, open or turning a page (Alisson 2026-12-19). The
+## per hand, the same with the magazine closed, open or turning a page, held with one hand or
+## both (Alisson 2026-12-19: the grip hands always in the same places, no open_left). The
 ## magazine's body (Back) stays put in the hand as it opens: only Front and Leaf turn.
 func grip(side: String) -> Dictionary:
 	return VrGrips.pose_for(KEY, "closed", side)
-
-## The pose of the glove of `side` while both hands hold the magazine: each hand at its own side.
-## Closed: the left hand at the spine ("closed"), the right at the right edge ("closed_right").
-## Open: the right hand stays at the right edge (Back does not move as it opens), the left hand
-## takes the open magazine's left edge ("open_left"; without one in vr_grips.json the mirror of
-## "closed_right" across the spine, with the left "closed" fingers). It changes only once the
-## cover has finished opening or closing (spread changes then), never in the middle of a turn.
-func two_hand_grip(side: String) -> Dictionary:
-	if side == "right" or spread == 0: return grip(side)
-	var own := VrGrips.pose(KEY, OPEN_LEFT)
-	if not own.is_empty(): return own
-	# Built once per grips file version (the glove keeps its fingers while the pose is the same).
-	if _open_left_version != VrGrips.version:
-		_open_left = default_open_left(VrGrips.pose_for(KEY, "closed", "right"), VrGrips.pose_for(KEY, "closed", "left"))
-		_open_left_version = VrGrips.version
-	return _open_left
-
-var _open_left: Dictionary = {}
-var _open_left_version := -1
-
-## The editor pose for the left hand on the open magazine with both hands holding it.
-const OPEN_LEFT := "open_left"
-
-## open_left when vr_grips.json has none: `right_edge` (the right hand's pose) mirrored across the
-## spine (x = 0), the fingers of `left_closed` (the left hand's own pose).
-static func default_open_left(right_edge: Dictionary, left_closed: Dictionary) -> Dictionary:
-	if right_edge.is_empty(): return left_closed
-	var p: Array = right_edge.get("p", [0, 0, 0])
-	var q: Array = right_edge.get("q", [0, 0, 0, 1])
-	return {"hand": "left", "p": [-float(p[0]), float(p[1]), float(p[2])], "q": [float(q[0]), -float(q[1]), -float(q[2]), float(q[3])],
-		"fingers": left_closed.get("fingers", {}) if not left_closed.is_empty() else {}}
 
 ## Which page image goes on each surface for a spread and a turn in progress.
 ## Leaf forward from spread k: it carries the right page (2k+1, its front) over to the left,
@@ -338,7 +324,9 @@ func _prefetch() -> void:
 ## Every gameplay frame: shows the magazine at the docks while the player does not have it.
 ## `stage` the current stage; `spot` (global) where it should lie if it appears now; `head` the
 ## eyes (global) for the hint to face; `world_scale` the world's scale.
-func update_pickup(active: bool, stage: String, spot: Callable, head: Vector3, world_scale: float, now: float) -> void:
+## `up` is the player's world up (the XROrigin's +Y): the rig turns the whole VR world upside down
+## when the native camera's up is Godot -Y (vr_rig.gd _update_up), so never Vector3.UP.
+func update_pickup(active: bool, stage: String, spot: Callable, head: Vector3, world_scale: float, now: float, up: Vector3 = Vector3.UP) -> void:
 	if owned or stage != SPAWN_STAGE:
 		pickup.visible = false
 		if stage != SPAWN_STAGE: spawned_stage = ""
@@ -361,10 +349,12 @@ func update_pickup(active: bool, stage: String, spot: Callable, head: Vector3, w
 	# Blinks (a soft purple glow) and the arrow bobs over it.
 	_glow.albedo_color = Color(HINT_PURPLE, 0.12 + 0.28 * (0.5 + 0.5 * sin(now * TAU * 1.2)))
 	_arrow.position.y = 0.13 + 0.015 * sin(now * TAU * 0.9)
+	var world_up := up.normalized() if up.length_squared() > 1e-8 else Vector3.UP
 	var to_eye := head - _hint.global_transform.origin
-	to_eye.y = 0.0
-	if to_eye.length_squared() > 1e-4:
-		_hint.global_transform = Transform3D(Basis.looking_at(-to_eye.normalized(), Vector3.UP).scaled(Vector3.ONE * world_scale), _hint.global_transform.origin)
+	to_eye -= world_up * to_eye.dot(world_up)
+	var facing := -to_eye.normalized() if to_eye.length_squared() > 1e-4 else world_up.cross(Vector3.RIGHT if absf(world_up.x) < 0.9 else Vector3.FORWARD).normalized()
+	# Upright in the player's world (the arrow above the magazine, never under the floor).
+	_hint.global_transform = Transform3D(Basis.looking_at(facing, world_up).scaled(Vector3.ONE * world_scale), _hint.global_transform.origin)
 
 ## The hand at `point` (global, real metres scaled by `world_scale`) reaches the lying magazine.
 func can_pick_up(point: Vector3, world_scale: float) -> bool:

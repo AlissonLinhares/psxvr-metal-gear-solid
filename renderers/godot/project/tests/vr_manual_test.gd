@@ -293,6 +293,39 @@ func run_spot() -> void:
 	check(manual.spot == VrManual.SPOT_NATIVE, "It appears at the fixed spot")
 	check(not manual.has_method("remember_spot") and not manual.has_method("read_spot"), "No spot is captured or read from a file")
 	manual.free()
+	# Cover up and hint above, in the player's world. The game's scene_view sits at the identity and
+	# the rig turns the VR world over (XROrigin +Y = Godot -Y) when the native camera's up is -Y
+	# (vr_rig.gd _update_up): Alisson saw it back cover up with its hint inside the floor there.
+	var model_up := Vector3(0, 1, 0)   # manual.py: +Z (Blender) = cover = glTF / Godot +Y
+	for case in [[Transform3D.IDENTITY, Vector3.DOWN], [Transform3D.IDENTITY, Vector3.UP],
+			[Transform3D(Basis(Vector3.RIGHT, PI), Vector3(1, 2, 3)), Vector3.DOWN],
+			[Transform3D(Basis(Vector3.UP, 0.4).scaled(Vector3.ONE * 2.0), Vector3(0, -1, 0)), Vector3.UP]]:
+		var scene: Transform3D = case[0]
+		var up: Vector3 = case[1]
+		var at := VrManual.spot_transform(VrManual.SPOT_NATIVE, scene, up)
+		var floor_point: Vector3 = scene * (Vector3(-7849.0, 0.0, -1139.0) * VrManual.NATIVE_TO_GODOT)
+		check(at.origin.is_equal_approx(floor_point), "Same spot (%s): %s" % [up, at.origin])
+		check((at.basis * model_up).normalized().dot(up) > 0.999, "Cover normal up in the player's world (up %s, scene %s): %s" % [up, scene.basis, at.basis * model_up])
+		check(absf(at.basis.determinant() - 1.0) < 1e-4, "A rotation, not a mirror (%s)" % at.basis.determinant())
+		# The same yaw: the spine-to-edge line (model X) lies where SPOT_NATIVE's yaw puts it.
+		var yawed := Basis(scene.basis.y.normalized(), float(VrManual.SPOT_NATIVE.yaw)) * scene.basis.orthonormalized()
+		check((at.basis.x).is_equal_approx(yawed.x), "Same yaw (%s): %s vs %s" % [up, at.basis.x, yawed.x])
+	# The hint floats above the magazine in the player's world, the game's turned-over world too.
+	var holder := Node3D.new()
+	root.add_child(holder)
+	var lying = VrManual.new()
+	holder.add_child(lying)
+	lying.setup(1)
+	for up in [Vector3.DOWN, Vector3.UP]:
+		lying.spawned_stage = ""
+		lying.owned = false
+		var at := VrManual.spot_transform(VrManual.SPOT_NATIVE, Transform3D.IDENTITY, up)
+		var eye: Vector3 = at.origin + up * 1.6 + Vector3(0.5, 0, 0.5)
+		lying.update_pickup(true, VrManual.SPAWN_STAGE, func() -> Transform3D: return at, eye, 1.0, 0.0, up)
+		var arrow: Vector3 = lying._arrow.global_transform.origin
+		check((arrow - at.origin).dot(up) > 0.1, "Hint arrow above the floor point (up %s): %.3f m" % [up, (arrow - at.origin).dot(up)])
+		check(lying._hint.global_transform.basis.y.normalized().dot(up) > 0.999, "Hint upright in the player's world (up %s)" % up)
+	holder.free()
 
 ## Both hands on the magazine (Alisson 2026-12-19): GRIP always takes it, also with both hands,
 ## the left glove at the left side and the right at the right side; letting go of either leaves it
@@ -304,30 +337,23 @@ func run_two_hands() -> void:
 	VrGrips._grips = {VrManual.KEY: {"kind": "item", "poses": {"closed": closed_left, "closed_right": closed_right}}}
 	VrGrips.version += 1
 	var manual = VrManual.new()
-	manual.spread = 0
-	check(manual.two_hand_grip("left") == manual.grip("left") and VrGrips.hand(manual.two_hand_grip("left")).is_equal_approx(VrGrips.hand(closed_left)), "Closed, both hands: the left hand at the spine (closed)")
-	check(VrGrips.hand(manual.two_hand_grip("right")).is_equal_approx(VrGrips.hand(closed_right)), "Closed, both hands: the right hand at the right edge (closed_right)")
-	manual.spread = 3
-	check(VrGrips.hand(manual.two_hand_grip("right")).is_equal_approx(VrGrips.hand(closed_right)), "Open, both hands: the right hand stays at the right edge")
-	var open_left: Dictionary = manual.two_hand_grip("left")
-	var mirror := Transform3D(Basis(Quaternion(-0.1, -0.02, -0.016, 0.99).normalized()), Vector3(-0.25, -0.05, 0.06))
-	check(VrGrips.hand(open_left).is_equal_approx(mirror), "Open, both hands, no open_left: the right edge pose mirrored across the spine (%s)" % [VrGrips.hand(open_left)])
-	check(VrGrips.fingers(open_left, "left") == VrGrips.fingers(closed_left, "left"), "The default open_left keeps the left hand's closed fingers")
-	check(VrGrips.hand(manual.grip("left")).is_equal_approx(VrGrips.hand(closed_left)), "One hand, open: the left hand keeps its single pose")
-	# Mid-turn of the cover the pose does not jump: it changes once the cover has opened / closed.
-	manual.spread = 0
-	manual.turn = {"part": "Front", "direction": 1, "from": 0.0, "angle": 120.0, "held": true, "target": 0.0}
-	check(VrGrips.hand(manual.two_hand_grip("left")).is_equal_approx(VrGrips.hand(closed_left)), "Opening the cover (not finished): the left hand stays at the spine")
+	check(not manual.has_method("two_hand_grip") and not manual.has_method("default_open_left") and not "OPEN_LEFT" in (VrManual as Script).get_script_constant_map(),
+		"No pose of its own for two hands (open_left is gone)")
+	# Each hand on its own pose, closed, open or mid-turn: the hands never move on the magazine.
+	var states := [[0, {}], [3, {}], [0, {"part": "Front", "direction": 1, "from": 0.0, "angle": 120.0, "held": true, "target": 0.0}],
+		[1, {"part": "Front", "direction": -1, "from": 180.0, "angle": 60.0, "held": true, "target": 180.0}],
+		[2, {"part": "Leaf", "direction": 1, "from": 0.0, "angle": 90.0, "held": true, "target": 0.0}]]
+	for state in states:
+		manual.spread = state[0]
+		manual.turn = state[1]
+		check(VrGrips.hand(manual.grip("left")).is_equal_approx(VrGrips.hand(closed_left)), "Spread %d %s: the left hand on closed" % state)
+		check(VrGrips.hand(manual.grip("right")).is_equal_approx(VrGrips.hand(closed_right)), "Spread %d %s: the right hand on closed_right" % state)
 	manual.turn = {}
-	manual.spread = 1
-	manual.turn = {"part": "Front", "direction": -1, "from": 180.0, "angle": 60.0, "held": true, "target": 180.0}
-	check(VrGrips.hand(manual.two_hand_grip("left")).is_equal_approx(mirror), "Closing the cover (not finished): the left hand stays at the left edge")
-	manual.turn = {}
-	# An open_left made in the grip editor wins.
-	var edited := {"hand": "left", "p": [-0.2, 0.0, 0.0], "q": [0, 0, 0, 1], "fingers": {}}
-	VrGrips._grips[VrManual.KEY].poses["open_left"] = edited
+	# Even an old open_left left in vr_grips.json is never used.
+	VrGrips._grips[VrManual.KEY].poses["open_left"] = {"hand": "left", "p": [-0.2, 0.0, 0.0], "q": [0, 0, 0, 1], "fingers": {}}
 	VrGrips.version += 1
-	check(manual.two_hand_grip("left") == edited, "The editor's open_left pose is used")
+	manual.spread = 3
+	check(VrGrips.hand(manual.grip("left")).is_equal_approx(VrGrips.hand(closed_left)), "An old open_left pose is ignored")
 	manual.free()
 	VrGrips._grips = saved_grips
 	VrGrips.version += 1
@@ -363,10 +389,12 @@ func run_inventory_two_hands(inventory: Node, left: XRController3D, right: XRCon
 	check(inventory._manual_hand() == "left", "The left hand holds the manual")
 	inventory.hands.left.grip = true
 	frame.call(true, false, false, false)
+	var seated: Transform3D = (inventory.hand_views.left as Node3D).transform
 	put.call("right", Vector3(0.2, 0.012, 0.0))
 	frame.call(true, false, true, false)
+	check((inventory.hand_views.left as Node3D).transform.is_equal_approx(seated), "The other hand joining does not move the magazine in the holding hand")
 	check(inventory.hands.right.state == "support" and inventory._manual_hand() == "left", "GRIP with the other hand on it: both hands hold it (%s)" % inventory.hands.right.state)
-	check(inventory._manual_grip("left") == manual.two_hand_grip("left"), "The holding hand is on its two-hand pose")
+	check(inventory._manual_grip("left") == manual.grip("left"), "The holding hand stays on its own pose with both hands")
 	frame.call(true, false, true, false)
 	check(inventory.hands.right.state == "support", "Both keep holding it while both grips stay closed")
 	# The right hand (helping) turns the cover with the trigger, then comes back to its side.

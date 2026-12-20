@@ -43,8 +43,7 @@ const POSE_NAMES = { primary: 'Empunhadura', trigger: 'Gatilho puxado', secondar
 	right: 'Mão direita', left: 'Mão esquerda', pin: 'Pino', remote: 'Detonador',
 	primary_left: 'Empunhadura (esq.)', trigger_left: 'Gatilho (esq.)', secondary_right: 'Apoio (dir.)', slide_right: 'Ferrolho (dir.)',
 	magazine_right: 'Carregador (dir.)', pin_right: 'Pino (dir.)', remote_right: 'Detonador (dir.)',
-	closed: 'Segurando', closed_right: 'Segurando (dir.)', pinch: 'Pinça (virar folha)', pinch_left: 'Pinça (esq.)',
-	open_left: 'Aberta, mão esquerda (duas mãos)' };
+	closed: 'Segurando', closed_right: 'Segurando (dir.)', pinch: 'Pinça (virar folha)', pinch_left: 'Pinça (esq.)' };
 // Main gun hand poses (the gun hangs on the controller's aim pose): right, and the gun's own
 // left-hand grip used when the left hand is the main one (hand swap in the game).
 const MAIN_POSES = { primary: 'right', trigger: 'right', primary_left: 'left', trigger_left: 'left' };
@@ -59,17 +58,8 @@ const SWAPPED = { weapon: { primary: 'primary_left', trigger: 'trigger_left', se
 // Field manual preview state (the hand pose is the same in all of them): closed, open, page turning.
 const MANUAL_VIEWS = { closed: ['Fechada', {}], open: ['Aberta', { Front: 180 }], turning: ['Folheando', { Front: 180, Leaf: 90 }] };
 let manualView = 'closed';
-// The field manual held with both hands and open: the left hand on the open magazine's left edge.
-// Without one in vr_grips.json the game (vr_manual.gd default_open_left) uses the mirror of
-// "closed_right" across the spine with the left "closed" fingers: the editor starts from that.
-function addOpenLeft(grip) {
-	if (!grip || !grip.regions || !grip.poses || grip.poses.open_left || !grip.poses.closed_right) return;
-	const edge = grip.poses.closed_right, closed = grip.poses.closed || {};
-	grip.poses.open_left = { p: [round6(-edge.p[0]), edge.p[1], edge.p[2]], q: [edge.q[0], round6(-edge.q[1]), round6(-edge.q[2]), edge.q[3]],
-		hand: 'left', fingers: JSON.parse(JSON.stringify(closed.fingers || {})), turns: {} };
-}
-// The preview state for a pose: open_left is always on the open magazine.
-const manualViewFor = (name) => (name === 'open_left' ? 'open' : manualView);
+// The preview state for a pose (one pose per hand for every state of the magazine).
+const manualViewFor = () => manualView;
 // Page surfaces of the field manual: plain paper here (the game puts the page images on them).
 const PAGE_MESHES = new Set(['CoverArt', 'BackArt', 'PageLeft', 'PageRight', 'LeafFront', 'LeafBack']);
 const AXES = { '+X': [1, 0, 0], '-X': [-1, 0, 0], '+Y': [0, 1, 0], '-Y': [0, -1, 0], '+Z': [0, 0, 1], '-Z': [0, 0, -1] };
@@ -604,10 +594,6 @@ function otherPose() {
 			return active.hand === 'right' ? grip.poses.secondary : swappedPose(grip, 'secondary', 'right');
 		}
 		return active.hand === 'left' ? grip.poses.primary : swappedPose(grip, 'primary', 'left');
-	}
-	if (grip.regions && current.pose === 'open_left') {
-		// Field manual open in both hands: the right hand stays at the right edge.
-		return swappedPose(grip, 'closed', 'right');
 	}
 	if (grip.regions && current.pose.startsWith('pinch')) {
 		// Field manual: the turning hand's pinch beside the other hand holding the magazine.
@@ -1377,7 +1363,6 @@ $('import').onchange = async (event) => {
 	const imported = JSON.parse(await file.text());
 	if (!imported.grips) { status('Arquivo sem "grips".'); return; }
 	data = imported;
-	for (const key in data.grips) addOpenLeft(data.grips[key]);
 	buildList();
 	await select(Object.keys(data.grips)[0]);
 	setDirty();
@@ -2155,7 +2140,6 @@ async function start() {
 		ghosts[side] = await loadGlove(side, true);
 	}
 	await loadWatch();
-	for (const key in data.grips) addOpenLeft(data.grips[key]);
 	lockWeaponHands();
 	buildList();
 	await select(Object.keys(data.grips)[0]);
