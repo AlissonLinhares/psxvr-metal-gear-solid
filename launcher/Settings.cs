@@ -43,6 +43,22 @@ namespace ReIntegral
         public string VrRecordFolder = "";
         public bool AllWeapons;
         public string Stage = StageList.Normal;
+        // VR tab, "Gameplay": Nostalgic Experience (original gameplay) or Modern VR Experience.
+        // The six Modern options are kept while Nostalgic is chosen, but only apply in Modern
+        // (GameLaunch.ExperienceEnvironment).
+        public string VrExperience = NostalgicExperience;
+        public bool ModernHeadshot = true;
+        public bool ModernNoDamageCooldown = true;
+        public bool ModernEnemyRange = true;
+        public bool ModernHearing = true;
+        public bool ModernCameraAlert = true;
+        public bool ModernCameraAnyFirearm = true;
+
+        public const string NostalgicExperience = "nostalgic", ModernExperience = "modern";
+
+        /// <summary>True only for "modern"; any other saved value plays the original game.</summary>
+        [XmlIgnore]
+        public bool IsModernExperience { get { return VrExperience == ModernExperience; } }
 
         // The launcher always plays in VR with physical lenses, and never in widescreen or
         // fullscreen: these are not read from its window. Tools and tests set them directly.

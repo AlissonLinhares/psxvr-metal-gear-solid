@@ -1,0 +1,67 @@
+--- a/source/enemy/think.c
++++ b/source/enemy/think.c
+@@ -1,6 +1,7 @@
+ #include "enemy.h"
+ #ifdef MGS_NATIVE
+ #include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
++#include "mgs_modern_hearing.h" /* Modern VR: unsuppressed shots heard in the whole level */
+ #else
+ #define MgsEnemyRange( dis ) ( dis )
+ #endif
+@@ -57,6 +58,17 @@
+ extern void CleanAsiato(void);
+ extern char NearAsiato(void);
+ 
++/*
++ * The noise power the guard reacts to. Modern VR, sensitive hearing (mgs_modern_hearing.h): an
++ * unsuppressed shot or an explosion is investigated like a footstep (power 100: "?", walk to the
++ * spot) instead of rushed to. Otherwise, and in the original, the noise's own power.
++ */
++#ifdef MGS_NATIVE
++#define HeardNoisePower() MGS_NOISE_REACT_POWER()
++#else
++#define HeardNoisePower() GM_NoisePower
++#endif
++
+ int s00a_command_800CA898( WatcherWork* work, HZD_ZON* zone )
+ {
+     int i;
+@@ -540,7 +552,7 @@
+ 
+ void s00a_command_800CB504( WatcherWork* work )
+ {
+-    switch( GM_NoisePower )
++    switch( HeardNoisePower() )
+     {
+     case 5:
+         work->think2 = 1;
+@@ -1992,7 +2004,7 @@
+            {
+                think_reset2( work );
+            }
+-           if ( ( work->field_BA1 & 1 ) && ( GM_NoisePower == 200 || GM_NoisePower == 255 ) )
++           if ( ( work->field_BA1 & 1 ) && ( HeardNoisePower() == 200 || HeardNoisePower() == 255 ) )
+            {
+                 think_noise_inline( work );
+            }
+@@ -2125,9 +2137,9 @@
+ 
+     if ( work->field_BA1 & 1 )
+     {
+-        if ( (GM_NoisePower != 100) )
++        if ( (HeardNoisePower() != 100) )
+         {
+-            if ( GM_NoisePower == 255 )
++            if ( HeardNoisePower() == 255 )
+             {
+                 think_noise_inline( work );
+                 return;
+@@ -2240,7 +2252,7 @@
+     }
+     else if ( work->field_BA1 & 1 )
+     {
+-        if ( GM_NoisePower == 200 || GM_NoisePower == 255 )
++        if ( HeardNoisePower() == 200 || HeardNoisePower() == 255 )
+         {
+             think_noise_inline( work );
+         }

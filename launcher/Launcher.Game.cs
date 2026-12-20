@@ -91,8 +91,10 @@ namespace ReIntegral
             log.WriteLine("RE:INTEGRAL " + BuildInfo.Version + " (" + BuildInfo.Commit + ")");
             log.WriteLine("Renderer " + activeRenderer.Id + " " + activeRenderer.Version + " — " + activeRenderer.Executable);
             log.WriteLine(activeArguments);
+            log.WriteLine(GameLaunch.ExperienceSummary(activeSettings));
             game = new Process { StartInfo = GameLaunch.StartInfo(activeRenderer.Executable, activeArguments, dataDirectory) };
             game.StartInfo.EnvironmentVariables["REI_CODEC_TURBO"] = "0";
+            GameLaunch.ConfigureExperience(game.StartInfo, activeSettings);
             if (godot != null) godot.Configure(game.StartInfo);
             game.OutputDataReceived += WriteLog;
             game.ErrorDataReceived += WriteLog;

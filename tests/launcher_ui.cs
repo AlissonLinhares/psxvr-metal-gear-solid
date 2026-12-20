@@ -95,8 +95,15 @@ internal static class LauncherUiTest
             var buttons = All(launcher).OfType<Button>().Select(button => button.Text).ToList();
             Require(buttons.Distinct().OrderBy(text => text).SequenceEqual(new[] { "Browse…", "Play" }), "Unexpected buttons: " + String.Join(", ", buttons));
             Require(All(launcher).OfType<CheckBox>().Select(box => box.Text).OrderBy(text => text, StringComparer.Ordinal).SequenceEqual(new[] {
-                "All Weapons and Items", "Record gameplay", "Record my voice too", "Room-scale: Snake follows you when you step physically" }),
-                "Unexpected checkboxes");
+                "All Weapons and Items", "Cameras can be destroyed with any firearm", "Destroyed cameras make guards investigate",
+                "Headshots (enemies only)",
+                "Longer vision and attack range for soldiers and cameras, and Metal Gear's range for all enemies. The radar stays the same.",
+                "No damage cooldown (enemies only)", "Record gameplay", "Record my voice too",
+                "Room-scale: Snake follows you when you step physically",
+                "Soldiers are more sensitive to noise: living enemies hear unsuppressed firearms anywhere in the level." }
+                .OrderBy(text => text, StringComparer.Ordinal)), "Unexpected checkboxes");
+            Require(All(launcher).OfType<RadioButton>().Select(box => box.Text).SequenceEqual(new[] {
+                "Nostalgic Experience", "Modern VR Experience" }), "Unexpected experience choices");
             var height = All(launcher).OfType<TrackBar>().Single();
             Require(height.Minimum == -50 && height.Maximum == 50 && height.Value == 12, "Height slider range or saved value is wrong");
             Require(All(launcher).OfType<Label>().Any(label => label.Text == "Height adjustment: +12 cm"), "The height value is not shown");
@@ -122,9 +129,57 @@ internal static class LauncherUiTest
             folder.Text = GameLaunch.DefaultRecordFolder();
             Require(Field<CheckBox>(launcher, "recordVoice").Enabled, "Voice cannot be recorded with the video");
 
+            CheckExperience(launcher, settings, directory);
             CheckLayout(tabs, pictures, launcher);
             launcher.Close();
         }
+        using (var launcher = Open(directory)) // The choice saved by CheckExperience comes back.
+        {
+            Require(Field<RadioButton>(launcher, "modernExperience").Checked && !Field<RadioButton>(launcher, "nostalgicExperience").Checked,
+                "The saved Modern VR Experience was not restored");
+            Require(!Field<CheckBox>(launcher, "modernHearing").Checked && Field<CheckBox>(launcher, "modernHeadshot").Checked &&
+                Field<CheckBox>(launcher, "modernHearing").Enabled, "The saved Modern options were not restored");
+            launcher.Close();
+        }
+    }
+
+    private static readonly string[] ModernFields = { "modernHeadshot", "modernNoDamageCooldown", "modernEnemyRange",
+        "modernHearing", "modernCameraAlert", "modernCameraAnyFirearm" };
+
+    /* Only one experience can be chosen; the Modern options apply, and can be changed, only in Modern. */
+    private static void CheckExperience(Launcher launcher, Settings old, string directory)
+    {
+        var nostalgic = Field<RadioButton>(launcher, "nostalgicExperience");
+        var modern = Field<RadioButton>(launcher, "modernExperience");
+        var options = ModernFields.Select(name => Field<CheckBox>(launcher, name)).ToArray();
+        Require(!old.IsModernExperience && nostalgic.Checked && !modern.Checked, "A profile without a choice must start in Nostalgic");
+        Require(options.All(option => option.Checked && !option.Enabled), "Modern options must default on, greyed out in Nostalgic");
+        Require(GameLaunch.ExperienceEnvironment(old).Values.Count(value => value == "1") == 0, "Nostalgic passed a Modern switch");
+
+        modern.Checked = true;
+        Require(!nostalgic.Checked, "Both experiences are chosen at once");
+        Require(options.All(option => option.Enabled), "Modern options stay greyed out in Modern");
+        var settings = Read(launcher);
+        Require(settings.VrExperience == "modern" && settings.ModernHeadshot && settings.ModernNoDamageCooldown && settings.ModernEnemyRange &&
+            settings.ModernHearing && settings.ModernCameraAlert && settings.ModernCameraAnyFirearm, "Modern was not read from the window");
+        for (int i = 0; i < options.Length; ++i)
+        {
+            options[i].Checked = false;
+            var environment = GameLaunch.ExperienceEnvironment(Read(launcher));
+            Require(environment.Values.Count(value => value == "1") == options.Length - 1 - i, "Unticking " + ModernFields[i] + " did nothing");
+        }
+        foreach (var option in options) option.Checked = true;
+
+        nostalgic.Checked = true;
+        Require(!modern.Checked && options.All(option => !option.Enabled && option.Checked), "Nostalgic must keep the Modern options, greyed out");
+        settings = Read(launcher);
+        Require(settings.VrExperience == "nostalgic" && settings.ModernHearing, "Nostalgic was not read from the window");
+        Require(GameLaunch.ExperienceEnvironment(settings).Values.Count(value => value == "1") == 0, "Nostalgic passed a Modern switch");
+
+        modern.Checked = true;
+        Field<CheckBox>(launcher, "modernHearing").Checked = false;
+        settings = Read(launcher);
+        settings.Save(Path.Combine(directory, "settings.xml"));
     }
 
     /* Nothing may overlap or run past its tab. */
@@ -142,6 +197,14 @@ internal static class LauncherUiTest
                     Require(page.ClientRectangle.Contains(control.Bounds), control.Text + " runs past the tab " + page.Text);
                     foreach (var other in controls)
                         Require(other == control || !other.Bounds.IntersectsWith(control.Bounds), control.Text + " overlaps " + other.Text);
+                    if (!(control is GroupBox)) continue;
+                    var inside = control.Controls.Cast<Control>().ToList();
+                    foreach (var child in inside)
+                    {
+                        Require(control.DisplayRectangle.Contains(child.Bounds), child.Text + " runs past " + control.Text);
+                        foreach (var other in inside)
+                            Require(other == child || !other.Bounds.IntersectsWith(child.Bounds), child.Text + " overlaps " + other.Text);
+                    }
                 }
                 if (pictures == null) continue;
                 window.DrawToBitmap(picture, new Rectangle(Point.Empty, window.Size));

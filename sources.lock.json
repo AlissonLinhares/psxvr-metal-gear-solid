@@ -225,7 +225,14 @@
         "patches/mgs-vr-dual-wield.patch",
         "patches/mgs-vr-m60.patch",
         "patches/mgs-mantis-one-port.patch",
-        "patches/mgs-vr-body-block.patch"
+        "patches/mgs-vr-body-block.patch",
+        "patches/mgs-vr-modern-hearing.patch",
+        "patches/mgs-vr-camera-firearms.patch",
+        "patches/mgs-vr-camera-alerts.patch",
+        "patches/mgs-modern-enemy-range.patch",
+        "patches/mgs-vr-headshot.patch",
+        "patches/mgs-vr-modern-damage.patch",
+        "patches/mgs-vr-modern-hearing-investigate.patch"
       ]
     },
     {

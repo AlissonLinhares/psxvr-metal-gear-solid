@@ -51,7 +51,7 @@ add_library(mgs_chdr STATIC src/mgs_chd.c vendor/libchdr/unity.c)
 target_include_directories(mgs_chdr PRIVATE include vendor/libchdr/include)
 target_compile_definitions(mgs_chdr PRIVATE WANT_RAW_DATA_SECTOR=1 WANT_SUBCODE=1 VERIFY_BLOCK_CRC=1 _CRT_SECURE_NO_WARNINGS)
 set_source_files_properties(vendor/libchdr/unity.c PROPERTIES COMPILE_OPTIONS "-w")
-add_library(mgs_game STATIC ${MGS_SOURCES} src/mgs_first_person.c src/mgs_vr.c)
+add_library(mgs_game STATIC ${MGS_SOURCES} src/mgs_first_person.c src/mgs_vr.c src/mgs_vr_experience.c src/mgs_modern_hearing.c src/mgs_camera_damage.c src/mgs_camera_alert.c src/mgs_enemy_range.c src/mgs_vr_headshot.c src/mgs_modern_damage.c)
 target_include_directories(mgs_game BEFORE PRIVATE include "${MGS_NATIVE_ROOT}" "${MGS_NATIVE_ROOT}/include")
 target_link_libraries(mgs_game PUBLIC psyz mgs_chdr)
 target_compile_definitions(mgs_game PRIVATE INTEGRAL MGS_NATIVE _CRT_SECURE_NO_WARNINGS)
@@ -520,7 +520,8 @@ if(BUILD_TESTING)
     target_compile_definitions(mgs_vr_cinema_test PRIVATE __psyz MGS_NATIVE INTEGRAL)
     target_compile_options(mgs_vr_cinema_test PRIVATE -UNDEBUG)
     add_test(NAME mgs_vr_cinema_test COMMAND mgs_vr_cinema_test)
-    add_executable(mgs_vr_body_block_test tests/mgs_vr_body_block_test.c src/mgs_vr.c)
+    add_executable(mgs_vr_body_block_test tests/mgs_vr_body_block_test.c src/mgs_vr.c
+        src/mgs_vr_headshot.c src/mgs_vr_experience.c)
     target_include_directories(mgs_vr_body_block_test PRIVATE
         include vendor/mgs/source vendor/mgs/source/include vendor/psyz/psyz/include)
     target_compile_definitions(mgs_vr_body_block_test PRIVATE __psyz MGS_NATIVE INTEGRAL)
@@ -618,6 +619,67 @@ if(BUILD_TESTING)
     add_test(NAME mgs_vr_m60_test COMMAND mgs_vr_m60_test)
     add_test(NAME mgs_vr_m60_wiring_test COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vr_m60_wiring.py")
+    # Launcher "Modern VR Experience" switches (environment variables, see mgs_vr_experience.h).
+    add_executable(mgs_vr_experience_test tests/mgs_vr_experience_test.c src/mgs_vr_experience.c)
+    target_include_directories(mgs_vr_experience_test PRIVATE include)
+    target_compile_options(mgs_vr_experience_test PRIVATE -UNDEBUG)
+    add_test(NAME mgs_vr_experience_test COMMAND mgs_vr_experience_test)
+    # Modern VR "No damage cooldown (enemies only)" (mgs_modern_damage.h).
+    add_executable(mgs_modern_damage_test tests/mgs_modern_damage_test.c src/mgs_modern_damage.c src/mgs_vr_experience.c)
+    target_include_directories(mgs_modern_damage_test PRIVATE include)
+    target_compile_options(mgs_modern_damage_test PRIVATE -UNDEBUG)
+    add_test(NAME mgs_modern_damage_test COMMAND mgs_modern_damage_test)
+    add_test(NAME mgs_vr_modern_damage_wiring_test COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vr_modern_damage_wiring.py")
+    # Modern VR: soldiers and cameras see and shoot farther (MGS_MODERN_ENEMY_RANGE).
+    add_executable(mgs_enemy_range_test tests/mgs_enemy_range_test.c src/mgs_enemy_range.c
+        src/mgs_vr_experience.c)
+    target_include_directories(mgs_enemy_range_test PRIVATE include)
+    target_compile_options(mgs_enemy_range_test PRIVATE -UNDEBUG)
+    add_test(NAME mgs_enemy_range_test COMMAND mgs_enemy_range_test)
+    add_test(NAME mgs_modern_enemy_range_wiring_test COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_modern_enemy_range_wiring.py")
+    # Modern VR "Destroyed cameras trigger alerts" (include/mgs_camera_alert.h).
+    add_executable(mgs_camera_alert_test tests/mgs_camera_alert_test.c src/mgs_camera_alert.c src/mgs_vr_experience.c)
+    target_include_directories(mgs_camera_alert_test PRIVATE include)
+    target_compile_options(mgs_camera_alert_test PRIVATE -UNDEBUG)
+    add_test(NAME mgs_camera_alert_test COMMAND mgs_camera_alert_test)
+    add_test(NAME mgs_camera_alert_wiring_test COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vr_camera_alerts_wiring.py")
+    # Modern VR "Cameras can be destroyed with any firearm" (mgs_camera_damage.h).
+    add_executable(mgs_camera_damage_test tests/mgs_camera_damage_test.c
+        src/mgs_camera_damage.c src/mgs_vr_experience.c)
+    target_include_directories(mgs_camera_damage_test PRIVATE include)
+    target_compile_options(mgs_camera_damage_test PRIVATE -UNDEBUG)
+    add_test(NAME mgs_camera_damage_test COMMAND mgs_camera_damage_test)
+    add_test(NAME mgs_camera_firearms_wiring_test COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vr_camera_firearms_wiring.py")
+    # Modern VR "Head shot (enemies only)" (include/mgs_vr_headshot.h, game/target.c).
+    add_executable(mgs_vr_headshot_test tests/mgs_vr_headshot_test.c
+        src/mgs_vr_headshot.c src/mgs_vr_experience.c)
+    target_include_directories(mgs_vr_headshot_test PRIVATE
+        include vendor/mgs/source vendor/mgs/source/include vendor/psyz/psyz/include)
+    target_compile_definitions(mgs_vr_headshot_test PRIVATE __psyz MGS_NATIVE INTEGRAL)
+    target_compile_options(mgs_vr_headshot_test PRIVATE -UNDEBUG)
+    add_test(NAME mgs_vr_headshot_test COMMAND mgs_vr_headshot_test)
+    add_test(NAME mgs_vr_headshot_wiring_test COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vr_headshot_wiring.py")
+    # Modern VR "soldiers more sensitive to noise" (mgs_modern_hearing.h).
+    add_executable(mgs_modern_hearing_test tests/mgs_modern_hearing_test.c src/mgs_modern_hearing.c src/mgs_vr_experience.c)
+    target_include_directories(mgs_modern_hearing_test PRIVATE include)
+    target_compile_options(mgs_modern_hearing_test PRIVATE -UNDEBUG)
+    add_test(NAME mgs_modern_hearing_test COMMAND mgs_modern_hearing_test)
+    add_test(NAME mgs_vr_modern_hearing_wiring_test COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vr_modern_hearing_wiring.py")
+    # Nostalgic Experience (and every unticked Modern option) = original game, all six options.
+    add_executable(mgs_vr_nostalgic_test tests/mgs_vr_nostalgic_test.c src/mgs_vr_experience.c
+        src/mgs_vr_headshot.c src/mgs_modern_damage.c src/mgs_enemy_range.c src/mgs_modern_hearing.c
+        src/mgs_camera_alert.c src/mgs_camera_damage.c)
+    target_include_directories(mgs_vr_nostalgic_test PRIVATE include)
+    target_compile_options(mgs_vr_nostalgic_test PRIVATE -UNDEBUG)
+    add_test(NAME mgs_vr_nostalgic_test COMMAND mgs_vr_nostalgic_test)
+    add_test(NAME mgs_vr_nostalgic_wiring_test COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vr_nostalgic_wiring.py")
     add_executable(mgs_input_log_test tests/mgs_input_log_test.c src/mgs_input_log.c)
     target_include_directories(mgs_input_log_test PRIVATE include)
     target_compile_options(mgs_input_log_test PRIVATE -UNDEBUG)
@@ -848,7 +910,7 @@ if(BUILD_TESTING)
     add_executable(mgs_snake18_state_test tests/mgs_snake18_state_test.c)
     add_executable(mgs_snake18_target_test tests/mgs_snake18_target_test.c)
     add_executable(mgs_snake18_wall_test tests/mgs_snake18_wall_test.c)
-    add_executable(mgs_s19_action_test tests/mgs_s19_action_test.c)
+    add_executable(mgs_s19_action_test tests/mgs_s19_action_test.c src/mgs_modern_damage.c src/mgs_vr_experience.c)
     add_executable(mgs_s19_commander_test tests/mgs_s19_commander_test.c)
     add_executable(mgs_s19_timer_test tests/mgs_s19_timer_test.c)
     add_executable(mgs_s19_footprint_test tests/mgs_s19_footprint_test.c)
@@ -1005,6 +1067,7 @@ if(BUILD_TESTING)
         add_test(NAME mgs_s14_${part}_test COMMAND mgs_s14_${part}_test)
         set_tests_properties(mgs_s14_${part}_test PROPERTIES TIMEOUT 15)
     endforeach()
+    target_sources(mgs_s14_action_test PRIVATE src/mgs_modern_damage.c src/mgs_vr_experience.c)
     execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/prepare_mantis_test.py"
         --output "${CMAKE_CURRENT_BINARY_DIR}/mantis_helpers.inc" RESULT_VARIABLE mantis_test_result)
     if(NOT mantis_test_result EQUAL 0)

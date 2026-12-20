@@ -1,0 +1,263 @@
+--- a/source/animal/zako11a/think.c
++++ b/source/animal/zako11a/think.c
+@@ -125,6 +125,9 @@
+     GM_SetPowerTarget( trg, POWER_DECREASE, -1, life, faint, &TargetForce );
+     GM_SetCaptureTarget( trg, -1, faint, NULL, NULL );
+     GM_SetC4Target( trg, &work->body.objs->objs[ 1 ].world );
++#ifdef MGS_NATIVE
++    GM_SetHeadTarget(trg, &work->body.objs->objs[6].world); /* Modern VR head shot */
++#endif
+ 
+     attack = &work->attack;
+     GM_SetTarget( attack, TARGET_POWER, 1, &AttackSize );
+--- a/source/animal/zako11a/zako11a.c
++++ b/source/animal/zako11a/zako11a.c
+@@ -199,6 +199,9 @@
+     GM_SetPowerTarget( trg, POWER_DECREASE, -1, life, faint, &ZAKO11A_TARGET_FORCE );
+     GM_SetCaptureTarget( trg, -1, faint, NULL, NULL );
+     GM_SetC4Target( trg, &work->body.objs->objs[ 1 ].world );
++#ifdef MGS_NATIVE
++    GM_SetHeadTarget(trg, &work->body.objs->objs[6].world); /* Modern VR head shot */
++#endif
+ 
+     trg2 = &work->attack;
+     GM_SetTarget( trg2, TARGET_POWER, PLAYER_SIDE, &ZAKO11A_ATTACK_SIZE );
+--- a/source/animal/zako11e/zako11e.c
++++ b/source/animal/zako11e/zako11e.c
+@@ -178,6 +178,9 @@
+     GM_SetCaptureTarget( target, -1, faint, NULL, NULL);
+ 
+     GM_SetC4Target( target, &( work->body.objs->objs[1].world ) );
++#ifdef MGS_NATIVE
++    GM_SetHeadTarget(target, &work->body.objs->objs[6].world); /* Modern VR head shot */
++#endif
+ 
+     work->local_data = work->param_life;
+     target2 = &work->field_904;
+--- a/source/animal/zako11f/zako11f.c
++++ b/source/animal/zako11f/zako11f.c
+@@ -158,6 +158,9 @@
+     GM_SetCaptureTarget( target, -1, faint, NULL, NULL);
+ 
+     GM_SetC4Target( target, &( work->body.objs->objs[1].world ) );
++#ifdef MGS_NATIVE
++    GM_SetHeadTarget(target, &work->body.objs->objs[6].world); /* Modern VR head shot */
++#endif
+ 
+     target2 = &work->field_904;
+     GM_SetTarget( target2, TARGET_POWER, PLAYER_SIDE, &ZAKO11F_ATTACK_SIZE_800C366C );
+--- a/source/enemy/check.c
++++ b/source/enemy/check.c
+@@ -178,6 +178,9 @@
+     GM_SetCaptureTarget( target, -1, faint, NULL, NULL);
+ 
+     GM_SetC4Target( target, &( work->body.objs->objs[1].world ) );
++#ifdef MGS_NATIVE
++    GM_SetHeadTarget(target, &work->body.objs->objs[6].world); /* Modern VR head shot */
++#endif
+ 
+     target2 = &work->field_904;
+     GM_SetTarget( target2, TARGET_POWER, PLAYER_SIDE, &ENEMY_ATTACK_SIZE );
+--- a/source/enemy/watcher.c
++++ b/source/enemy/watcher.c
+@@ -254,6 +254,9 @@
+     GM_SetCaptureTarget( target, -1, faint, NULL, NULL);
+ 
+     GM_SetC4Target( target, &( work->body.objs->objs[1].world ) );
++#ifdef MGS_NATIVE
++    GM_SetHeadTarget(target, &work->body.objs->objs[6].world); /* Modern VR head shot */
++#endif
+ 
+     target2 = &work->field_904;
+     GM_SetTarget( target2, TARGET_POWER, PLAYER_SIDE, &ENEMY_ATTACK_SIZE );
+--- a/source/game/g_extern.h
++++ b/source/game/g_extern.h
+@@ -196,6 +196,11 @@
+ void    GM_SetCaptureTarget(TARGET *target, int a_mode, int faint, int *a4, SVECTOR *a5);
+ void    GM_SetPowerTarget(TARGET *target, int p_mode, int a_mode, int vital, int faint, SVECTOR *force);
+ void    GM_SetC4Target(TARGET *target, MATRIX *body) ;
++#ifdef MGS_NATIVE
++/* Modern VR head shot: a guard's head part, and the player bullet being resolved (NULL after). */
++void    GM_SetHeadTarget(TARGET *target, MATRIX *head);
++void    GM_SetHeadshotBullet(TARGET *bullet, SVECTOR *dir);
++#endif
+ int     GM_OnlineTargetCheck(SVECTOR *from, SVECTOR *to, int map, SVECTOR *hit, int side);
+ int     GM_OnlineTargetCheckAny(SVECTOR *from, SVECTOR *to, int map, SVECTOR *hit);
+ void    GM_GetTargets(int *count, TARGET **targets);
+--- a/source/game/target.c
++++ b/source/game/target.c
+@@ -66,6 +66,49 @@
+ static int SECTION(".sbss") GM_StaleTargetCount;
+ 
+ #ifdef MGS_NATIVE
++#include "mgs_vr_experience.h"
++#include "mgs_vr_headshot.h"
++
++/* Modern VR head shot: the head part of each guard target, by slot, and the player bullet
++ * GM_PowerTarget is resolving with its travel direction. */
++static MATRIX *GM_TargetHeads[ TARGET_MAX ];
++static TARGET *GM_HeadshotBullet;
++static SVECTOR GM_HeadshotDir;
++
++void GM_SetHeadTarget(TARGET *target, MATRIX *head)
++{
++    unsigned slot = (unsigned)(target - GM_TargetDatas);
++
++    if (slot < TARGET_MAX)
++        GM_TargetHeads[slot] = head;
++}
++
++void GM_SetHeadshotBullet(TARGET *bullet, SVECTOR *dir)
++{
++    GM_HeadshotBullet = bullet;
++    if (dir)
++        GM_HeadshotDir = *dir;
++}
++
++static int HeadshotTarget(TARGET *iter, TARGET *shot, int enabled)
++{
++    unsigned slot = (unsigned)(iter - GM_TargetDatas);
++    MATRIX  *head = slot < TARGET_MAX ? GM_TargetHeads[slot] : NULL;
++    int      from[3], dir[3], at[3], hits = 0;
++
++    if (head && shot == GM_HeadshotBullet)
++    {
++        from[0] = shot->center.vx; from[1] = shot->center.vy; from[2] = shot->center.vz;
++        dir[0] = GM_HeadshotDir.vx; dir[1] = GM_HeadshotDir.vy; dir[2] = GM_HeadshotDir.vz;
++        at[0] = head->t[0]; at[1] = head->t[1]; at[2] = head->t[2];
++        hits = MgsHeadshotLineHitsHead(from, dir, at, MGS_HEADSHOT_RADIUS);
++    }
++    return MgsHeadshotLethal(enabled, shot == GM_HeadshotBullet && shot != NULL,
++                             head != NULL && iter->side == ENEMY_SIDE, hits);
++}
++#endif
++
++#ifdef MGS_NATIVE
+ /* VR: centres of grabbable targets (guards) within radius of a point, for hand contact. */
+ int GM_NativeCaptureTargets(SVECTOR *out, int max, SVECTOR *near, int radius)
+ {
+@@ -188,6 +231,15 @@
+ {
+     GM_TargetCount = 0;
+     GM_StaleTargetCount = 0;
++#ifdef MGS_NATIVE
++    {
++        int i;
++
++        for (i = 0; i < TARGET_MAX; i++)
++            GM_TargetHeads[i] = NULL;
++        GM_HeadshotBullet = NULL;
++    }
++#endif
+ }
+ 
+ TARGET *GM_AllocTarget(void)
+@@ -259,6 +311,9 @@
+             GM_StaleTargetCount++;
+         }
+         target->class = TARGET_STALE; // mark as a free slot
++#ifdef MGS_NATIVE
++        GM_SetHeadTarget(target, NULL);
++#endif
+     }
+ }
+ 
+@@ -450,6 +505,11 @@
+ 
+         hp2 = iter->vital;
+         iter->vital = UpdatePowerParam(iter->p_mode, hp2, hp);
++#ifdef MGS_NATIVE
++        /* Modern VR: a player bullet through a guard's head takes all his life at once. */
++        if (hp > 0 && iter->vital > 0 && HeadshotTarget(iter, target, MgsModern(MGS_MODERN_HEADSHOT)))
++            iter->vital = 0;
++#endif
+         hp = UpdatePowerParam(p_mode, hp, hp2);
+ 
+         iter->damage += hp2 - iter->vital;
+--- a/source/okajima/bullet.c
++++ b/source/okajima/bullet.c
+@@ -415,7 +415,14 @@
+     if (GM_OnlineTargetCheck(&work->pos, &vec, map->index, &vec, work->side))
+     {
+         GM_MoveTarget(&work->target, &vec);
++#ifdef MGS_NATIVE
++        /* Modern VR head shot: the target code needs the player's shot line through the hit. */
++        GM_SetHeadshotBullet(work->side == PLAYER_SIDE ? &work->target : NULL, &work->step);
++#endif
+         GM_PowerTarget(&work->target);
++#ifdef MGS_NATIVE
++        GM_SetHeadshotBullet(NULL, NULL);
++#endif
+         GV_DestroyActor(&work->actor);
+         return;
+     }
+--- a/source/overlays/s03d/animal/zako/zako.c
++++ b/source/overlays/s03d/animal/zako/zako.c
+@@ -273,6 +273,9 @@
+     GM_SetPowerTarget(t, 1, -1, b14, b16, (SVECTOR *)&s03d_dword_800C39B8);
+     GM_SetCaptureTarget(t, -1, b16, NULL, NULL);
+     GM_SetC4Target(t, &work->body.objs->objs[1].world);
++#ifdef MGS_NATIVE
++    GM_SetHeadTarget(t, &work->body.objs->objs[6].world); /* Modern VR head shot */
++#endif
+     GM_SetTarget(&work->field_900, 4, 1, (SVECTOR *)&s03d_dword_800C39C0);
+     GM_SetPowerTarget(&work->field_900, 7, 5, 0, 3, (SVECTOR *)&s03d_dword_800C39C8);
+ }
+@@ -630,6 +633,9 @@
+     GM_SetPowerTarget(t, 1, -1, b14, b16, (SVECTOR *)&s03d_dword_800C39B8);
+     GM_SetCaptureTarget(t, -1, b16, NULL, NULL);
+     GM_SetC4Target(t, &work->body.objs->objs[1].world);
++#ifdef MGS_NATIVE
++    GM_SetHeadTarget(t, &work->body.objs->objs[6].world); /* Modern VR head shot */
++#endif
+     GM_SetTarget(&work->field_900, 4, 1, (SVECTOR *)&s03d_dword_800C39C0);
+     GM_SetPowerTarget(&work->field_900, 7, 5, 0, 3, (SVECTOR *)&s03d_dword_800C39C8);
+ }
+--- a/source/overlays/s10a/animal/zako10/zako10.c
++++ b/source/overlays/s10a/animal/zako10/zako10.c
+@@ -153,6 +153,9 @@
+     GM_SetPowerTarget(trg, POWER_DECREASE, -1, life, faint, &Z10_TargetForce);
+     GM_SetCaptureTarget(trg, -1, faint, NULL, NULL);
+     GM_SetC4Target(trg, &work->body.objs->objs[1].world);
++#ifdef MGS_NATIVE
++    GM_SetHeadTarget(trg, &work->body.objs->objs[6].world); /* Modern VR head shot */
++#endif
+ 
+     trg2 = &work->attack;
+     GM_SetTarget(trg2, TARGET_POWER, PLAYER_SIDE, &Z10_AttackSize);
+--- a/source/overlays/s14e/animal/zako14/core.c
++++ b/source/overlays/s14e/animal/zako14/core.c
+@@ -124,6 +124,9 @@
+     GM_SetPowerTarget(trg, POWER_DECREASE, -1, life, faint, &ZAKO14_TARGET_FORCE);
+     GM_SetCaptureTarget(trg, -1, faint, NULL, NULL);
+     GM_SetC4Target(trg, &work->body.objs->objs[1].world);
++#ifdef MGS_NATIVE
++    GM_SetHeadTarget(trg, &work->body.objs->objs[6].world); /* Modern VR head shot */
++#endif
+     work->param.unknown = work->param.life;
+ 
+     trg2 = &work->attack;
+--- a/source/overlays/s19a/guard/core.c
++++ b/source/overlays/s19a/guard/core.c
+@@ -166,6 +166,9 @@
+     GM_SetPowerTarget(target, 1, -1, life, faint, &S19_TargetForce);
+     GM_SetCaptureTarget(target, -1, faint, NULL, NULL);
+     GM_SetC4Target(target, &work->body.objs->objs[1].world);
++#ifdef MGS_NATIVE
++    GM_SetHeadTarget(target, &work->body.objs->objs[6].world); /* Modern VR head shot */
++#endif
+     GM_SetTarget(&work->attack, 4, 1, &S19_AttackSize);
+     GM_SetPowerTarget(&work->attack, 7, 5, 0, 3, &S19_AttackForce);
+     GM_SetTarget(&work->touch, 128, 2, &S19_TouchSize);
+--- a/source/overlays/s19a/guard/damage.c
++++ b/source/overlays/s19a/guard/damage.c
+@@ -175,6 +175,9 @@
+     GM_SetPowerTarget(target, 1, -1, life, faint, &S19_TargetForce);
+     GM_SetCaptureTarget(target, -1, faint, NULL, NULL);
+     GM_SetC4Target(target, &work->body.objs->objs[1].world);
++#ifdef MGS_NATIVE
++    GM_SetHeadTarget(target, &work->body.objs->objs[6].world); /* Modern VR head shot */
++#endif
+     GM_SetTarget(&work->attack, 4, 1, &S19_AttackSize);
+     GM_SetPowerTarget(&work->attack, 7, 5, 0, 3, &S19_AttackForce);
+     GM_SetTarget(&work->touch, 128, 2, &S19_TouchSize);

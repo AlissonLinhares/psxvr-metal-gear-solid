@@ -1,0 +1,101 @@
+diff --git a/source/enemy/camera.c b/source/enemy/camera.c
+index d41ff5b..53d8ebe 100644
+--- a/source/enemy/camera.c
++++ b/source/enemy/camera.c
+@@ -15,6 +15,12 @@
+ #include "strcode.h"
+ 
+ #include "takabe/spark2.h"      // for NewSpark2_800CA714
++#ifdef MGS_NATIVE
++#include "mgs_camera_damage.h"
++#define CameraTakesHit(target) MgsCameraTakesHit((target)->a_mode, (target)->weapon)
++#else
++#define CameraTakesHit(target) ((target)->a_mode == 2)
++#endif
+ 
+ typedef struct _Work
+ {
+@@ -777,7 +783,7 @@ void CameraAct_800D5F64(Work *work)
+         GM_MoveTarget(target, &ctrl->mov);
+         if (target->damaged & TARGET_POWER)
+         {
+-            if (target->a_mode != 2)
++            if (!CameraTakesHit(target))
+             {
+                 target->damage = 0;
+                 target->damaged = 0;
+diff --git a/source/enemy/camera2.c b/source/enemy/camera2.c
+index 2c3974e..1357ec1 100644
+--- a/source/enemy/camera2.c
++++ b/source/enemy/camera2.c
+@@ -8,6 +8,12 @@
+ #include "game/vibrate.h" // for NewPadVibration
+ #include "okajima/spark.h"
+ #include "takabe/spark2.h"
++#ifdef MGS_NATIVE
++#include "mgs_camera_damage.h"
++#define CameraTakesHit(target) MgsCameraTakesHit((target)->a_mode, (target)->weapon)
++#else
++#define CameraTakesHit(target) ((target)->a_mode == 2)
++#endif
+ 
+ /*---------------------------------------------------------------------------*/
+ 
+@@ -505,7 +511,7 @@ static void Act( Work *work )
+ 
+         if ( target->damaged & TARGET_POWER )
+         {
+-            if ( target->a_mode != 2 )
++            if ( !CameraTakesHit( target ) )
+             {
+                 target->damage = 0;
+                 target->damaged = 0;
+diff --git a/source/okajima/bullet.c b/source/okajima/bullet.c
+index 6047170..c3634e4 100644
+--- a/source/okajima/bullet.c
++++ b/source/okajima/bullet.c
+@@ -17,6 +17,7 @@
+ #include "okajima/spark.h"      // for NewSpark
+ #ifdef MGS_NATIVE
+ #include "mgs_vr.h"
++#include "mgs_camera_damage.h"
+ #endif
+ 
+ /*---------------------------------------------------------------------------*/
+@@ -534,6 +535,10 @@ static int SetTarget( Work *work, int side )
+     {
+         GM_SetPowerTarget( &work->target, POWER_ONCE, 1, work->damage, 0, &force );
+     }
++#ifdef MGS_NATIVE
++    /* Modern VR: Snake's bullets break cameras (include/mgs_camera_damage.h). */
++    work->target.weapon = MgsCameraBulletWeapon( side == PLAYER_SIDE, work->target.weapon );
++#endif
+ 
+     return 0;
+ }
+diff --git a/source/okajima/guncame.c b/source/okajima/guncame.c
+index 6737818..aa8d4e6 100644
+--- a/source/okajima/guncame.c
++++ b/source/okajima/guncame.c
+@@ -12,6 +12,12 @@
+ #include "bullet/blast.h"
+ #include "okajima/bullet.h"     // for NewBulletEx
+ #include "takabe/spark2.h"      // for NewSpark2_800CA714
++#ifdef MGS_NATIVE
++#include "mgs_camera_damage.h"
++#define CameraTakesHit(target) MgsCameraTakesHit((target)->a_mode, (target)->weapon)
++#else
++#define CameraTakesHit(target) ((target)->a_mode == 2)
++#endif
+ 
+ // We came, we saw, GunCame
+ typedef struct _Work
+@@ -908,7 +914,7 @@ void GunCame_Act_800C80F4(Work *work)
+ 
+         if (target->damaged & TARGET_POWER)
+         {
+-            if (target->a_mode != 2)
++            if (!CameraTakesHit(target))
+             {
+                 target->damage = 0;
+                 target->damaged = 0;

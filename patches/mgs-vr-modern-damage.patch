@@ -1,0 +1,776 @@
+diff --git a/source/enemy/check.c b/source/enemy/check.c
+index e66c81d..b546b9b 100644
+--- a/source/enemy/check.c
++++ b/source/enemy/check.c
+@@ -8,6 +8,10 @@
+ #include "mgstype.h"
+ #include "libgv/libgv.h"
+ #include "libdg/libdg.h"
++#ifdef MGS_NATIVE
++#include "mgs_modern_damage.h"
++#endif
++
+ 
+ extern void s00a_command_800C6BCC( WatcherWork *work, int time );
+ extern void s00a_command_800C6FA8( WatcherWork *work, int time );
+@@ -157,6 +161,10 @@ int CheckDamage_800C5424( WatcherWork * work )
+     if ( s00a_command_800C5194( work ) || s00a_command_800C50B0( work ) || s00a_command_800C5370( work ) )
+     {
+         work->target->class = TARGET_AVAIL ;
++#ifdef MGS_NATIVE
++        /* Modern VR: no damage cooldown, the next hit counts on the following frames too. */
++        work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++#endif
+         return 1;
+     }
+     return 0;
+diff --git a/source/enemy/action.c b/source/enemy/action.c
+index f05d57c..b36bf70 100644
+--- a/source/enemy/action.c
++++ b/source/enemy/action.c
+@@ -17,6 +17,10 @@
+ #include "game/game.h"
+ #include "game/item.h"
+ #include "okajima/bullet.h"
++#ifdef MGS_NATIVE
++#include "mgs_modern_damage.h"
++#endif
++
+ 
+ // from takabe/mosaic.h
+ extern void *NewMosaic( MATRIX *, int, int, int );
+@@ -894,12 +898,47 @@ void s00a_command_800C7354( WatcherWork* work, int time )
+     }
+ }
+ 
++#ifdef MGS_NATIVE
++/* Modern VR "no damage cooldown": applies a hit taken while the soldier is thrown, lying or
++ * getting up, states that have no damage handling of their own. Returns MGS_MODERN_DOWN_*. */
++static int ModernDownedHit( WatcherWork *work )
++{
++    TARGET *target;
++    int     hit;
++
++    target = work->target;
++    hit = MgsModernDownedHit( target->damaged, target->vital );
++    if ( hit == MGS_MODERN_DOWN_NONE )
++    {
++        return hit;
++    }
++
++    target->damaged &= ~TARGET_POWER;
++    target->damage = 0;
++    ENE_PutBlood( work, 5, 0 );
++    if ( hit == MGS_MODERN_DOWN_LETHAL )
++    {
++        GM_SeSetMode( &work->control.mov, SE_V_ENE_KILLED, GM_SEMODE_BOMB );
++    }
++    return hit;
++}
++#endif
++
+ //enemy on the floor
+ void s00a_command_800C7498( WatcherWork* work, int time )
+ {
+     int x;
+     SVECTOR svec;
+ 
++#ifdef MGS_NATIVE
++    work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++    if ( ModernDownedHit( work ) == MGS_MODERN_DOWN_LETHAL )
++    {
++        SetMode( work, s00a_command_800C8054 );
++        return;
++    }
++#endif
++
+     work->act_status |= 0x20;
+ 
+     if ( time == 0 )
+@@ -963,6 +1002,14 @@ void s00a_command_800C76C4( WatcherWork* work, int time )
+ {
+     work->unknown.field_1E = 0;
+     work->act_status |= 0x08;
++#ifdef MGS_NATIVE
++    work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++    if ( ModernDownedHit( work ) == MGS_MODERN_DOWN_LETHAL )
++    {
++        SetMode( work, s00a_command_800C8054 );
++        return;
++    }
++#endif
+ 
+     if ( time == 0 )
+     {
+@@ -1045,6 +1092,10 @@ void s00a_command_800C78E0( WatcherWork *work, int time )
+     work->unknown.field_1E = 0;
+     work->act_status |= 0x8;
+     work->control.step = work->target->force;
++#ifdef MGS_NATIVE
++    work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++    ModernDownedHit( work );
++#endif
+ 
+     ctrl = &work->control;
+     if ( time == 0 )
+diff --git a/source/animal/zako11a/action.c b/source/animal/zako11a/action.c
+index 314afe9..47ea926 100644
+--- a/source/animal/zako11a/action.c
++++ b/source/animal/zako11a/action.c
+@@ -2,6 +2,10 @@
+ 
+ #include "enemy/grnad_e.h"
+ #include "game/vibrate.h"
++#ifdef MGS_NATIVE
++#include "mgs_modern_damage.h"
++#endif
++
+ 
+ /*---------------------------------------------------------------------------*/
+ 
+@@ -186,6 +190,10 @@ int CheckDamage( Work *work )
+     if ( capture | power | stun )
+     {
+         work->target->class = TARGET_AVAIL;
++#ifdef MGS_NATIVE
++        /* Modern VR: no damage cooldown, the next hit counts on the following frames too. */
++        work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++#endif
+         return 1;
+     }
+ 
+@@ -995,10 +1003,45 @@ void s11a_800CC15C( Work *work, int time )
+     }
+ }
+ 
++#ifdef MGS_NATIVE
++/* Modern VR "no damage cooldown": applies a hit taken while the soldier is thrown, lying or
++ * getting up, states that have no damage handling of their own. Returns MGS_MODERN_DOWN_*. */
++static int ModernDownedHit( Work *work )
++{
++    TARGET *target;
++    int     hit;
++
++    target = work->target;
++    hit = MgsModernDownedHit( target->damaged, target->vital );
++    if ( hit == MGS_MODERN_DOWN_NONE )
++    {
++        return hit;
++    }
++
++    target->damaged &= ~TARGET_POWER;
++    target->damage = 0;
++    ZAKO11A_PutBlood( work, 5, 0 );
++    if ( hit == MGS_MODERN_DOWN_LETHAL )
++    {
++        GM_SeSet( &work->control.mov, SE_V_ENE_KILLED );
++    }
++    return hit;
++}
++#endif
++
+ void s11a_800CC2AC( Work *work, int time )
+ {
+     int x;
+ 
++#ifdef MGS_NATIVE
++    work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++    if ( ModernDownedHit( work ) == MGS_MODERN_DOWN_LETHAL )
++    {
++        SetMode( work, s11a_800CCE1C );
++        return;
++    }
++#endif
++
+     work->act_status |= 0x20;
+ 
+     if ( time == 0 )
+@@ -1070,6 +1113,14 @@ void s11a_800CC4EC( Work *work, int time )
+ {
+     work->act.field_1E = 0;
+     work->act_status |= 0x8;
++#ifdef MGS_NATIVE
++    work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++    if ( ModernDownedHit( work ) == MGS_MODERN_DOWN_LETHAL )
++    {
++        SetMode( work, s11a_800CCE1C );
++        return;
++    }
++#endif
+ 
+     if ( time == 0 )
+     {
+@@ -1153,6 +1204,10 @@ void s11a_800CC70C( Work *work, int time )
+     act = &work->act;
+     control = &work->control;
+     control->step = work->target->force;
++#ifdef MGS_NATIVE
++    work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++    ModernDownedHit( work );
++#endif
+ 
+     if ( time == 0 )
+     {
+diff --git a/source/animal/zako11e/zk11echeck.c b/source/animal/zako11e/zk11echeck.c
+index def6322..64d8103 100644
+--- a/source/animal/zako11e/zk11echeck.c
++++ b/source/animal/zako11e/zk11echeck.c
+@@ -3,6 +3,10 @@
+ #include "mgstype.h"
+ #include "libgv/libgv.h"
+ #include "libdg/libdg.h"
++#ifdef MGS_NATIVE
++#include "mgs_modern_damage.h"
++#endif
++
+ 
+ extern void s11e_zk11ecom_800D57A0( ZakoWork *work, int time );
+ extern void s11e_zk11ecom_800D5B04( ZakoWork *work, int time );
+@@ -138,6 +142,10 @@ int CheckDamage_800D46A0( ZakoWork * work )
+     if ( s11e_zk11ecom_800D4440( work ) || s11e_zk11ecom_800D435C( work ) || s11e_zk11ecom_800D4648( work ) )
+     {
+         work->target->class = TARGET_AVAIL ;
++#ifdef MGS_NATIVE
++        /* Modern VR: no damage cooldown, the next hit counts on the following frames too. */
++        work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++#endif
+         return 1;
+     }
+ 
+diff --git a/source/animal/zako11e/zk11eaction.c b/source/animal/zako11e/zk11eaction.c
+index fba2835..95838e1 100644
+--- a/source/animal/zako11e/zk11eaction.c
++++ b/source/animal/zako11e/zk11eaction.c
+@@ -13,6 +13,10 @@
+ #include "game/item.h"
+ #include "game/vibrate.h"
+ #include "okajima/bullet.h"
++#ifdef MGS_NATIVE
++#include "mgs_modern_damage.h"
++#endif
++
+ 
+ /*** Inlines *****************************************************************/
+ 
+@@ -762,10 +766,51 @@ extern void s11e_zk11ecom_800D627C( ZakoWork *work, int time );
+ 
+ extern int s11e_zk11ecom_800D43E8( ZakoWork* work );
+ 
++extern void s11e_zk11ecom_800D6BD8( ZakoWork *work, int time );
++
++#ifdef MGS_NATIVE
++/* Modern VR "no damage cooldown": applies a hit taken while the soldier is thrown, lying or
++ * getting up, states that have no damage handling of their own. Returns MGS_MODERN_DOWN_*. */
++static int ModernDownedHit( ZakoWork *work )
++{
++    TARGET *target;
++    int     hit;
++
++    target = work->target;
++    hit = MgsModernDownedHit( target->damaged, target->vital );
++    if ( hit == MGS_MODERN_DOWN_NONE )
++    {
++        return hit;
++    }
++
++    target->damaged &= ~TARGET_POWER;
++    target->damage = 0;
++    ZAKO11E_PutBlood_800D7A14( work, 5, 0 );
++    if ( hit == MGS_MODERN_DOWN_LETHAL )
++    {
++        GM_SeSet( &work->control.mov, SE_V_ENE_KILLED );
++        if ( work->field_C48 >= 0 )
++        {
++            GCL_ExecProc( work->field_C48, 0 );
++        }
++    }
++    return hit;
++}
++#endif
++
+ void s11e_zk11ecom_800D603C( ZakoWork *work, int time )
+ {
+     int x;
+ 
++#ifdef MGS_NATIVE
++    work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++    if ( ModernDownedHit( work ) == MGS_MODERN_DOWN_LETHAL )
++    {
++        SetZakoMode( work, s11e_zk11ecom_800D6BD8 );
++        return;
++    }
++#endif
++
+     work->act_status |= 0x20;
+     if ( time == 0 )
+     {
+@@ -844,6 +889,14 @@ void s11e_zk11ecom_800D627C( ZakoWork* work, int time )
+ {
+     work->unknown.field_1E = 0;
+     work->act_status |= 0x08;
++#ifdef MGS_NATIVE
++    work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++    if ( ModernDownedHit( work ) == MGS_MODERN_DOWN_LETHAL )
++    {
++        SetZakoMode( work, s11e_zk11ecom_800D6BD8 );
++        return;
++    }
++#endif
+ 
+     if ( time == 0 )
+     {
+@@ -931,6 +984,10 @@ void s11e_zk11ecom_800D649C( ZakoWork *work, int time )
+     work->unknown.field_1E = 0;
+     work->act_status |= 0x8;
+     work->control.step = work->target->force;
++#ifdef MGS_NATIVE
++    work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++    ModernDownedHit( work );
++#endif
+ 
+ 
+     ctrl = &work->control;
+diff --git a/source/animal/zako11f/action.c b/source/animal/zako11f/action.c
+index d6457d5..8705dc4 100644
+--- a/source/animal/zako11f/action.c
++++ b/source/animal/zako11f/action.c
+@@ -1,6 +1,10 @@
+ #include "enemy/enemy.h"
+ #include "game/game.h"
+ #include "game/vibrate.h"
++#ifdef MGS_NATIVE
++#include "mgs_modern_damage.h"
++#endif
++
+ 
+ short ActTable_800C3330[54] =
+ {
+@@ -304,6 +308,10 @@ int CheckDamage_800C9B6C( Zako11FWork *work )
+     if ( s11i_asiato_800C9840( work ) | s11i_asiato_800C9924( work ) | s11i_asiato_800C9B14( work ) )
+     {
+         work->target->class = TARGET_AVAIL;
++#ifdef MGS_NATIVE
++        /* Modern VR: no damage cooldown, the next hit counts on the following frames too. */
++        work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++#endif
+         s11i_zk11fcom_800D0DD8();
+         return 1;
+     }
+@@ -1221,10 +1229,46 @@ void s11i_asiato_800CB528(Zako11FWork *work, int time)
+ }
+ 
+ // enemy on the floor
++#ifdef MGS_NATIVE
++/* Modern VR "no damage cooldown": applies a hit taken while the soldier is thrown, lying or
++ * getting up, states that have no damage handling of their own. Returns MGS_MODERN_DOWN_*. */
++static int ModernDownedHit( Zako11FWork *work )
++{
++    TARGET *target;
++    int     hit;
++
++    target = work->target;
++    hit = MgsModernDownedHit( target->damaged, target->vital );
++    if ( hit == MGS_MODERN_DOWN_NONE )
++    {
++        return hit;
++    }
++
++    target->damaged &= ~TARGET_POWER;
++    target->damage = 0;
++    ZAKO11F_PutBlood_800CCFD4( work, 5, 0 );
++    if ( hit == MGS_MODERN_DOWN_LETHAL )
++    {
++        GM_SeSetMode( &work->control.mov, SE_V_ENE_KILLED, GM_SEMODE_BOMB );
++        s11i_zk11fcom_800D0DB8();
++    }
++    return hit;
++}
++#endif
++
+ void s11i_asiato_800CB678(Zako11FWork *work, int time)
+ {
+     int x;
+ 
++#ifdef MGS_NATIVE
++    work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++    if ( ModernDownedHit( work ) == MGS_MODERN_DOWN_LETHAL )
++    {
++        SetZako11FMode( work, s11i_asiato_800CC218 );
++        return;
++    }
++#endif
++
+     work->act_status |= 0x20;
+ 
+     if (time == 0)
+@@ -1297,6 +1341,14 @@ void s11i_asiato_800CB8B8(Zako11FWork *work, int time)
+ {
+     work->unknown.field_1E = 0;
+     work->act_status |= 0x8;
++#ifdef MGS_NATIVE
++    work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++    if ( ModernDownedHit( work ) == MGS_MODERN_DOWN_LETHAL )
++    {
++        SetZako11FMode( work, s11i_asiato_800CC218 );
++        return;
++    }
++#endif
+ 
+     if (time == 0)
+     {
+@@ -1376,6 +1428,10 @@ void s11i_asiato_800CBACC(Zako11FWork *work, int time)
+     work->unknown.field_1E = 0;
+     work->act_status |= 0x8;
+     work->control.step = work->target->force;
++#ifdef MGS_NATIVE
++    work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++    ModernDownedHit( work );
++#endif
+ 
+     control = &work->control;
+     if (time == 0)
+diff --git a/source/overlays/s03d/animal/zako/zako.c b/source/overlays/s03d/animal/zako/zako.c
+index 702f49f..1d0ecec 100644
+--- a/source/overlays/s03d/animal/zako/zako.c
++++ b/source/overlays/s03d/animal/zako/zako.c
+@@ -14,6 +14,10 @@
+ #include "okajima/bullet.h"
+ #include "anime/animconv/anime.h"
+ #include "bullet/tenage.h"
++#ifdef MGS_NATIVE
++#include "mgs_modern_damage.h"
++#endif
++
+ 
+ #ifdef MGS_NATIVE
+ extern SVECTOR s03d_dword_800C39B0;
+@@ -619,6 +623,10 @@ int Zako_800CDA04(Work *work)
+     if (a | b | c)
+     {
+         work->field_8FC->class = 1;
++#ifdef MGS_NATIVE
++        /* Modern VR: no damage cooldown, the next hit counts on the following frames too. */
++        work->field_8FC->class = MgsModernReactionClass( work->field_8FC->class, work->field_8FC->vital );
++#endif
+         return 1;
+     }
+     return 0;
+@@ -1302,11 +1310,46 @@ void s03d_800CF548(Work *work, int arg)
+     }
+ }
+ #ifdef MGS_NATIVE
++#ifdef MGS_NATIVE
++/* Modern VR "no damage cooldown": applies a hit taken while the soldier is thrown, lying or
++ * getting up, states that have no damage handling of their own. Returns MGS_MODERN_DOWN_*. */
++static int ModernDownedHit( Work *work )
++{
++    TARGET *target;
++    int     hit;
++
++    target = work->field_8FC;
++    hit = MgsModernDownedHit( target->damaged, target->vital );
++    if ( hit == MGS_MODERN_DOWN_NONE )
++    {
++        return hit;
++    }
++
++    target->damaged &= ~TARGET_POWER;
++    target->damage = 0;
++    Zako_800D0B18( work, 5, 0 );
++    if ( hit == MGS_MODERN_DOWN_LETHAL )
++    {
++        GM_SeSet( &work->control.mov, SE_V_ENE_KILLED );
++    }
++    return hit;
++}
++#endif
++
+ void s03d_800CF68C(Work *work, int time)
+ {
+     TARGET *target = work->field_8FC;
+     int remainder;
+ 
++#ifdef MGS_NATIVE
++    work->field_8FC->class = MgsModernReactionClass( work->field_8FC->class, work->field_8FC->vital );
++    if ( ModernDownedHit( work ) == MGS_MODERN_DOWN_LETHAL )
++    {
++        S03dSetAction( work, s03d_800D01C4 );
++        return;
++    }
++#endif
++
+     if (time == 0)
+     {
+         S03dSetMotion(work, work->field_8DC >= 3 ? 36 : work->field_8DC == 1 ? 37 : 35, 4);
+@@ -1355,6 +1398,14 @@ void s03d_800CF844(Work *work, int arg)
+ void s03d_800CF90C(Work *work, int arg)
+ {
+     work->field_8E4 = 0;
++#ifdef MGS_NATIVE
++    work->field_8FC->class = MgsModernReactionClass( work->field_8FC->class, work->field_8FC->vital );
++    if ( ModernDownedHit( work ) == MGS_MODERN_DOWN_LETHAL )
++    {
++        S03dSetAction( work, s03d_800D01C4 );
++        return;
++    }
++#endif
+     if (arg == 0)
+     {
+         if (work->field_8DC < 3)
+@@ -1480,6 +1531,10 @@ void s03d_800CFB04(Work *work, int time)
+     int height;
+ 
+     control->step = target->force;
++#ifdef MGS_NATIVE
++    work->field_8FC->class = MgsModernReactionClass( work->field_8FC->class, work->field_8FC->vital );
++    ModernDownedHit( work );
++#endif
+     if (work->field_8DC != 1) work->field_8E4 = 0;
+     if (time == 0) S03dStartKnockdown(work);
+     switch (work->field_8DC)
+diff --git a/source/overlays/s14e/animal/zako14/action.c b/source/overlays/s14e/animal/zako14/action.c
+index d3a090f..e4c4e6f 100644
+--- a/source/overlays/s14e/animal/zako14/action.c
++++ b/source/overlays/s14e/animal/zako14/action.c
+@@ -2,6 +2,10 @@
+ 
+ #include "enemy/grnad_e.h"
+ #include "game/vibrate.h"
++#ifdef MGS_NATIVE
++#include "mgs_modern_damage.h"
++#endif
++
+ 
+ void s14e_800C7550(Work *work, int time);
+ void s14e_800C77F8(Work *work, int time);
+@@ -166,6 +170,10 @@ int Z14_CheckDamage(Work *work)
+     if (Z14_CheckPower(work))
+     {
+         work->target->class = TARGET_AVAIL;
++#ifdef MGS_NATIVE
++        /* Modern VR: no damage cooldown, the next hit counts on the following frames too. */
++        work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++#endif
+         return 1;
+     }
+     capture = Z14_CheckCapture(work);
+@@ -173,6 +181,10 @@ int Z14_CheckDamage(Work *work)
+     if (capture | stun)
+     {
+         work->target->class = TARGET_AVAIL;
++#ifdef MGS_NATIVE
++        /* Modern VR: no damage cooldown, the next hit counts on the following frames too. */
++        work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++#endif
+         return 1;
+     }
+     return 0;
+diff --git a/source/overlays/s14e/animal/zako14/damage.c b/source/overlays/s14e/animal/zako14/damage.c
+index 6b10334..c3d7641 100644
+--- a/source/overlays/s14e/animal/zako14/damage.c
++++ b/source/overlays/s14e/animal/zako14/damage.c
+@@ -1,5 +1,9 @@
+ #include "native.h"
+ #include "game/vibrate.h"
++#ifdef MGS_NATIVE
++#include "mgs_modern_damage.h"
++#endif
++
+ 
+ static u_char  VibH[] = {1, 4, 0, 0};
+ static u_char  VibL[] = {255, 4, 0, 0};
+@@ -269,10 +273,45 @@ void s14e_800C8748(Work *work, int time)
+     }
+ }
+ 
++#ifdef MGS_NATIVE
++/* Modern VR "no damage cooldown": applies a hit taken while the soldier is thrown, lying or
++ * getting up, states that have no damage handling of their own. Returns MGS_MODERN_DOWN_*. */
++static int ModernDownedHit( Work *work )
++{
++    TARGET *target;
++    int     hit;
++
++    target = work->target;
++    hit = MgsModernDownedHit( target->damaged, target->vital );
++    if ( hit == MGS_MODERN_DOWN_NONE )
++    {
++        return hit;
++    }
++
++    target->damaged &= ~TARGET_POWER;
++    target->damage = 0;
++    ZAKO14_PutBlood( work, 5, 0 );
++    if ( hit == MGS_MODERN_DOWN_LETHAL )
++    {
++        GM_SeSet( &work->control.mov, SE_V_ENE_KILLED );
++    }
++    return hit;
++}
++#endif
++
+ void s14e_800C8898(Work *work, int time)
+ {
+     int x;
+ 
++#ifdef MGS_NATIVE
++    work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++    if ( ModernDownedHit( work ) == MGS_MODERN_DOWN_LETHAL )
++    {
++        SetMode( work, s14e_800C94A8 );
++        return;
++    }
++#endif
++
+     work->act_status |= 0x20;
+ 
+     if (time == 0)
+@@ -345,6 +384,14 @@ void s14e_800C8AD8(Work *work, int time)
+ {
+     work->act.field_1E = 0;
+     work->act_status |= 0x8;
++#ifdef MGS_NATIVE
++    work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++    if ( ModernDownedHit( work ) == MGS_MODERN_DOWN_LETHAL )
++    {
++        SetMode( work, s14e_800C94A8 );
++        return;
++    }
++#endif
+ 
+     if (time == 0)
+     {
+@@ -529,6 +576,10 @@ void s14e_800C8CF8(Work *work, int time)
+ 
+     control = &work->control;
+     control->step = work->target->force;
++#ifdef MGS_NATIVE
++    work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++    ModernDownedHit( work );
++#endif
+ 
+     if (time == 0)
+         InitKnockdown(work);
+diff --git a/source/overlays/s19a/guard/damage.c b/source/overlays/s19a/guard/damage.c
+index 8e065bc..53edbc6 100644
+--- a/source/overlays/s19a/guard/damage.c
++++ b/source/overlays/s19a/guard/damage.c
+@@ -1,4 +1,8 @@
+ #include "native.h"
++#ifdef MGS_NATIVE
++#include "mgs_modern_damage.h"
++#endif
++
+ 
+ int s19a_800CDC70(S19Work *work)
+ {
+@@ -157,6 +161,10 @@ int s19a_800CDF9C(S19Work *work)
+     if (v4 != 0)
+     {
+         work->target->class = 1;
++#ifdef MGS_NATIVE
++        /* Modern VR: no damage cooldown, the next hit counts on the following frames too. */
++        work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++#endif
+         return 1;
+     }
+     return result;
+diff --git a/source/overlays/s19a/guard/reaction.c b/source/overlays/s19a/guard/reaction.c
+index e60e03e..81b224f 100644
+--- a/source/overlays/s19a/guard/reaction.c
++++ b/source/overlays/s19a/guard/reaction.c
+@@ -1,4 +1,8 @@
+ #include "native.h"
++#ifdef MGS_NATIVE
++#include "mgs_modern_damage.h"
++#endif
++
+ 
+ void s19a_800CF340(S19Work *work, int time)
+ {
+@@ -312,6 +316,44 @@ void s19a_800CFAA0(S19Work *work, int time)
+     }
+ }
+ 
++#ifdef MGS_NATIVE
++/* Modern VR "no damage cooldown": applies a hit taken while the soldier is thrown, lying or
++ * getting up, states that have no damage handling of their own. Returns MGS_MODERN_DOWN_*. */
++static int ModernDownedHit( S19Work *work )
++{
++    TARGET *target;
++    int     hit;
++
++    target = work->target;
++    hit = MgsModernDownedHit( target->damaged, target->vital );
++    if ( hit == MGS_MODERN_DOWN_NONE )
++    {
++        return hit;
++    }
++
++    target->damaged &= ~TARGET_POWER;
++    target->damage = 0;
++    s19a_800D1564( work, 5, 0 );
++    if ( hit == MGS_MODERN_DOWN_LETHAL )
++    {
++        GM_SeSet( &work->control.mov, SE_V_ENE_KILLED );
++    }
++    return hit;
++}
++#endif
++
++#ifdef MGS_NATIVE
++/* The guard has no SetMode helper; same steps as the original mode changes below. */
++static void ModernSetDead( S19Work *work )
++{
++    work->action = s19a_800D073C;
++    work->time = 0;
++    work->control.turn.vz = 0;
++    work->control.turn.vx = 0;
++    GM_ConfigMotionAdjust( &work->body, NULL );
++}
++#endif
++
+ void s19a_800CFBF0(S19Work *work, int time)
+ {
+     int     v4;
+@@ -323,6 +365,14 @@ void s19a_800CFBF0(S19Work *work, int time)
+     void (*v10)(struct _S19Work *, int);
+     TARGET *target;
+ 
++#ifdef MGS_NATIVE
++    work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++    if ( ModernDownedHit( work ) == MGS_MODERN_DOWN_LETHAL )
++    {
++        ModernSetDead( work );
++        return;
++    }
++#endif
+     work->act_status |= 0x20u;
+     if (time == 0)
+     {
+@@ -418,6 +468,14 @@ void s19a_800CFE30(S19Work *work, int time)
+     act_status = work->act_status;
+     work->act.field_1E = 0;
+     work->act_status = act_status | 8;
++#ifdef MGS_NATIVE
++    work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++    if ( ModernDownedHit( work ) == MGS_MODERN_DOWN_LETHAL )
++    {
++        ModernSetDead( work );
++        return;
++    }
++#endif
+     if (time == 0)
+     {
+         if (work->act.field_14 >= 3)
+@@ -532,6 +590,10 @@ void s19a_800D0048(S19Work *work, int time)
+     *(unsigned int *)&work->control.step.vx = *(unsigned int *)&target->force.vx;
+     *(unsigned int *)&work->control.step.vz = v7;
+     p_control = &work->control;
++#ifdef MGS_NATIVE
++    work->target->class = MgsModernReactionClass( work->target->class, work->target->vital );
++    ModernDownedHit( work );
++#endif
+     if (time == 0)
+     {
+         switch (work->act.field_14)

@@ -1,0 +1,54 @@
+diff --git a/source/enemy/camera.c b/source/enemy/camera.c
+--- a/source/enemy/camera.c
++++ b/source/enemy/camera.c
+@@ -17,6 +17,9 @@
+ #include "bullet/blast.h"
+ #include "okajima/spark.h"
+ #include "enemy/enemy.h"
++#ifdef MGS_NATIVE
++#include "mgs_camera_alert.h"
++#endif
+ #include "strcode.h"
+ 
+ #include "takabe/spark2.h"      // for NewSpark2_800CA714
+@@ -795,6 +798,13 @@ void CameraAct_800D5F64(Work *work)
+             }
+             else
+             {
++#ifdef MGS_NATIVE
++                /* Modern VR: the guards hear it and come to look (include/mgs_camera_alert.h). */
++                if (MgsCameraDestroyedWarning())
++                {
++                    GM_SetNoise(MGS_CAMERA_WARNING_NOISE, MGS_CAMERA_WARNING_LENGTH, &ctrl->mov);
++                }
++#endif
+                 if (work->field_28C >= 0)
+                 {
+                     GCL_ExecProc(work->field_28C, NULL);
+diff --git a/source/enemy/camera2.c b/source/enemy/camera2.c
+--- a/source/enemy/camera2.c
++++ b/source/enemy/camera2.c
+@@ -8,6 +8,9 @@
+ #include "mgs_godot_scene.h"
+ #endif
+ #include "bullet/blast.h"
++#ifdef MGS_NATIVE
++#include "mgs_camera_alert.h"
++#endif
+ #include "libgcl/libgcl.h"
+ #include "game/game.h"
+ #include "game/vibrate.h" // for NewPadVibration
+@@ -523,6 +526,13 @@ static void Act( Work *work )
+             }
+             else
+             {
++#ifdef MGS_NATIVE
++                /* Modern VR: the guards hear it and come to look (include/mgs_camera_alert.h). */
++                if ( MgsCameraDestroyedWarning() )
++                {
++                    GM_SetNoise( MGS_CAMERA_WARNING_NOISE, MGS_CAMERA_WARNING_LENGTH, &work->control.mov );
++                }
++#endif
+                 work->damage_time = 1;
+                 AN_Blast_Mini( &work->control.mov );
+ 

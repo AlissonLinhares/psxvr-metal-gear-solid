@@ -15,6 +15,9 @@ namespace ReIntegral
         private readonly ComboBox vrMovement = new ComboBox(), vrTurn = new ComboBox();
         private readonly CheckBox vrRoomScale = new CheckBox(), allWeapons = new CheckBox();
         private readonly CheckBox recordVideo = new CheckBox(), recordVoice = new CheckBox();
+        private readonly RadioButton nostalgicExperience = new RadioButton(), modernExperience = new RadioButton();
+        private readonly CheckBox modernHeadshot = new CheckBox(), modernNoDamageCooldown = new CheckBox(), modernEnemyRange = new CheckBox();
+        private readonly CheckBox modernHearing = new CheckBox(), modernCameraAlert = new CheckBox(), modernCameraAnyFirearm = new CheckBox();
         private readonly TrackBar vrHeight = new TrackBar { Minimum = -50, Maximum = 50, TickFrequency = 10, SmallChange = 1, LargeChange = 5 };
         private readonly Label vrHeightValue = new Label();
         private readonly TextBox recordFolder = new TextBox();
@@ -44,7 +47,7 @@ namespace ReIntegral
             // The layout below is written in 96 DPI pixels and scaled once by
             // WindowFit.ScaleToSystemDpi after it is built.
             AutoScaleMode = AutoScaleMode.None;
-            ClientSize = new Size(720, 560);
+            ClientSize = new Size(720, 748);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -63,13 +66,13 @@ namespace ReIntegral
         private void BuildLayout()
         {
             BuildBanner();
-            tabs.SetBounds(16, 188, 688, 312);
+            tabs.SetBounds(16, 188, 688, 500);
             Controls.Add(tabs);
             BuildDisplay();
             BuildVr();
             BuildExtras();
             play.Text = "Play";
-            play.SetBounds(550, 512, 154, 34);
+            play.SetBounds(550, 700, 154, 34);
             play.Click += async delegate { await Play(); };
             Controls.Add(play);
             AcceptButton = play;
@@ -150,7 +153,54 @@ namespace ReIntegral
             page.Controls.Add(vrHeight);
             vrHeight.BackColor = SystemColors.Window;
             ShowHeight();
-            CheckAt(page, vrRoomScale, "Room-scale: Snake follows you when you step physically", 206);
+            vrRoomScale.Text = "Room-scale: Snake follows you when you step physically";
+            vrRoomScale.SetBounds(300, 135, 340, 40);
+            page.Controls.Add(vrRoomScale);
+            BuildExperience(page);
+        }
+
+        // Nostalgic or Modern VR Experience: two radio buttons, so only one can be chosen.
+        // The Modern options stay as they are while Nostalgic is chosen, greyed out.
+        private void BuildExperience(TabPage page)
+        {
+            var group = new GroupBox { Text = "Gameplay" };
+            group.SetBounds(16, 196, 640, 262);
+            page.Controls.Add(group);
+            nostalgicExperience.Text = "Nostalgic Experience";
+            nostalgicExperience.SetBounds(12, 20, 616, 22);
+            group.Controls.Add(nostalgicExperience);
+            group.Controls.Add(new Label { Text = "Minimal changes to the gameplay.", Left = 30, Top = 42, Width = 598, Height = 20 });
+            modernExperience.Text = "Modern VR Experience";
+            modernExperience.SetBounds(12, 68, 616, 22);
+            group.Controls.Add(modernExperience);
+            ModernOption(group, modernHeadshot, "Headshots (enemies only)", 92, 22);
+            ModernOption(group, modernNoDamageCooldown, "No damage cooldown (enemies only)", 114, 22);
+            ModernOption(group, modernEnemyRange, "Longer vision and attack range for soldiers and cameras, and Metal Gear's range " +
+                "for all enemies. The radar stays the same.", 136, 36);
+            ModernOption(group, modernHearing, "Soldiers are more sensitive to noise: living enemies hear unsuppressed firearms " +
+                "anywhere in the level.", 172, 36);
+            ModernOption(group, modernCameraAlert, "Destroyed cameras make guards investigate", 208, 22);
+            ModernOption(group, modernCameraAnyFirearm, "Cameras can be destroyed with any firearm", 230, 22);
+            modernExperience.CheckedChanged += delegate { ShowExperience(); };
+        }
+
+        private static void ModernOption(GroupBox group, CheckBox field, string text, int y, int height)
+        {
+            field.Text = text;
+            field.CheckAlign = ContentAlignment.TopLeft;
+            field.TextAlign = ContentAlignment.TopLeft;
+            field.SetBounds(30, y, 598, height);
+            group.Controls.Add(field);
+        }
+
+        private void ShowExperience()
+        {
+            foreach (var option in ModernOptions) option.Enabled = modernExperience.Checked;
+        }
+
+        private CheckBox[] ModernOptions
+        {
+            get { return new[] { modernHeadshot, modernNoDamageCooldown, modernEnemyRange, modernHearing, modernCameraAlert, modernCameraAnyFirearm }; }
         }
 
         private void ShowHeight()
@@ -186,6 +236,15 @@ namespace ReIntegral
             vrHeight.Value = Math.Max(vrHeight.Minimum, Math.Min(vrHeight.Maximum, value.VrHeightCm));
             vrMovement.SelectedItem = value.VrMovement == "controller" ? "controller" : "head";
             vrTurn.SelectedItem = value.VrTurn == "snap" ? "snap" : "smooth";
+            modernExperience.Checked = value.IsModernExperience;
+            nostalgicExperience.Checked = !value.IsModernExperience;
+            modernHeadshot.Checked = value.ModernHeadshot;
+            modernNoDamageCooldown.Checked = value.ModernNoDamageCooldown;
+            modernEnemyRange.Checked = value.ModernEnemyRange;
+            modernHearing.Checked = value.ModernHearing;
+            modernCameraAlert.Checked = value.ModernCameraAlert;
+            modernCameraAnyFirearm.Checked = value.ModernCameraAnyFirearm;
+            ShowExperience();
             allWeapons.Checked = value.AllWeapons;
             startLevel.SelectedItem = StageList.Find(value.Stage);
             recordVideo.Checked = value.VrRecordVideo;
@@ -203,7 +262,11 @@ namespace ReIntegral
                 Resolution = resolution.Text.Trim(), VrRoomScale = vrRoomScale.Checked, VrHeightCm = vrHeight.Value,
                 VrMovement = (string)vrMovement.SelectedItem, VrTurn = (string)vrTurn.SelectedItem,
                 AllWeapons = allWeapons.Checked, Stage = ((StageEntry)startLevel.SelectedItem).Id,
-                VrRecordVideo = recordVideo.Checked, VrRecordVoice = recordVoice.Checked, VrRecordFolder = folder };
+                VrRecordVideo = recordVideo.Checked, VrRecordVoice = recordVoice.Checked, VrRecordFolder = folder,
+                VrExperience = modernExperience.Checked ? Settings.ModernExperience : Settings.NostalgicExperience,
+                ModernHeadshot = modernHeadshot.Checked, ModernNoDamageCooldown = modernNoDamageCooldown.Checked,
+                ModernEnemyRange = modernEnemyRange.Checked, ModernHearing = modernHearing.Checked,
+                ModernCameraAlert = modernCameraAlert.Checked, ModernCameraAnyFirearm = modernCameraAnyFirearm.Checked };
             ApplyFixedValues(settings, SelectedRenderer);
             return settings;
         }

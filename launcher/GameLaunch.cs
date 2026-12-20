@@ -91,6 +91,43 @@ namespace ReIntegral
             return start;
         }
 
+        /// <summary>
+        /// The Modern VR Experience switches, as the game reads them (include/mgs_vr_experience.h
+        /// in C, OS.get_environment in Godot). Values are already resolved for the chosen mode:
+        /// in Nostalgic every feature is "0", whatever its checkbox says.
+        /// </summary>
+        public static Dictionary<string, string> ExperienceEnvironment(Settings settings)
+        {
+            bool modern = settings.IsModernExperience;
+            return new Dictionary<string, string> {
+                { "MGS_VR_EXPERIENCE", modern ? Settings.ModernExperience : Settings.NostalgicExperience },
+                { "MGS_MODERN_HEADSHOT", Switch(modern && settings.ModernHeadshot) },
+                { "MGS_MODERN_NO_DAMAGE_COOLDOWN", Switch(modern && settings.ModernNoDamageCooldown) },
+                { "MGS_MODERN_ENEMY_RANGE", Switch(modern && settings.ModernEnemyRange) },
+                { "MGS_MODERN_HEARING", Switch(modern && settings.ModernHearing) },
+                { "MGS_MODERN_CAMERA_ALERT", Switch(modern && settings.ModernCameraAlert) },
+                { "MGS_MODERN_CAMERA_ANY_FIREARM", Switch(modern && settings.ModernCameraAnyFirearm) },
+            };
+        }
+
+        private static string Switch(bool on) { return on ? "1" : "0"; }
+
+        /// <summary>Sets every experience variable, replacing any inherited from the launcher's environment.</summary>
+        public static void ConfigureExperience(ProcessStartInfo start, Settings settings)
+        {
+            foreach (var pair in ExperienceEnvironment(settings)) start.EnvironmentVariables[pair.Key] = pair.Value;
+        }
+
+        /// <summary>One line for the game log, such as "Experience modern: MGS_MODERN_HEADSHOT=1 …".</summary>
+        public static string ExperienceSummary(Settings settings)
+        {
+            var parts = new List<string>();
+            foreach (var pair in ExperienceEnvironment(settings))
+                if (pair.Key != "MGS_VR_EXPERIENCE") parts.Add(pair.Key + "=" + pair.Value);
+            return "Experience " + (settings.IsModernExperience ? Settings.ModernExperience : Settings.NostalgicExperience) +
+                ": " + String.Join(" ", parts);
+        }
+
         public static void ConfigureGodotDithering(ProcessStartInfo start, Settings settings)
         {
             settings.ValidateDithering();

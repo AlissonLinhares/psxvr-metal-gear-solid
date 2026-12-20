@@ -1,0 +1,420 @@
+diff --git a/source/animal/zako11a/put.c b/source/animal/zako11a/put.c
+index 71b86b1..7f2676e 100644
+--- a/source/animal/zako11a/put.c
++++ b/source/animal/zako11a/put.c
+@@ -1,4 +1,9 @@
+ #include "zako.h"
++#ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
++#else
++#define MgsEnemyRange( dis ) ( dis )
++#endif
+ 
+ #include "anime/animconv/anime.h"
+ #include "enemy/l_sight.h"
+@@ -281,12 +286,12 @@ static void PutBullet( Work *work )
+     if ( GV_Time % 4 )
+     {
+         flag = BULLET_RECOILSPARK;
+-        NewBulletEx( flag, &bullet_pos, ENEMY_SIDE, 1, 0, 10, work->param.damage, 10000, 750 );
++        NewBulletEx( flag, &bullet_pos, ENEMY_SIDE, 1, 0, 10, work->param.damage, MgsEnemyRange( 10000 ), 750 );
+     }
+     else
+     {
+         flag = BULLET_RECOILSPARK | BULLET_NO_HZD;
+-        NewBulletEx( flag, &bullet_pos, ENEMY_SIDE, 1, 0, 10, work->param.damage, 10000, 750 );
++        NewBulletEx( flag, &bullet_pos, ENEMY_SIDE, 1, 0, 10, work->param.damage, MgsEnemyRange( 10000 ), 750 );
+     }
+ 
+     GM_SeSetMode( &work->control.mov, SE_ENEMY_SHOT, GM_SEMODE_BOMB );
+diff --git a/source/animal/zako11a/zk11aact.c b/source/animal/zako11a/zk11aact.c
+index d2297e5..ae433ce 100644
+--- a/source/animal/zako11a/zk11aact.c
++++ b/source/animal/zako11a/zk11aact.c
+@@ -1,5 +1,10 @@
+ #include "zako.h"
+ #ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
++#else
++#define MgsEnemyRange( dis ) ( dis )
++#endif
++#ifdef MGS_NATIVE
+ #include "mgs_vr.h"
+ #include "mgs_modern_hearing.h"
+ #endif
+@@ -225,7 +230,7 @@ static void CheckVision( Work *work )
+         return;
+     }
+ 
+-    if ( dis > ( ZAKO11A_EYE_LENGTH + 2000 ) )
++    if ( dis > MgsEnemyRange( ZAKO11A_EYE_LENGTH + 2000 ) )
+     {
+         work->vision.pad = 0;
+         return;
+@@ -247,7 +252,7 @@ static void CheckVision( Work *work )
+     if ( !HZD_OnlineHazardCheck( map->hzd, pos, &control->mov, HZD_CHK_ALL, HZD_SEG_NO_PLAYER ) &&
+          !GM_OnlineTargetCheckAny( &control->mov, pos, map->index, &tmp ) )
+     {
+-        if ( dis > work->vision.length )
++        if ( dis > MgsEnemyRange( work->vision.length ) )
+         {
+             work->vision.pad = 1;
+         }
+diff --git a/source/animal/zako11e/zk11eaction.c b/source/animal/zako11e/zk11eaction.c
+index 8393188..fba2835 100644
+--- a/source/animal/zako11e/zk11eaction.c
++++ b/source/animal/zako11e/zk11eaction.c
+@@ -1,4 +1,9 @@
+ #include "enemy/enemy.h"
++#ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
++#else
++#define MgsEnemyRange( dis ) ( dis )
++#endif
+ 
+ #include "mgstype.h"
+ #include "libgv/libgv.h"
+@@ -1806,11 +1811,11 @@ void ZAKO11E_PutBulletEx_800D7EC8( ZakoWork *work )
+ 
+     if ( GV_Time & 3 )
+     {
+-        NewBulletEx( BULLET_RECOILSPARK,  &local_mat, 2, 1, 0, 0xA, work->field_B84, 0x2710, 0x2EE);
++        NewBulletEx( BULLET_RECOILSPARK,  &local_mat, 2, 1, 0, 0xA, work->field_B84, MgsEnemyRange( 0x2710 ), 0x2EE);
+     }
+     else
+     {
+-        NewBulletEx( BULLET_RECOILSPARK | BULLET_NO_HZD, &local_mat, 2, 1, 0, 0xA, work->field_B84, 0x2710, 0x2EE);
++        NewBulletEx( BULLET_RECOILSPARK | BULLET_NO_HZD, &local_mat, 2, 1, 0, 0xA, work->field_B84, MgsEnemyRange( 0x2710 ), 0x2EE);
+     }
+ 
+     GM_SeSetMode( &work->control.mov, SE_ENEMY_SHOT, GM_SEMODE_BOMB );
+diff --git a/source/animal/zako11e/zk11eenemy.c b/source/animal/zako11e/zk11eenemy.c
+index af9ddf9..6de1f00 100644
+--- a/source/animal/zako11e/zk11eenemy.c
++++ b/source/animal/zako11e/zk11eenemy.c
+@@ -1,5 +1,10 @@
+ #include "enemy/enemy.h"
+ #ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
++#else
++#define MgsEnemyRange( dis ) ( dis )
++#endif
++#ifdef MGS_NATIVE
+ #include "mgs_vr.h"
+ #include "mgs_modern_hearing.h"
+ #endif
+@@ -294,7 +299,7 @@ void s11e_zk11ecom_800D8668( ZakoWork* work )
+     if ( ZakoCommand_800DF280.field_0x0C % ZakoCommand_800DF280.field_0x08 == work->field_B74 )
+     {
+         //ridiculous, but its the only way it matches
+-        if ( ZAKO11E_EYE_LENGTH_800C3904 + 2000 >= dis )
++        if ( MgsEnemyRange( ZAKO11E_EYE_LENGTH_800C3904 + 2000 ) >= dis )
+         {
+             if ( 2000 >= diff )
+             {
+@@ -305,7 +310,7 @@ void s11e_zk11ecom_800D8668( ZakoWork* work )
+                     {
+                         if ( !( GM_OnlineTargetCheckAny( &ctrl->mov, pos, map->index, &svec ) ) )
+                         {
+-                            if ( work->vision.length < dis )
++                            if ( MgsEnemyRange( work->vision.length ) < dis )
+                             {
+                                 work->vision.field_B92 = 1;
+                             }
+diff --git a/source/animal/zako11f/override.c b/source/animal/zako11f/override.c
+index d67d70a..a2cf2c6 100644
+--- a/source/animal/zako11f/override.c
++++ b/source/animal/zako11f/override.c
+@@ -1,4 +1,9 @@
+ #include "game/game.h"
++#ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
++#else
++#define MgsEnemyRange( dis ) ( dis )
++#endif
+ #include "enemy/enemy.h"
+ 
+ extern SVECTOR s11i_dword_800C34C4[3];
+@@ -614,7 +619,7 @@ void s11i_zk11fcom_800D078C( Zako11FWork *work )
+             work->count3 = 0;
+         }
+ 
+-        if (s11i_zk11fcom_800D0DA8() && work->sn_dis > ZAKO11F_EYE_LENGTH_800C3694 + 2000)
++        if (s11i_zk11fcom_800D0DA8() && work->sn_dis > MgsEnemyRange(ZAKO11F_EYE_LENGTH_800C3694 + 2000))
+         {
+             s11i_zk11fcom_800CFAF4(work);
+         }
+@@ -627,7 +632,7 @@ void s11i_zk11fcom_800D078C( Zako11FWork *work )
+             work->count3 = 0;
+         }
+ 
+-        if (s11i_zk11fcom_800D0DA8() && work->sn_dis > ZAKO11F_EYE_LENGTH_800C3694 + 2000)
++        if (s11i_zk11fcom_800D0DA8() && work->sn_dis > MgsEnemyRange(ZAKO11F_EYE_LENGTH_800C3694 + 2000))
+         {
+             s11i_zk11fcom_800CFAF4(work);
+         }
+@@ -649,7 +654,7 @@ void s11i_zk11fcom_800D078C( Zako11FWork *work )
+             work->count3 = 0;
+         }
+ 
+-        if (s11i_zk11fcom_800D0DA8() && work->sn_dis > ZAKO11F_EYE_LENGTH_800C3694 + 2000)
++        if (s11i_zk11fcom_800D0DA8() && work->sn_dis > MgsEnemyRange(ZAKO11F_EYE_LENGTH_800C3694 + 2000))
+         {
+             s11i_zk11fcom_800CFAF4(work);
+         }
+diff --git a/source/animal/zako11f/put.c b/source/animal/zako11f/put.c
+index 4d59c55..19079a5 100644
+--- a/source/animal/zako11f/put.c
++++ b/source/animal/zako11f/put.c
+@@ -1,4 +1,9 @@
+ #include "enemy/enemy.h"
++#ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
++#else
++#define MgsEnemyRange( dis ) ( dis )
++#endif
+ #include "anime/animconv/anime.h"
+ #include "game/item.h"
+ #include "okajima/blood.h"
+@@ -255,11 +260,11 @@ void ZAKO11F_PutBulletEx_800CD4DC( Zako11FWork *work )
+ 
+     if ( GV_Time & 3 )
+     {
+-        NewBulletEx(BULLET_RECOILSPARK, &local, ENEMY_SIDE, 1, 0, 0xA, work->field_B84, 10000, 750);
++        NewBulletEx(BULLET_RECOILSPARK, &local, ENEMY_SIDE, 1, 0, 0xA, work->field_B84, MgsEnemyRange(10000), 750);
+     }
+     else
+     {
+-        NewBulletEx(BULLET_RECOILSPARK | BULLET_NO_HZD, &local, ENEMY_SIDE, 1, 0, 0xA, work->field_B84, 10000, 750);
++        NewBulletEx(BULLET_RECOILSPARK | BULLET_NO_HZD, &local, ENEMY_SIDE, 1, 0, 0xA, work->field_B84, MgsEnemyRange(10000), 750);
+     }
+ 
+     GM_SeSetMode( &work->control.mov, SE_ENEMY_SHOT, GM_SEMODE_BOMB );
+diff --git a/source/animal/zako11f/zk11fact.c b/source/animal/zako11f/zk11fact.c
+index 5bd6ed8..8cdde4a 100644
+--- a/source/animal/zako11f/zk11fact.c
++++ b/source/animal/zako11f/zk11fact.c
+@@ -1,5 +1,10 @@
+ #include "enemy/enemy.h"
+ #ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
++#else
++#define MgsEnemyRange( dis ) ( dis )
++#endif
++#ifdef MGS_NATIVE
+ #include "mgs_vr.h"
+ #include "mgs_modern_hearing.h"
+ #endif
+@@ -293,7 +298,7 @@ void s11i_asiato_800CDD64( Zako11FWork *work )
+ 
+     if ( Zako11FCommand_800D5AF8.field_0x0C % Zako11FCommand_800D5AF8.n_watchers == work->param.index )
+     {
+-        if ( ZAKO11F_EYE_LENGTH_800C3694 + 2000 < dis )
++        if ( MgsEnemyRange( ZAKO11F_EYE_LENGTH_800C3694 + 2000 ) < dis )
+         {
+             work->vision.field_B92 = 0;
+             return;
+@@ -320,7 +325,7 @@ void s11i_asiato_800CDD64( Zako11FWork *work )
+ 
+         if ( !( GM_OnlineTargetCheckAny( mov, pos, map->index, &diff ) ) )
+         {
+-            if ( work->vision.length < dis )
++            if ( MgsEnemyRange( work->vision.length ) < dis )
+             {
+                 work->vision.field_B92 = 1;
+             }
+diff --git a/source/enemy/action.c b/source/enemy/action.c
+index dca731b..f05d57c 100644
+--- a/source/enemy/action.c
++++ b/source/enemy/action.c
+@@ -1,4 +1,9 @@
+ #include "enemy.h"
++#ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
++#else
++#define MgsEnemyRange( dis ) ( dis )
++#endif
+ 
+ #include <stdio.h>
+ #include <sys/types.h>
+@@ -2029,11 +2034,11 @@ void ENE_PutBulletEx( WatcherWork *work )
+ 
+     if ( GV_Time & 3 )
+     {
+-        NewBulletEx( BULLET_RECOILSPARK,  &local_mat, 2, 1, 0, 0xA, damage, 0x2710, 0x2EE);
++        NewBulletEx( BULLET_RECOILSPARK,  &local_mat, 2, 1, 0, 0xA, damage, MgsEnemyRange( 0x2710 ), 0x2EE);
+     }
+     else
+     {
+-        NewBulletEx( BULLET_RECOILSPARK | BULLET_NO_HZD, &local_mat, 2, 1, 0, 0xA, damage, 0x2710, 0x2EE);
++        NewBulletEx( BULLET_RECOILSPARK | BULLET_NO_HZD, &local_mat, 2, 1, 0, 0xA, damage, MgsEnemyRange( 0x2710 ), 0x2EE);
+     }
+ 
+     GM_SeSetMode( &work->control.mov, SE_ENEMY_SHOT, GM_SEMODE_BOMB );
+diff --git a/source/enemy/camera.c b/source/enemy/camera.c
+index efb42a3..c8c388c 100644
+--- a/source/enemy/camera.c
++++ b/source/enemy/camera.c
+@@ -1,4 +1,9 @@
+ #include "camera.h"
++#ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
++#else
++#define MgsEnemyRange( dis ) ( dis )
++#endif
+ #ifdef MGS_GODOT_SCENE
+ #include "mgs_godot_scene.h"
+ #endif
+@@ -176,7 +181,7 @@ int s01a_camera_800D4E08(Work *work)
+     dir2 = GV_DiffDirAbs(svec.vx, ctrl->rot.vx);
+ 
+     if (work->field_280 < dir2 || work->field_280 < dir ||
+-        GV_DiffVec3(&ctrl->mov, &GM_PlayerPosition) > work->field_27E)
++        GV_DiffVec3(&ctrl->mov, &GM_PlayerPosition) > MgsEnemyRange(work->field_27E))
+     {
+         work->field_1DC = 0;
+         return 0;
+diff --git a/source/enemy/camera2.c b/source/enemy/camera2.c
+index c2b583e..f2733e2 100644
+--- a/source/enemy/camera2.c
++++ b/source/enemy/camera2.c
+@@ -1,4 +1,9 @@
+ #include "strcode.h"
++#ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
++#else
++#define MgsEnemyRange( dis ) ( dis )
++#endif
+ #ifdef MGS_GODOT_SCENE
+ #include "mgs_godot_scene.h"
+ #endif
+@@ -148,7 +153,7 @@ static int CheckVisible( Work *work )
+ 
+     if ( dx > work->width ) return 0;
+     if ( dy > work->width ) return 0;
+-    if ( GV_DiffVec3( mov, &GM_PlayerPosition ) > work->length ) return 0;
++    if ( GV_DiffVec3( mov, &GM_PlayerPosition ) > MgsEnemyRange( work->length ) ) return 0;
+     return HZD_OnlineHazardCheck( work->control.map->hzd, mov, &GM_PlayerPosition, HZD_CHK_ALL, HZD_SEG_NO_NAVIGATE ) == 0;
+ }
+ 
+diff --git a/source/enemy/enemy.c b/source/enemy/enemy.c
+index 56cf3c6..a0d0d18 100644
+--- a/source/enemy/enemy.c
++++ b/source/enemy/enemy.c
+@@ -1,5 +1,10 @@
+ #include "enemy.h"
+ #ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
++#else
++#define MgsEnemyRange( dis ) ( dis )
++#endif
++#ifdef MGS_NATIVE
+ #include "mgs_vr.h"
+ #include "mgs_modern_hearing.h"
+ #endif
+@@ -322,7 +327,7 @@ void s00a_command_800C9E68( WatcherWork* work )
+     {
+         x = 2000;
+         //ridiculous, but its the only way it matches
+-        if ( COM_EYE_LENGTH + x >= dis )
++        if ( MgsEnemyRange( COM_EYE_LENGTH + x ) >= dis )
+         {
+             if ( x >= diff )
+             {
+@@ -333,7 +338,7 @@ void s00a_command_800C9E68( WatcherWork* work )
+                     {
+                         if ( !( GM_OnlineTargetCheckAny( &ctrl->mov, pos, map->index, &svec ) ) )
+                         {
+-                            if ( work->vision.length < dis )
++                            if ( MgsEnemyRange( work->vision.length ) < dis )
+                             {
+                                 work->vision.field_B92 = 1;
+                             }
+diff --git a/source/enemy/think.c b/source/enemy/think.c
+index 13803f8..4d89ee8 100644
+--- a/source/enemy/think.c
++++ b/source/enemy/think.c
+@@ -1,4 +1,9 @@
+ #include "enemy.h"
++#ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
++#else
++#define MgsEnemyRange( dis ) ( dis )
++#endif
+ #include "enemy/eyeflash.h"     // for NewEyeflash
+ 
+ #include <stdio.h>
+@@ -1686,7 +1691,7 @@ int Think3_AttackSetup_800CCE08( WatcherWork *work )
+                 return 0x18;
+             }
+ 
+-            if ( work->sn_dis < COM_SHOOTRANGE && work->vision.field_B92 == 2 )
++            if ( work->sn_dis < MgsEnemyRange( COM_SHOOTRANGE ) && work->vision.field_B92 == 2 )
+             {
+                 if ( work->sn_dis < 1000 &&                 /* 距離が近かなかったら */
+                     !(GM_PlayerStatus & PLAYER_SQUAT) &&    /* しゃがんでなかったら */
+@@ -1703,7 +1708,7 @@ int Think3_AttackSetup_800CCE08( WatcherWork *work )
+     }
+     else
+     {
+-        if ( work->sn_dis < COM_SHOOTRANGE && work->vision.field_B92 == 2 && (work->count3 & 1) )
++        if ( work->sn_dis < MgsEnemyRange( COM_SHOOTRANGE ) && work->vision.field_B92 == 2 && (work->count3 & 1) )
+         {
+             if ( work->sn_dis < 1000 &&                 /* 距離が近かなかったら */
+                 !(GM_PlayerStatus & PLAYER_SQUAT) &&    /* しゃがんでなかったら */
+diff --git a/source/okajima/guncame.c b/source/okajima/guncame.c
+index aa8d4e6..f66d474 100644
+--- a/source/okajima/guncame.c
++++ b/source/okajima/guncame.c
+@@ -1,4 +1,9 @@
+ #include "guncame.h"
++#ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
++#else
++#define MgsEnemyRange( dis ) ( dis )
++#endif
+ #ifdef MGS_GODOT_SCENE
+ #include "mgs_godot_scene.h"
+ #endif
+@@ -271,7 +276,7 @@ int GunCame_800C7224(Work *work)
+ 
+             if ((work->field_368 >= dx) &&
+                 (work->field_368 >= dy) &&
+-                (work->field_364 >= GV_DiffVec3(&work->control.mov, &work->field_3AC[index])) &&
++                (MgsEnemyRange(work->field_364) >= GV_DiffVec3(&work->control.mov, &work->field_3AC[index])) &&
+                 !HZD_OnlineHazardCheck(work->control.map->hzd, &work->control.mov, &work->field_3AC[index], HZD_CHK_ALL, SEGMENT_ATR))
+             {
+                 success = 1;
+@@ -327,7 +332,7 @@ void GunCame_800C73D0(Work *work)
+ 
+     if (GM_GameStatus & (STATE_DEMO | STATE_PADDEMO | STATE_PADRELEASE))
+     {
+-        NewBulletEx(BULLET_RECOILSPARK, &pos, 0, 1, 0, 30, 0, work->field_364, 2000);
++        NewBulletEx(BULLET_RECOILSPARK, &pos, 0, 1, 0, 30, 0, MgsEnemyRange(work->field_364), 2000);
+     }
+     else
+     {
+@@ -336,19 +341,19 @@ void GunCame_800C73D0(Work *work)
+         case GM_LEVEL_VERYEASY:
+         case GM_LEVEL_EASY:
+         default:
+-            NewBulletEx(BULLET_RECOILSPARK, &pos, 0, 1, 0, 30, 80, work->field_364, 2000);
++            NewBulletEx(BULLET_RECOILSPARK, &pos, 0, 1, 0, 30, 80, MgsEnemyRange(work->field_364), 2000);
+             break;
+ 
+         case GM_LEVEL_NORMAL:
+-            NewBulletEx(BULLET_RECOILSPARK, &pos, 0, 1, 0, 30, 120, work->field_364, 2000);
++            NewBulletEx(BULLET_RECOILSPARK, &pos, 0, 1, 0, 30, 120, MgsEnemyRange(work->field_364), 2000);
+             break;
+ 
+         case GM_LEVEL_HARD:
+-            NewBulletEx(BULLET_RECOILSPARK, &pos, 0, 1, 0, 30, 120, work->field_364, 2000);;
++            NewBulletEx(BULLET_RECOILSPARK, &pos, 0, 1, 0, 30, 120, MgsEnemyRange(work->field_364), 2000);;
+             break;
+ 
+         case GM_LEVEL_EXTREME:
+-            NewBulletEx(BULLET_RECOILSPARK, &pos, 0, 1, 0, 30, 160, work->field_364, 2000);
++            NewBulletEx(BULLET_RECOILSPARK, &pos, 0, 1, 0, 30, 160, MgsEnemyRange(work->field_364), 2000);
+             break;
+         }
+     }

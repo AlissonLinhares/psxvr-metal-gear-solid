@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using ReIntegral;
 
@@ -152,10 +153,104 @@ internal static class LauncherSettingsTest
     {
         string directory = Path.Combine(Path.GetTempPath(), "reintegral-settings-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
-        try { CheckQuoting(); CheckSettings(directory); CheckArguments(); CheckCaptureIsolation(); CheckDithering(directory); }
+        try
+        {
+            CheckQuoting(); CheckSettings(directory); CheckArguments(); CheckCaptureIsolation(); CheckDithering(directory);
+            CheckExperience(directory);
+        }
         finally { Directory.Delete(directory, true); }
         Console.WriteLine("Launcher settings, Windows argument quoting and option checks passed.");
         return 0;
+    }
+
+    private static readonly string[] ModernVariables = { "MGS_MODERN_HEADSHOT", "MGS_MODERN_NO_DAMAGE_COOLDOWN",
+        "MGS_MODERN_ENEMY_RANGE", "MGS_MODERN_HEARING", "MGS_MODERN_CAMERA_ALERT", "MGS_MODERN_CAMERA_ANY_FIREARM" };
+
+    private static Settings Modern(int only)
+    {
+        return new Settings { VrExperience = "modern", ModernHeadshot = only == 0, ModernNoDamageCooldown = only == 1,
+            ModernEnemyRange = only == 2, ModernHearing = only == 3, ModernCameraAlert = only == 4, ModernCameraAnyFirearm = only == 5 };
+    }
+
+    private static void RequireExperience(Settings settings, string mode, int mask, string message)
+    {
+        var environment = GameLaunch.ExperienceEnvironment(settings);
+        Require(environment.Count == 7 && environment["MGS_VR_EXPERIENCE"] == mode, message + ": mode");
+        for (int i = 0; i < ModernVariables.Length; ++i)
+            Require(environment[ModernVariables[i]] == (((mask >> i) & 1) != 0 ? "1" : "0"), message + ": " + ModernVariables[i]);
+    }
+
+    /* Nostalgic or Modern VR Experience, and the six Modern switches the game reads from its environment. */
+    private static void CheckExperience(string directory)
+    {
+        var fresh = new Settings();
+        Require(fresh.VrExperience == "nostalgic" && !fresh.IsModernExperience, "Nostalgic must be the default experience");
+        Require(fresh.ModernHeadshot && fresh.ModernNoDamageCooldown && fresh.ModernEnemyRange && fresh.ModernHearing &&
+            fresh.ModernCameraAlert && fresh.ModernCameraAnyFirearm, "Every Modern option must default on");
+        RequireExperience(fresh, "nostalgic", 0, "Nostalgic turned a Modern switch on");
+
+        string path = Path.Combine(directory, "experience.xml");
+        File.WriteAllText(path, "<Settings><Version>1</Version><VrTurn>snap</VrTurn></Settings>");
+        var old = Settings.Load(path);
+        Require(!old.IsModernExperience && old.ModernHeadshot && old.ModernCameraAnyFirearm && old.VrTurn == "snap",
+            "A profile from before the experience choice must load as Nostalgic with the Modern defaults");
+
+        RequireExperience(new Settings { VrExperience = "modern" }, "modern", 0x3f, "Modern with the defaults");
+        for (int i = 0; i < ModernVariables.Length; ++i)
+        {
+            RequireExperience(Modern(i), "modern", 1 << i, "Modern option " + i + " is not its own switch");
+            var nostalgic = Modern(i);
+            nostalgic.VrExperience = "nostalgic";
+            RequireExperience(nostalgic, "nostalgic", 0, "Nostalgic passed Modern option " + i);
+        }
+        foreach (string unknown in new[] { "Modern", "MODERN", "", null, "turbo", " modern" })
+        {
+            var settings = new Settings { VrExperience = unknown };
+            Require(!settings.IsModernExperience, "An unknown experience counts as Modern: " + unknown);
+            RequireExperience(settings, "nostalgic", 0, "An unknown experience enabled a Modern switch");
+        }
+
+        var saved = Modern(3);
+        saved.ModernCameraAlert = true;
+        saved.Save(path);
+        var restored = Settings.Load(path);
+        Require(restored.IsModernExperience && restored.ModernHearing && restored.ModernCameraAlert && !restored.ModernHeadshot &&
+            !restored.ModernNoDamageCooldown && !restored.ModernEnemyRange && !restored.ModernCameraAnyFirearm,
+            "The experience choice did not round-trip");
+        Require(!File.ReadAllText(path).Contains("IsModernExperience"), "A derived value was written to settings.xml");
+        restored.VrExperience = "nostalgic";
+        restored.Save(path);
+        restored = Settings.Load(path);
+        Require(!restored.IsModernExperience && restored.ModernHearing && restored.ModernCameraAlert && !restored.ModernHeadshot,
+            "Choosing Nostalgic lost the Modern options");
+
+        // The launcher's own environment must not leak a switch into the game.
+        string[] previous = new string[ModernVariables.Length + 1];
+        string[] keys = new[] { "MGS_VR_EXPERIENCE" }.Concat(ModernVariables).ToArray();
+        for (int i = 0; i < keys.Length; ++i) previous[i] = Environment.GetEnvironmentVariable(keys[i]);
+        try
+        {
+            Environment.SetEnvironmentVariable("MGS_VR_EXPERIENCE", "modern");
+            foreach (string key in ModernVariables) Environment.SetEnvironmentVariable(key, "1");
+            var start = GameLaunch.StartInfo("fixture.exe", "", directory);
+            GameLaunch.ConfigureExperience(start, new Settings());
+            Require(start.EnvironmentVariables["MGS_VR_EXPERIENCE"] == "nostalgic", "An inherited experience reached the game");
+            foreach (string key in ModernVariables)
+                Require(start.EnvironmentVariables[key] == "0", "An inherited Modern switch reached the game: " + key);
+            start = GameLaunch.StartInfo("fixture.exe", "", directory);
+            GameLaunch.ConfigureExperience(start, Modern(4));
+            Require(start.EnvironmentVariables["MGS_VR_EXPERIENCE"] == "modern" && start.EnvironmentVariables["MGS_MODERN_CAMERA_ALERT"] == "1" &&
+                start.EnvironmentVariables["MGS_MODERN_HEARING"] == "0", "Modern switches were not passed to the game");
+        }
+        finally { for (int i = 0; i < keys.Length; ++i) Environment.SetEnvironmentVariable(keys[i], previous[i]); }
+
+        Require(GameLaunch.ExperienceSummary(Modern(0)) == "Experience modern: MGS_MODERN_HEADSHOT=1 MGS_MODERN_NO_DAMAGE_COOLDOWN=0 " +
+            "MGS_MODERN_ENEMY_RANGE=0 MGS_MODERN_HEARING=0 MGS_MODERN_CAMERA_ALERT=0 MGS_MODERN_CAMERA_ANY_FIREARM=0",
+            "Unexpected log line: " + GameLaunch.ExperienceSummary(Modern(0)));
+        Require(GameLaunch.ExperienceSummary(new Settings()).StartsWith("Experience nostalgic: MGS_MODERN_HEADSHOT=0 "),
+            "Unexpected Nostalgic log line");
+        Require(GameLaunch.Arguments(new Settings { VrExperience = "modern" }, true) == GameLaunch.Arguments(new Settings(), true),
+            "The experience must reach the game through its environment, not its command line");
     }
 
     private static void CheckCaptureIsolation()
