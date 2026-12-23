@@ -1,10 +1,25 @@
-# PSX VR - Metal Gear Solid
+<p align="center">
+  <img src="assets/branding/psx-vr-logo-banner.svg" alt="PSXVR: Metal Gear Solid" width="800">
+</p>
 
-![PSX VR - Metal Gear Solid](assets/branding/psx-vr-logo-banner.svg)
+# PSXVR: Metal Gear Solid Integral
 
-A VR mod for **Metal Gear Solid: Integral** (PlayStation), with full motion
-controls and 6DoF. It is completely free and must never be used in combination
-with any kind of monetization.
+> [!IMPORTANT]
+> **This project is in development and has not been released yet.** To hear about
+> the release and follow the news, subscribe to the
+> [YouTube channel](https://www.youtube.com/@alissonlinhares).
+
+**PSXVR: Metal Gear Solid Integral** is a VR mod for the PlayStation version of
+*Metal Gear Solid: Integral*.
+
+Unlike the BONEWORKS mod and the other mods available, this one lets you play
+the **original** Metal Gear Solid entirely in VR, with modern features and
+shooting mechanics. It lets you experience the original PlayStation 1 game in
+virtual reality.
+
+This project was made by a Metal Gear Solid fan who always dreamed of playing
+this game in VR. It is a tribute to the original, made with a lot of care for
+everyone who grew up sneaking through Shadow Moses. I hope you like it!
 
 - This mod is unofficial and is not supported by, endorsed by, or affiliated
   with Konami in any way.
@@ -13,311 +28,221 @@ with any kind of monetization.
 - To play, select your two discs in the launcher and press **Play**. See
   [VR mode](docs/VR_MODE.md).
 
-This mod is built on **Drommedhar**'s
-[MGS RE-INTEGRAL](https://github.com/Drommedhar/mgs-reintegral), described below.
+## How to play
 
-# RE:INTEGRAL
+![How to play in six steps, explained below](docs/images/how-to-play.png)
 
-![RE:INTEGRAL logo](assets/branding/re-integral-logo.png)
+<details>
+<summary><b>Step-by-step instructions</b></summary>
 
-**Metal Gear Solid Re:Integral** is an unofficial native source port of the
-PlayStation *Metal Gear Solid Integral*, built from FoxdieTeam's recovered C
-and the PsyZ platform library. Godot handles presentation and visual modding;
-the native runtime owns gameplay, collision, animation state, audio, saves
-and timing.
+### 1. Download the launcher
 
-Version **0.3.1** brings the Godot renderer and modding SDK together with the
-launcher and preserved **Legacy 0.2** renderer. Windows is the current target.
-Linux support is planned, not available in these packages.
+When the mod is released, download `psxvr_mgs.exe` from
+[Releases](../../releases) and put it in a folder of its own. It is a single file, so there is nothing to install.
 
-## Player and mod creator documentation
+### 2. Install SteamVR and connect your headset
 
-- **[Player guide](docs/PLAYER_GUIDE.md):** set up the Godot package, choose a renderer, install/update mod ZIPs, use the controls, back up saves and troubleshoot.
-- **[Mod creator guide](docs/MOD_CREATOR_GUIDE.md):** prepare your discs, edit maps, materials, lighting, supported actors, UI and effects, test in the native game and export a portable ZIP.
-- **[SDK quickstart](docs/SDK_QUICKSTART.md):** package entry points and the two guides. **[Technical reference](docs/GODOT_MODDING.md):** manifests, scripting and GDExtension APIs.
+Install [Steam](https://store.steampowered.com/about/) on your PC, then install
+[SteamVR](https://store.steampowered.com/app/250820/SteamVR/) from it. SteamVR
+runs on the PC, not on the headset.
 
-[0.3 release notes](docs/RELEASE_0.3.md) describe the two downloads and known limits.
-The [release runbook](docs/RELEASING.md) covers local builds and the manual workflow.
+- **Quest 1, 2 or 3:** connect the headset to the PC with Steam Link, Meta Quest
+  Link, Air Link or Virtual Desktop, whichever your Quest supports.
+- **Other headsets:** any headset that works with SteamVR will do.
 
-## Play
+### 3. Get your disc images
 
-Find published builds on [Releases](https://github.com/Drommedhar/mgs-reintegral/releases).
-The 0.3 release provides these downloads:
+You need images of your own discs, from this exact version of the game:
 
-| Download | Contents |
+**Metal Gear Solid: Integral**, the original Japanese PlayStation release (NTSC-J,
+Konami, June 1999).
+
+| Disc | Serial number | Needed |
+| --- | --- | --- |
+| **Disc 1** | `SLPM-86247` | Yes |
+| **Disc 2** | `SLPM-86248` | Yes |
+| **Disc 3** (VR-Disc) | `SLPM-86249` | No |
+
+The serial number is printed on the disc. *Metal Gear Solid* without "Integral",
+and the American and European versions, do not work. Later Japanese reissues, such
+as *Konami the Best* (`SLPM-86470`), have not been tested.
+
+The launcher accepts CUE/BIN, CHD, or a raw BIN, IMG or ISO (2352 bytes per
+sector). If your images are in a ZIP or RAR file, extract them first.
+
+<details>
+<summary><b>Check that your images are the tested version</b></summary>
+
+These are the BIN files that the mod was tested with:
+
+| Disc | Size in bytes | SHA-256 |
+| --- | --- | --- |
+| **Disc 1** | 719,667,312 | `9b4c110591cc11126168612ce646d74c94478ef1ebb508509feb4ff0bb69a0e5` |
+| **Disc 2** | 745,788,624 | `aa57800395cb552c1fe860832846e5ff4d8d050febdff1a8d3ed2936c849a339` |
+
+To see the SHA-256 of your file, run this in PowerShell:
+
+```powershell
+Get-FileHash "Disc 1.bin"
+```
+
+An image with a different SHA-256 can still work. The launcher checks both discs
+when you press **Play** and tells you if one is not accepted.
+
+</details>
+
+### 4. Put everything in the same folder
+
+Put the disc images next to `psxvr_mgs.exe`. If you use CUE/BIN, keep each CUE
+with its BIN. The folder should look like this (your file names can be
+different):
+
+```text
+PSXVR/
+  psxvr_mgs.exe
+  Disc 1.cue
+  Disc 1.bin
+  Disc 2.cue
+  Disc 2.bin
+```
+
+### 5. Open SteamVR
+
+Turn on your headset, connect it to the PC and open SteamVR. Wait until SteamVR
+shows that the headset and both controllers are ready.
+
+### 6. Open the launcher and play
+
+Double-click `psxvr_mgs.exe`. The launcher finds the two discs by itself. If it
+does not, choose them with **Browse…** in the **Discs and display** tab. Then
+press **Play** and put on your headset.
+
+The first time you press **Play**, the launcher prepares your discs. This takes
+a few minutes, uses about 650 MB of disk space and happens only once.
+
+</details>
+
+## Launcher
+
+### 1. Discs and display
+
+![Launcher, Discs and display tab](docs/images/launcher-discs-and-display.png)
+
+<details>
+<summary><b>What each Discs and display option does</b></summary>
+
+| Option | What it does |
 | --- | --- |
-| `reintegral-0.3.1-windows-x86.zip` | Game, launcher, Godot presentation project and preserved Legacy 0.2 renderer |
-| `reintegral-sdk-0.3.1-windows-x86.zip` | Everything in the game package, plus the editor plugin, examples and GDExtension sources |
-| `reintegral-0.3.1-symbols.zip` | Matching native debug symbols; not needed to play |
-| `reintegral-0.3.1-SHA256SUMS.txt` | Checksums for the three ZIPs |
+| **Disc 1** and **Disc 2** | The images of your two discs: CUE/BIN, CHD, or a raw BIN, IMG or ISO. Discs in the same folder as the launcher are found automatically. |
+| **Output resolution** | The resolution of the game window on your monitor. |
 
-Both game and SDK require **64-bit Windows 10 22H2 or Windows 11** and .NET
-Framework 4.8 for the launcher. The gameplay host remains x86; Godot and the
-supporting tools are x64. Godot uses **Vulkan Forward+** on Windows. The
-preserved Legacy renderer uses Direct3D 12.
+</details>
 
-Supply your own Japanese Integral campaign discs: Disc 1 (`SLPM-86247`) and
-Disc 2 (`SLPM-86248`), as CUE/BIN, CHD, or a BIN, IMG or ISO with complete
-sectors (see [disc image formats](docs/PLAYER_GUIDE.md#disc-images)). Other regional releases are not
-substitutes for the gameplay discs.
-No game assets, prepared content, saves or user mods are included.
+### 2. VR
 
-1. Extract the **whole game or SDK ZIP** into a writable folder.
-2. Run **Prepare.cmd**, select both campaign **CUE** files together and let
-   preparation finish. Keep the CUE files and their referenced BIN files available.
-3. Run **Play.cmd** to open the launcher. Under **Discs and display**, select
-   your discs and output resolution.
-4. Start your OpenXR runtime, then press **Play**. The launcher always starts
-   the VR mode; see [VR mode](docs/VR_MODE.md).
+![Launcher, VR tab](docs/images/launcher-vr.png)
 
-Missing Godot, PowerShell and Python tools download on first use, with pinned
-checksum verification. Installed tools are reused offline. You do not need a
-compiler or a separate tool installation. After preparation, the launcher also
-opens directly through **psxvr_mgs.exe**. First imports can take time; the
-launcher shows status and progress and caches the results.
+<details>
+<summary><b>What each VR option does</b></summary>
 
-### Single-file launcher (psxvr_mgs.exe)
-
-`psxvr_mgs.exe` is the VR launcher with everything it runs in one portable file. Double-click it,
-choose your two discs and press **Play**. Discs in the same folder as the launcher are chosen by themselves. It unpacks its programs once to
-`%LOCALAPPDATA%\psxvr_mgs`; the first **Play** also converts your discs there (a few minutes, about
-650 MB). Settings and saves stay in `%LOCALAPPDATA%\RE-INTEGRAL`. It contains no game data.
-
-Build it from a configured Godot build with
-`cmake --build build/windows-x86-godot --target psxvr_portable`. The packer
-([package_portable.py](tools/package_portable.py)) refuses disc images and any file made from them.
-
-The earlier standalone [0.2 alpha](https://github.com/Drommedhar/mgs-reintegral/releases/tag/v0.2.0-alpha.1)
-remains available with its own [guide](docs/ALPHA.md).
-
-## Renderers and visual mods
-
-The VR launcher always uses Godot scene rendering, without visual mods, in the
-original 4:3 picture. Visual mods run from the SDK editor and
-`tools/run-godot.ps1`. The [renderer package contract](docs/RENDERER_PACKAGES.md)
-describes the descriptors that the build still installs.
-
-## Create mods
-
-Use the **SDK** package and open **Editor.cmd**. The **MGS Visuals** dock groups
-work into **Maps, Assets, UI, Effects and Mod** tabs. Original map previews load
-directly from locally prepared discs; a running game or frame capture is not
-required for authoring.
-
-- Edit original and custom models, textures, PBR materials, lights and shadows
-  using Godot's normal Scene tree, Inspector and animation tools.
-- Browse searchable gameplay and cinematic maps, edit supported UI/effects and
-  camera tracks, and attach visuals to supported moving native actor anchors.
-- Use reusable [water/frost](docs/GODOT_WATER_FROST.md) and
-  [snow](docs/GODOT_SNOW.md) helpers. Snow defaults to GPU weather collision;
-  exact CPU collision remains an option.
-- Test through the native game and export portable mod ZIPs with progress and
-  cancellation. The SDK also includes examples and GDExtension source support.
-
-For a first mod, use **Mod → Workspace → Save As…**, open a map under
-**Maps → Browse**, edit and save it, test with **Maps → Test → Run**, then use
-**Mod → Workspace → Export ZIP**. **Open ZIP…** opens an existing mod for editing.
-Exported mods contain authored changes, original-asset references and custom
-assets. Original previews remain local.
-
-Visual changes do not alter native gameplay or collision: hiding a wall leaves
-its collision in place, and adding a floor does not make it walkable. Ordinary
-visual modding needs no compiler; compiling GDExtensions requires a C++ toolchain.
-
-## Controls, saves and languages
-
-Keyboard controls use physical SDL key positions:
-
-| Input | Keyboard |
+| Option | What it does |
 | --- | --- |
-| D-pad | Arrow keys |
-| Cross / Circle / Square / Triangle | X / D / Z / S |
-| L1 / R1 | Q / R |
-| L2 / R2 | W / E |
-| Start / Select | Enter / Backspace |
-| Fullscreen / Quit | F4 / Escape |
-| Swap controller ports for Psycho Mantis | F2, or L3 + R3 on a controller |
+| **Left stick walks towards** | *Head*: you walk where you look. *Controller*: you walk where the left controller points. |
+| **Right stick turning** | *Smooth*: you turn continuously. *Snap*: you turn in 30° steps. |
+| **Height adjustment** | Raises or lowers your view, up to 50 cm. Raise it if your feet sink into the floor. |
+| **Room-scale** | Snake follows you when you step physically. |
+| **Snake's body** | Shows your arms, chest and legs. When off, you see only the gloves. |
 
-SDL gamepads are supported. Integral uses **Circle/B/D to confirm** and
-**Cross/A/X to cancel**. Inventory retains the original hold-and-release controls.
-On German QWERTZ keyboards, the physical Square key is labelled Y.
+**Gameplay** has two modes. **Nostalgic** makes minimal changes to the original
+gameplay. **Modern VR** lets you choose these changes:
 
-Direct engine launches accept `REI_CODEC_TURBO=1` to advance skippable Codec
-dialogue while Triangle is held; the launcher keeps the original speed.
-Godot scene mode uses flat PC save/load lists backed by the original native
-memory-card storage.
+| Modern VR option | What it does |
+| --- | --- |
+| **Headshots** | One bullet to the head kills a guard. Enemies only. |
+| **No damage cooldown** | Guards keep taking damage while they react to a hit, fall or get up. Enemies only. |
+| **Longer enemy vision and attack range** | Guards and cameras see and attack from farther away. The radar stays the same. |
+| **Soldiers hear unsuppressed firearms anywhere** | Every guard in the level hears an unsuppressed shot. Those within 20 m raise the alarm, and the others come to investigate. |
+| **Destroyed cameras make guards investigate** | Guards who hear a camera being destroyed come to look, without raising the alarm. |
+| **Any firearm can destroy cameras** | Bullets destroy cameras too. In the original, only explosives do. |
 
-The launcher keeps settings, saves, logs, installed mods and runtime caches
-under `%LOCALAPPDATA%\RE-INTEGRAL`. Back up `bu00` and `bu10` while the game is
-closed. Editor native tests use separate folders. Updates should be extracted
-to a new folder; preserve editable SDK workspaces before replacing an old SDK.
+</details>
 
-Optional US English and German text/speech packs are a command-line feature of
-the source checkout: see [languages](docs/LANGUAGES.md). The launcher always
-starts Integral's own text and speech. See the [player guide](docs/PLAYER_GUIDE.md).
+### 3. Extras
 
-## Status and roadmap
+![Launcher, Extras tab](docs/images/launcher-extras.png)
 
-The native main campaign was played through to the credits on 10 October 2026;
-all 92 main-game stage identities are selected in [config/stages.json](config/stages.json).
-That playthrough does not establish Godot fidelity or coverage of every branch
-and optional mode. The renderer and SDK have scoped native, editor, packaging
-and runtime checks; broader human campaign and hardware testing remain open.
+<details>
+<summary><b>What each Extras option does</b></summary>
 
-Remaining work includes sustained 60 FPS across demanding scenes/mods, broader
-visual and controller coverage, ordered actor events and lifecycle/reconnect
-handling. First imports and occasional frame spikes remain. Linux, VR Missions
-and expanded language support require further implementation and validation.
-Remix Plus remains a separate experiment.
+| Option | What it does |
+| --- | --- |
+| **All weapons and items** | Gives you every weapon and item. |
+| **Start level** | Starts from the title screen, as usual, or straight from the level you choose. |
+| **Record gameplay** | Records the session as MP4 videos of 5 minutes each. |
+| **Record my voice too** | Also records your microphone, as a separate WAV file beside each video. |
+| **Save recordings in** | The folder for your recordings. |
 
-The [SDK execution ledger](docs/GODOT_SDK_PROGRESS.md) records current evidence
-and remaining tasks against the [master plan](docs/GODOT_SDK_MASTER_PLAN.html).
-[PROGRESS.md](PROGRESS.md) preserves native recovery history. For recovered
-actors, stage logic and patches, start with **[STAGE_CODE.md](STAGE_CODE.md)**.
+</details>
 
-## Build
+## Controls
 
-Building from source requires PowerShell 7, Git, 64-bit Python 3.11 or newer,
-and Visual Studio 2022 C++ Build Tools with x86 tools, a Windows SDK and the
-LLVM/Clang component. `tools/setup.ps1 -Install` can install missing Git, Python
-and Visual Studio prerequisites through Windows Package Manager; start it from
-PowerShell 7, then open a new terminal and rerun setup.
+<table>
+  <tr>
+    <td><img src="renderers/godot/project/vr_models/items/manual_pages/manual_page_02.png" alt="Left hand controls"></td>
+    <td><img src="renderers/godot/project/vr_models/items/manual_pages/manual_page_03.png" alt="Right hand controls"></td>
+  </tr>
+  <tr>
+    <td><img src="renderers/godot/project/vr_models/items/manual_pages/manual_page_04.png" alt="Body, front: where items and weapons go"></td>
+    <td><img src="renderers/godot/project/vr_models/items/manual_pages/manual_page_05.png" alt="Body, side: radar, backpack and items for the eyes"></td>
+  </tr>
+  <tr>
+    <td><img src="renderers/godot/project/vr_models/items/manual_pages/manual_page_06.png" alt="Punch and knock on walls"></td>
+    <td><img src="renderers/godot/project/vr_models/items/manual_pages/manual_page_07.png" alt="Items to hold, throw and attach"></td>
+  </tr>
+  <tr>
+    <td><img src="renderers/godot/project/vr_models/items/manual_pages/manual_page_08.png" alt="Grab and choke a guard"></td>
+    <td><img src="renderers/godot/project/vr_models/items/manual_pages/manual_page_09.png" alt="Throw and drag a guard"></td>
+  </tr>
+  <tr>
+    <td><img src="renderers/godot/project/vr_models/items/manual_pages/manual_page_10.png" alt="SOCOM"></td>
+    <td><img src="renderers/godot/project/vr_models/items/manual_pages/manual_page_11.png" alt="FA-MAS"></td>
+  </tr>
+  <tr>
+    <td><img src="renderers/godot/project/vr_models/items/manual_pages/manual_page_12.png" alt="MP5 SD"></td>
+    <td><img src="renderers/godot/project/vr_models/items/manual_pages/manual_page_13.png" alt="PSG1"></td>
+  </tr>
+  <tr>
+    <td><img src="renderers/godot/project/vr_models/items/manual_pages/manual_page_14.png" alt="M60 on the escape jeep"></td>
+    <td><img src="renderers/godot/project/vr_models/items/manual_pages/manual_page_15.png" alt="Nikita"></td>
+  </tr>
+  <tr>
+    <td><img src="renderers/godot/project/vr_models/items/manual_pages/manual_page_16.png" alt="Stinger"></td>
+    <td><img src="renderers/godot/project/vr_models/items/manual_pages/manual_page_17.png" alt="Claymore"></td>
+  </tr>
+  <tr>
+    <td><img src="renderers/godot/project/vr_models/items/manual_pages/manual_page_18.png" alt="Grenade: arm"></td>
+    <td><img src="renderers/godot/project/vr_models/items/manual_pages/manual_page_19.png" alt="Grenade: throw"></td>
+  </tr>
+  <tr>
+    <td><img src="renderers/godot/project/vr_models/items/manual_pages/manual_page_20.png" alt="C4"></td>
+    <td><img src="renderers/godot/project/vr_models/items/manual_pages/manual_page_21.png" alt="Menus and Codec"></td>
+  </tr>
+</table>
 
-```powershell
-git clone https://github.com/Drommedhar/mgs-reintegral.git
-cd mgs-reintegral
-./tools/setup.ps1
-./tools/build.ps1 -Configuration RelWithDebInfo -BuildDirectory build/windows-x86-godot -RendererModule renderers/godot/native -Version 0.3.1
-```
+## Gameplay
 
-This builds the Godot native host, launcher and tests, prepares the pinned Godot
-engine and shaders, and installs the preserved Legacy 0.2 executable under
-`build/windows-x86-godot/renderers/legacy`. Both renderers then appear as installed
-in the launcher. First use downloads checksum-verified dependencies; later builds
-reuse them. Legacy is the preserved 0.2 release, not a second build of the current
-gameplay sources. Disc preparation below is still required before playing.
+[![Watch the gameplay video on YouTube](https://img.youtube.com/vi/3OsjUMidvxE/hqdefault.jpg)](https://www.youtube.com/watch?v=3OsjUMidvxE)
 
-The optimized build is appropriate for performance checks. The source editor's
-native test runner uses `build/windows-x86-godot`. For native debugging, configure
-a separate build directory with `-Configuration Debug`. `-ConfigureOnly` and
-explicit `-Target` builds skip renderer installation. The Godot development
-descriptor points to the engine and editable project in this checkout; use release
-packaging below for a portable folder.
+[Watch the gameplay video on YouTube](https://www.youtube.com/watch?v=3OsjUMidvxE)
 
-Dependencies are pinned in [sources.lock.json](sources.lock.json). Bootstrap
-installs Python requirements into `.venv` and downloads CMake/Ninja to `.tools`.
-`./tools/bootstrap.ps1 -Check` verifies dependency and patch state. Keep upstream
-modifications reproducible through `patches/`; `vendor/` and build outputs remain
-local and ignored. The optional [native modern renderer](renderers/modern/README.md)
-remains a separate source-build path, selected with `-RendererModule renderers/modern`.
+## Special thanks
 
-## Import and run
+This mod is built on Drommedhar's
+[MGS RE-INTEGRAL](https://github.com/Drommedhar/mgs-reintegral).
 
-For a source checkout, prepare both campaign discs from your BIN/CUE folder:
+## License
 
-```powershell
-./tools/sdk.ps1 -Action prepare -DiscDirectory 'D:/Games/Integral'
-./build/windows-x86-godot/psxvr_mgs.exe
-```
-
-Choose Godot scene rendering in the launcher as described above. Preparation
-reads the disc images without modifying them and creates local content under
-`.local`. Keep the original images available for runtime disc reads.
-
-To open the source editor or launch a direct development session:
-
-```powershell
-./tools/sdk.ps1 -Action editor
-./tools/run-godot.ps1 -Scene3D
-```
-
-The direct runner uses a separate development runtime under `.local/godot-runtime`.
-The launcher uses the normal user profile. For targeted visual checks, the
-runner accepts `-Stage s00a`, `-Widescreen`, `-Resolution 2560x1440` and
-`-DebugOverlay`. Direct stage entry does not establish campaign state.
-Performance runs must keep image/frame/scene capture disabled; the FPS overlay
-can remain enabled. See [native input recording](docs/INPUT_RECORDING.md) for
-advanced development controls and [performance diagnostics](docs/PERFORMANCE_DIAGNOSTICS.md)
-for measurement details.
-
-## Release workflow
-
-After merging the release changes, run **Actions → Release game and modding SDK
-→ Run workflow** on **main**. Version defaults to **0.3.1** and **publish** is
-checked. CI builds the launcher/Godot host, verifies the preserved Legacy
-payload, runs CPU tests and package/editor checks, then uploads the game, SDK,
-symbols and checksums. It publishes **v0.3.1** as a normal release marked
-**Latest**, with prerelease disabled.
-
-Uncheck **publish** for a build without release/tag creation; its artifacts are
-retained for three days. Existing tags/releases are rejected. Normal pushes
-and merges do not trigger this workflow. The old **Build alpha release** workflow
-is separate and does not produce the 0.3 game/SDK downloads.
-
-Release packaging bundles both renderers and the Godot project into portable
-downloads. To produce the game, SDK, symbols and checksums locally, use a new
-output directory:
-
-```powershell
-./tools/prepare-godot-release.ps1 -Version 0.3.1 -BuildDirectory build/windows-x86-godot -OutputDirectory build/evidence/release-0.3
-```
-
-See [release preparation](docs/RELEASING.md) for package audits and relocated
-editor checks. Hosted CI does not establish real GPU/disc or human acceptance.
-
-## Resource overrides
-
-An additional native interface replaces individual binary resources before the
-original game loaders process them. This is separate from Godot visual mod ZIPs.
-Inspect the stage archive first:
-
-```powershell
-./.venv/Scripts/python.exe tools/list_assets.py --stage-dir .local/content/disc1/MGS/STAGE.DIR --stage s00a
-```
-
-Use an identity marked `Override=True` with `--export <identity> --output <destination>`. Place the exported file at `.local/mods/stages/s00a/<identity>`, edit it in its original binary format while retaining its exact length, and run:
-
-```powershell
-./tools/run.ps1 -Stage s00a -ModsRoot .local/mods
-```
-
-Export refuses to overwrite an existing file. Extracted original resources are
-for local editing and must not be redistributed.
-
-This native binary-resource interface accepts only exact-length resources in their original formats. Compiled stage programs (`.b`) cannot be overridden. Missing override files use the disc resource; malformed or incorrectly sized overrides are errors. For standard image/model imports and visual map editing, use the separate [Godot mod workflow](docs/MOD_CREATOR_GUIDE.md).
-
-## Validation and provenance
-
-CTest covers the native runtime, launcher, content import, resource overrides,
-input, audio and renderer protocol. Godot editor/runtime and release-package
-checks have separate coverage. See the [SDK ledger](docs/GODOT_SDK_PROGRESS.md)
-and [validation evidence](docs/VALIDATION.md) for tested configurations and limits.
-
-Scoped aislop checks run as code changes; errors and fixable warnings are blocking. Recovered vendor functions retain nonfixable complexity findings. Some scan engines lack `cppcheck`, `clang-tidy`, or `clang-format`, so these checks do not establish complete static-analysis coverage.
-
-The renderer can be supplied as a separate source module through a CMake target.
-See [renderer replacement](docs/RENDERER_MODULES.md) for the native build boundary,
-[renderer packages](docs/RENDERER_PACKAGES.md) for launcher discovery, and the
-[Godot protocol](docs/GODOT_PROTOCOL.md) for the presentation bridge. Godot already
-supports mesh/material rendering and standard-format visual asset imports;
-gameplay and collision editing remain outside this SDK's presentation scope.
-
-See [architecture](docs/ARCHITECTURE.md), [porting priorities](docs/PORTING_STATUS.md), and [third-party provenance](docs/THIRD_PARTY.md). Retail content is local and ignored by Git.
-
-## Licensing and attribution
-
-Original RE:INTEGRAL software and documentation are available under the
-[MIT License](LICENSE), within the scope stated there. Recovered game or SDK
-code, game assets or data, third-party material, and patches to upstream code
-are outside that grant and retain their applicable terms and notices. The
-[source and license inventory](docs/THIRD_PARTY.md) records what we know,
-including the missing repository-wide grant in FoxdieTeam's pinned tree and
-PsyZ's different license scopes.
-
-If you are an author, contributor, or rights holder and believe our attribution,
-licensing information, or use of your work needs correction, please open a
-**[Licensing or attribution](https://github.com/Drommedhar/mgs-reintegral/issues/new?template=licensing.md)** issue. We welcome clarification and will review
-the information in good faith and make appropriate corrections. The
-[issue template](.github/ISSUE_TEMPLATE/licensing.md) helps identify the affected material.
-
-Unofficial project; not affiliated with or endorsed by Konami.
+PSXVR is available under the [MIT License](LICENSE), within the scope stated
+there. It does not cover the original game, its recovered code, or third-party
+material, which keep their own terms. See
+[sources and licenses](docs/THIRD_PARTY.md).
