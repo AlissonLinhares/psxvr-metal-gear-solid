@@ -127,6 +127,12 @@ var missile_at := Vector3.ZERO
 var missile_way := Vector3.FORWARD
 var missile_time := 0.0
 var missile_lost_until := -1.0
+# Stinger sight display: what the tube sees, with a red square on the target the game has locked.
+const STINGER := 4
+var lock_half := 0.0
+var lock_from := Vector3.ZERO
+var lock_at := Vector3.ZERO
+var lock_time := 0.0
 var world_up := Vector3.UP
 var trigger_pull := 0.0
 var trigger_was := 0.0
@@ -470,6 +476,10 @@ func _update_scope(delta: float) -> void:
 		scoped = false
 		_update_missile_display(delta)
 		return
+	if gun != null and weapon == STINGER:
+		scoped = false
+		_update_lock_display(delta)
+		return
 	if gun == null or weapon != SNIPER or not settings.has("scope_eye"):
 		_end_scope()
 		return
@@ -512,6 +522,25 @@ func _update_missile_display(delta: float) -> void:
 	if missile_alive: lens.show_lens("nikita", frame, world_camera, delta, _missile_view(now))
 	elif now < missile_lost_until: lens.show_lens("nikita", frame, world_camera, delta, null, 0)
 	else: lens.show_lens("nikita", frame, world_camera, delta, muzzle().orthonormalized(), 1 if seated != null and chambered else -1)
+
+## Native state of the Stinger's lock (Godot world), once per native frame. `half`: half the side
+## of the game's square around the target, 0 = no lock.
+func set_lock(half: float, at: Vector3) -> void:
+	var now := Time.get_ticks_usec() / 1000000.0
+	lock_from = _lock_point(now) if lock_half > 0.0 and half > 0.0 else at
+	lock_at = at
+	lock_half = half
+	lock_time = now
+
+func _lock_point(now: float) -> Vector3:
+	return lock_from.lerp(lock_at, clampf((now - lock_time) / MISSILE_STEP, 0.0, 1.0))
+
+func _update_lock_display(delta: float) -> void:
+	var locked := lock_half > 0.0
+	var frame := gun.global_transform * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * VrGuns.scale_of(settings)), Vector3.ZERO)
+	# On with a missile in the tube; after the shot, as long as the game keeps the target for it.
+	lens.show_lens("stinger", frame, world_camera, delta, muzzle().orthonormalized(), 1 if locked or (seated != null and chambered) else -1)
+	if locked: lens.mark_target(_lock_point(Time.get_ticks_usec() / 1000000.0), lock_half)
 
 func _end_scope() -> void:
 	scoped = false

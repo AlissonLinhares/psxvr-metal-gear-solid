@@ -53,6 +53,9 @@ PALETTE = {
     "copper": ((176, 96, 56), 0.3, 1.0),          # bullet jackets (M60 belt)
     "canvas": ((84, 88, 58), 0.95, 0.0),          # olive drab canvas (M60 ammo pouch)
     "parkerized": ((44, 46, 44), 0.7, 0.35),      # phosphated steel (M60 receiver)
+    "launcher": ((40, 43, 35), 0.62, 0.1),        # Stinger launch tube: dark olive, nearly black
+    "window": ((112, 84, 168), 0.08, 0.25),       # its infrared window: violet coating
+    "marking": ((238, 160, 34), 0.55, 0.0),       # its orange squares
 }
 ORDER = list(PALETTE.keys())
 

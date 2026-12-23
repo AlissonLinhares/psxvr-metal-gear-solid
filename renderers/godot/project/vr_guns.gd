@@ -100,7 +100,7 @@ const MODELS := {
 		"support": Vector3(0.0, -0.058, -0.25),
 		"rail": {"out": -1.0, "length": 0.83, "rear": Vector3(0.0, 0.075, 1.07)},
 		"trigger_angle": 14.0, "trigger_travel": 0.0097,
-		"sight_eye": Vector3(-0.08, 0.137, 0.168),
+		"sight_eye": Vector3(-0.08, 0.145, 0.168),
 		"muzzle": Vector3(0.0, 0.075, -0.447)},
 	# PSG1: original PSG1-style sniper rifle (assets/vr_models/blender/weapons/psg1.py). HK cocking lever on the
 	# left of the cocking tube; no hold-open. "scope_eye" is the eyepiece (for a scope view).

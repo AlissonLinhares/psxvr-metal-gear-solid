@@ -16,7 +16,8 @@ automáticos; o que o usuário aprovou no headset é marcado **(testado)**.
   2 vezes mais lento.
 - **Stinger:** sem luneta; só o bipe de travamento. Trava e míssil seguem o tubo.
 - **Display (pedido em 25/11):** câmera com display traseiro, foto tirada e salva nele; monitor da
-  Nikita com a visão do míssil. O Stinger **não** tem display (o usuário corrigiu).
+  Nikita com a visão do míssil. O Stinger ficou sem display até
+  22/12/2026, quando o usuário pediu uma tela na mira, com um quadrado vermelho no alvo travado.
 - Dutos, óculos noturno/térmico, máscara de gás e caixa: fora desta tarefa.
 
 ## Regras do usuário
@@ -96,6 +97,8 @@ abre e nada do C muda (sem mudança de protocolo nem de `FirstPersonGameplayActi
 - [x] Míssil sai da boca do tubo na direção dele (`weapon/aam.c`); um disparo por puxada do gatilho.
 - [x] Bipe `SE_STINGER_LOCKON` mantido. A mira e o texto nativos só existem na janela plana.
 - [x] Teste do usuário no headset **(testado)**; Hind e Rex não foram citados em particular.
+- [x] Tela na mira (22/12/2026, `vr_lens.gd` entrada `stinger`): visão do tubo em 2x; quadrado vermelho no alvo de
+  `target_800BDF00`, enviado em `VrState.lock` (bytes 672..687). Desligada com o tubo vazio e sem trava. Não testada no headset.
 - [ ] **[deduzido]** O míssil pode nascer perto de paredes; o áudio e a janela plana seguem o tubo.
 
 ## Etapa 4: câmera com display **(testado e aprovado pelo usuário)**

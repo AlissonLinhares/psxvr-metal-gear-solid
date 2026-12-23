@@ -27,6 +27,9 @@ const OPTICS := {
 	12: {"eyes": [Vector3(0.0, 0.0305, 0.0219)], "size": Vector2(0.0712, 0.0435), "frames": [[Vector3(0.0, 0.0305, 0.0206), Vector3(0.0770, 0.0492, 0.0022)]], "objective": Vector3(0.0, 0.032, -0.056), "half_width": 144.0, "resolution": Vector2i(864, 528), "free_zoom": true},
 	# Nikita: the screen of its own folding monitor (frame: that part), the missile's view.
 	"nikita": {"eyes": [Vector3(-0.081, 0.013, 0.0268)], "size": Vector2(0.1025, 0.065), "objective": Vector3.ZERO, "zoom": 280.0, "resolution": Vector2i(880, 558)},
+	# Stinger: the display on its sight (SCREEN in stinger.py), the view along the tube at 2x with
+	# a red square on the target the game has locked.
+	"stinger": {"eyes": [Vector3(-0.08, 0.145, 0.112)], "size": Vector2(0.094, 0.059), "objective": Vector3.ZERO, "zoom": 640.0, "resolution": Vector2i(880, 552), "sight": true},
 	1: {"eyes": [Vector3(-0.032, 0.0, 0.0655), Vector3(0.032, 0.0, 0.0655)], "radius": 0.0098, "objective": Vector3(0.0, 0.0, -0.075)},
 }
 
@@ -82,12 +85,16 @@ func setup(vr_layer: int, shadow_atlas: int = 0) -> void:
 	var shader := Shader.new()
 	shader.code = "shader_type spatial; render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled; " + \
 		"uniform sampler2D image : source_color, filter_linear; uniform bool reticle = false; uniform bool rectangle = false; uniform float link = 1.0; uniform vec2 fit = vec2(1.0); " + \
+		"uniform bool sight = false; uniform vec4 lock = vec4(0.0); uniform float aspect = 1.0; " + \
 		"void fragment() { float r = rectangle ? 0.0 : length(UV - vec2(0.5)) * 2.0; if (r > 1.0) discard; " + \
 		"vec2 uv = (UV - vec2(0.5)) * fit + vec2(0.5); float inside = step(0.0, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y))); " + \
 		"ALBEDO = texture(image, uv).rgb * inside * (1.0 - smoothstep(0.88, 1.0, r)); " + \
 		"if (link < 0.5) { float n = fract(sin(dot(floor(UV * vec2(160.0, 96.0)) + vec2(floor(TIME * 24.0)), vec2(12.9898, 78.233))) * 43758.5453); ALBEDO = vec3(n * 0.45); } " + \
 		"if (link < -0.5) ALBEDO = vec3(0.01, 0.012, 0.012); " + \
-		"if (reticle) { vec2 p = abs(UV - vec2(0.5)); if (min(p.x, p.y) < 0.0022 && max(p.x, p.y) > 0.02) ALBEDO = vec3(0.0); } }"
+		"if (reticle) { vec2 p = abs(UV - vec2(0.5)); if (min(p.x, p.y) < 0.0022 && max(p.x, p.y) > 0.02) ALBEDO = vec3(0.0); } " + \
+		"if (sight && link > 0.5) { vec2 shape = vec2(aspect, 1.0); vec2 c = abs(UV - vec2(0.5)) * shape; " + \
+		"if (min(c.x, c.y) < 0.003 && max(c.x, c.y) > 0.025 && max(c.x, c.y) < 0.07) ALBEDO = vec3(0.55, 0.75, 0.55); " + \
+		"vec2 b = (abs(UV - lock.xy) - lock.zw) * shape; if (lock.z > 0.0 && abs(max(b.x, b.y)) < 0.009) ALBEDO = vec3(1.0, 0.02, 0.01); } }"
 	material.shader = shader
 	material.set_shader_parameter("image", viewport.get_texture())
 	hide_lens()
@@ -136,6 +143,7 @@ func show_lens(id: Variant, item: Transform3D, world_camera: Camera3D, delta: fl
 	material.set_shader_parameter("image", viewport.get_texture())
 	material.set_shader_parameter("fit", Vector2.ONE)
 	material.set_shader_parameter("link", float(link))
+	material.set_shader_parameter("lock", Vector4.ZERO)
 	var rigid := item.orthonormalized().basis
 	if not active:
 		aim = rigid
@@ -161,6 +169,20 @@ func show_lens(id: Variant, item: Transform3D, world_camera: Camera3D, delta: fl
 	# The camera is in its own viewport: it does not inherit this node's transform.
 	camera.global_transform = view if view is Transform3D else Transform3D(aim, item * (OPTICS[id].objective as Vector3))
 
+## Red square on a display with a "sight": around `at` (world), `half` metres to each side. Call it
+## after show_lens. It never gets too small to see, and stays at the edge for a target out of view.
+func mark_target(at: Vector3, half: float) -> void:
+	var optic: Dictionary = OPTICS.get(shown_id, {})
+	if not active or not optic.get("sight", false): return
+	var seen := camera.global_transform.affine_inverse() * at
+	if seen.z > -0.01: return
+	var aspect: float = (optic.size as Vector2).aspect()
+	var width := -seen.z * 2.0 * tan(deg_to_rad(camera.fov) / 2.0)
+	var reach := clampf(half / width, 0.04, 0.26)
+	var side := Vector2(reach, reach * aspect)
+	var centre := (Vector2(0.5, 0.5) + Vector2(seen.x, -seen.y * aspect) / width).clamp(side + Vector2(0.01, 0.01), Vector2(0.99, 0.99) - side)
+	material.set_shader_parameter("lock", Vector4(centre.x, centre.y, side.x, side.y))
+
 ## The device's display shows another picture (the flat game screen while a photo is saved).
 func show_picture(id: Variant, item: Transform3D, picture: Texture2D) -> void:
 	if not OPTICS.has(id) or not OPTICS[id].has("size"): return
@@ -183,6 +205,9 @@ func _build(id: Variant) -> void:
 	material.set_shader_parameter("reticle", bool(optic.get("reticle", false)))
 	viewport.size = optic.get("resolution", Vector2i(RESOLUTION, RESOLUTION))
 	material.set_shader_parameter("rectangle", optic.has("size"))
+	material.set_shader_parameter("sight", bool(optic.get("sight", false)))
+	material.set_shader_parameter("lock", Vector4.ZERO)
+	if optic.has("size"): material.set_shader_parameter("aspect", (optic.size as Vector2).aspect())
 	for housing in optic.get("frames", []):
 		var box := BoxMesh.new()
 		box.size = housing[1]

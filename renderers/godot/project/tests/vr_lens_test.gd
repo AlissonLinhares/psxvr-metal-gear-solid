@@ -175,6 +175,33 @@ func run() -> void:
 	gun.set_missile(false, Vector3.ZERO, Vector3.ZERO)
 	gun._update_scope(0.016)
 	check(float(gun.lens.material.get_shader_parameter("link")) == 0.0, "No lost signal after the hit")
+	# Stinger display: off when empty, the tube's view when loaded, a red square on the locked target.
+	gun.set_native(4, 0, 0, 5)
+	gun._build_gun()
+	gun.chambered = false
+	gun.seated = null
+	gun._update_scope(0.016)
+	check(gun.lens.visible and gun.lens.shown_id is String and gun.lens.shown_id == "stinger" and float(gun.lens.material.get_shader_parameter("link")) == -1.0, "Display of an empty Stinger is not off")
+	gun.seated = Node3D.new()
+	gun.gun.add_child(gun.seated)
+	gun.chambered = true
+	gun._update_scope(0.016)
+	check(float(gun.lens.material.get_shader_parameter("link")) == 1.0, "Loaded Stinger shows no picture")
+	check((gun.lens.material.get_shader_parameter("lock") as Vector4) == Vector4.ZERO, "Red square without a lock")
+	var tube: Transform3D = gun.muzzle().orthonormalized()
+	check(gun.lens.camera.global_transform.is_equal_approx(tube), "The display does not look along the tube")
+	var screen: Vector3 = gun.lens.discs[0].global_position
+	check(screen.distance_to(gun.gun.global_transform * Vector3(-0.08, 0.145, 0.112)) < 0.001, "The picture is not on the model's screen")
+	for spot in [[Vector3(0, 0, -20), Vector2(0.5, 0.5)], [Vector3(2, 1, -20), Vector2(0.7, 0.34)], [Vector3(30, 0, -20), Vector2(0.94, 0.5)]]:
+		gun.set_lock(0.0, Vector3.ZERO)
+		gun.set_lock(0.6, tube * (spot[0] as Vector3))
+		gun._update_scope(0.016)
+		var square: Vector4 = gun.lens.material.get_shader_parameter("lock")
+		check(square.z > 0.0 and Vector2(square.x, square.y).distance_to(spot[1]) < 0.025, "Red square off the target %s: %s" % [spot[0], square])
+	gun.set_lock(0.6, tube * Vector3(0, 0, 20))
+	gun.set_lock(0.0, Vector3.ZERO)
+	gun._update_scope(0.016)
+	check((gun.lens.material.get_shader_parameter("lock") as Vector4) == Vector4.ZERO, "Red square left after the lock")
 	gun.set_native(1, 25, 25, 50)
 	check(not gun.scoped, "Scope stayed on with another gun")
 	gun.free()

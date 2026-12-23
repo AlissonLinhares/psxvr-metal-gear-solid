@@ -2,17 +2,17 @@
 carrying handle: original geometry from the real dimensions (1105 mm long, 560 mm barrel,
 7.62x51 belt), laid out from the user's profile reference photos.
 
-Short black trapezoid stock (straight top in line with the receiver, sloping underside, tall
-inclined butt plate with a folding shoulder rest, fine vertical ribs on its faces, buffer
-collar where it meets the receiver). Long low stamped receiver with rivet rows and a round
-tube on top behind the feed cover; stepped feed cover hinged at the front with the latch at
-the rear; tall thin ladder rear sight just ahead of the cover; feed tray on the left, link
-chute on the right, ejection port low on the right; full-size charging handle on the right
-(T grip standing 40 mm out of the receiver, running in a 162 mm chamfered slot along the middle of
-the right side: 150 mm of travel back from its forward rest above the front of the trigger guard);
-cross-bolt safety above the grip; raked pistol grip with finger grooves and a large
-rounded trigger guard. Long handguard: vented heat shield on top (a row of oblong slots across
-the top rail), fine longitudinal flutes round the lower part. Thin barrel with the gas cylinder
+Flat-sided stock with fine horizontal ribs, a low comb notched for the spring tube, a thick butt
+plate and an underside sweeping down to the toe. Stamped receiver: a flat-sided channel with pressed
+panels, on it the round operating spring tube rising into a box-shaped, flat-topped feed cover
+(hinged at the front, two raised ribs across it); tall ladder rear sight just ahead of the cover;
+feed tray on the left, ejection window on the right at bore height (cases and links leave through
+it); charging handle low on the right (slim round knob standing 40 mm out of the receiver, running
+in a thin slot inside a long raised guide rail: 150 mm of travel back from its forward rest above
+the front of the trigger guard);
+cross-bolt safety above the grip; smooth raked pistol grip with horizontal grooves and a compact
+rounded trigger guard. Ribbed forearm with a rail along each side, under a separate half-round heat
+shield of thin hoops (the barrel shows through the slots). Thin barrel with the gas cylinder
 underneath held by two clamps, tall A-frame front sight near the muzzle, long open-pronged
 flash hider. A closed olive drab ammo pouch hangs on the left under the feed tray; only the
 belt (M13 sheet-steel links, plain brass cases, copper bullets) comes out of a slot in its lid
@@ -20,10 +20,8 @@ and climbs into the feed tray. Ammunition is infinite: the belt never ends, the 
 
 Run: blender -b --factory-startup --python m60.py -- <output dir> [--preview]
 
-Stock, receiver, feed cover, trigger housing, handguard, vent rail, grip cap and ammo pouch are
-lofted from rounded (superellipse) cross-sections that follow the side outlines exactly, so they are
-round seen from above and below (oval stock, tube-topped receiver, oblong vent slots, fine ribs
-round the handguard's underside); only small fittings are extruded profiles.
+Flat stamped or machined parts are extruded side profiles with small bevels; only what is round on
+the real gun (spring tube, heat shield, forearm underside, barrel, gas tube) is lofted or turned.
 
 Outlines are written in millimetres (P(x, y)): x from the butt (0) to the muzzle (1105), y down
 from the bore. Trigger and pistol grip sit where the rifle (M4A1) hand poses expect them, like
@@ -35,7 +33,7 @@ when firing), Bolt (seen through the ejection port, open bolt: rests at the rear
 Belt_Link_00..14 with Round_00..14 (children), Case and Link (ejected; at rest hidden inside the
 receiver).
 Markers: Muzzle, Support, Ejection, LinkEjection, FeedTray, ChargingGrab (child of Charging_Handle,
-centre of its grip).
+centre of its knob).
 Animations (glTF, one per NLA track): fire_cycle (0.1 s = 600 rpm, loops seamlessly: the belt
 moves exactly one link; the Case leaves the port and is hidden only 19 cm out), trigger_pull
 (0.1 s, trigger stays pulled), charge (0.6 s: the handle runs 150 mm back along the slot, pushes
@@ -54,6 +52,9 @@ from mathutils import Matrix, Vector  # noqa: E402
 
 out_dir = kit.out_dir_from_args(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "build"))
 kit.reset()
+# Blue-black finish of the reference photo (this gun only; the shared palette is left alone).
+kit.PALETTE["parkerized"] = ((43, 45, 51), 0.62, 0.35)
+kit.PALETTE["polymer"] = ((33, 34, 39), 0.74, 0.0)
 root = kit.empty("M60", size=0.1)
 
 MM = 0.001
@@ -135,9 +136,38 @@ def drop_back(obj, out, limit=-0.7):
     return obj
 
 
+def side_span(outline, y):
+    """Rear and front (mm) of an outline (mm points) on the horizontal line at height y."""
+    return span([(b, a) for a, b in outline], y)
+
+
+def across_cutter(points, side0, side1, color="slide"):
+    """Boolean cutter: a side outline (mm) extruded across the gun from side0 to side1 (m).
+    (kit.box faces inwards for V() corners, which makes a boolean do nothing.)"""
+    bm = bmesh.new()
+    rings = [[bm.verts.new(V(x, y, side)) for x, y in points] for side in (side0, side1)]
+    n = len(points)
+    for i in range(n):
+        bm.faces.new((rings[0][i], rings[0][(i + 1) % n], rings[1][(i + 1) % n], rings[1][i]))
+    bm.faces.new(rings[0])
+    bm.faces.new(list(reversed(rings[1])))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    mesh = bpy.data.meshes.new("AcrossCut")
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new("AcrossCut", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return kit.paint(obj, color)
+
+
+def rect(x0, y0, x1, y1):
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
 # ---------------------------------------------------------------- rounded lofts
-# The big parts are lofted along the gun from rounded cross-sections instead of being extruded
-# side profiles, so they look round from above and below. A shape(x) gives, at x (mm), the
+# The parts that really are round (receiver tube, heat shield, ribbed forearm) are lofted along the
+# gun from cross-sections; everything stamped or machined flat is an extruded side profile (slab)
+# with small bevels. A shape(x) gives, at x (mm), the
 # section's top and bottom (mm, the side profile) plus its half-widths at the top, middle and
 # bottom (m) and the superellipse exponents of its upper and lower halves (2 = ellipse, higher =
 # squarer). The side profile stays exactly the drawn outline.
@@ -312,83 +342,88 @@ def side_slot_cutter(x0, x1, yc, r, rings, color, steps=4):
     return kit.paint(obj, color)
 
 
-RECEIVER, STOCK, HOUSING, GUARD, COVER = 0.0220, 0.0205, 0.0170, 0.0300, 0.0235
-# Charging handle slot on the right: 150 mm of travel for a stem of radius 4 mm, from the forward
-# rest (stem at x 427, above the front of the trigger guard) back to x 277.
-HANDLE_REST_MM, HANDLE_TRAVEL_MM, HANDLE_Y = 427.0, 150.0, 0.5
-SLOT_R = 4.5
-SLOT_X0, SLOT_X1 = 270.0, 432.0       # 162 mm: the stem's whole travel plus its rounded ends
-SLOT_FLOOR, SLOT_CHAMFER = 0.0140, 1.2
+RECEIVER, STOCK, HOUSING, GUARD, COVER = 0.0220, 0.0205, 0.0165, 0.0290, 0.0236
+# Charging handle slot on the right: 150 mm of travel for a stem of radius 2.4 mm, from the forward
+# rest (stem at x 427, above the front of the trigger guard) back to x 277. A raised guide rail frames it.
+HANDLE_REST_MM, HANDLE_TRAVEL_MM, HANDLE_Y = 427.0, 150.0, 31.0
+SLOT_R = 2.8
+SLOT_X0, SLOT_X1 = 235.0, 431.0       # the stem's whole travel and the free rear end of the slot
+RAIL_X0, RAIL_X1, RAIL_TOP, RAIL_BOT, RAIL_OUT = 216.0, 435.0, HANDLE_Y - 6.5, HANDLE_Y + 7.5, 0.0018
+SLOT_FLOOR, SLOT_CHAMFER = 0.0140, 0.5
 STATION_MM = 400.0             # cartridge centre along the gun in the feed tray (rim 364.5 .. tip 435.5)
 STATION = STATION_MM * MM
 BELT_Y = -22                   # cartridge axis height in the feed tray (mm below the bore)
-TOP = -28                      # top of the stamped receiver sides (the feed cover sits on it)
+COVER_Y = -12.5                # bottom edge of the feed cover
+FLOOR_Y = 48                   # underside of the receiver channel
 
 # ---------------------------------------------------------------- receiver (stamped sheet steel)
-# Lofted: behind the feed cover the top is a round tube (operating spring housing) on a narrower
-# body that widens in a smooth curve to the feed cover; under the cover the top is flat (the
-# cover is the rounded part). Rounded bottom corners.
-TUBE_END = 236
-
-
-def receiver_base(x):
-    bottom = 10 + (x - 104) * 28 / 56 if x < 160 else 38
-    w = 0.0193 + (RECEIVER - 0.0193) * smoothstep(196, 262, x)
-    if x < TUBE_END:
-        return -37.5, bottom, w, w, w * 0.96, 2.2, 6.0
-    return TOP, bottom, w, w, w * 0.96, 6.0, 6.0
-
-
-receiver_shape = receiver_base
-body = loft("ReceiverBody", receiver_shape, stations(104, 450, 0, 0, 120, (159.9, 160.1, 196, 214, 229, TUBE_END - 0.1, TUBE_END + 0.1, 248, 262)),
-            "parkerized", segments=24)
-# Feed opening on the left (belt in), link exit on the right, ejection port low on the right,
-# charging handle slot on the right.
-FEED0, FEED1 = STATION_MM - 40, STATION_MM + 40
-kit.cut(body, kit.box("FeedCut", V(FEED0, -31, -0.030), V(FEED1, -12, -0.0118), "slide"),
-        kit.box("LinkCut", V(FEED0, -31, 0.0118), V(FEED1, -12, 0.030), "slide"),
-        kit.box("PortCut", V(318, 10, 0.0100), V(400, 34, 0.030), "slide"),
-        # Charging handle slot: chamfered edge (worn steel) first, then the straight slot.
-        side_slot_cutter(SLOT_X0, SLOT_X1, HANDLE_Y, SLOT_R,
-                         [(RECEIVER - SLOT_CHAMFER * MM, 0.0), (RECEIVER, SLOT_CHAMFER), (RECEIVER + 0.004, SLOT_CHAMFER + 4.0)], "steel"),
+# Flat-sided channel along the whole gun; on it, behind the feed cover, the round operating spring
+# tube, which rises and squares off into the feed cover; under the cover a flat-sided feed block
+# with the ejection window on the right.
+body = slab("ReceiverBody", rect(96, 6, 452, FLOOR_Y), RECEIVER, "parkerized", bevel=0.0014, resolution=1)
+kit.cut(body, side_slot_cutter(SLOT_X0, SLOT_X1, HANDLE_Y, SLOT_R,
+                               [(RECEIVER - SLOT_CHAMFER * MM, 0.0), (RECEIVER, SLOT_CHAMFER), (RECEIVER + 0.004, SLOT_CHAMFER + 4.0)], "steel"),
         side_slot_cutter(SLOT_X0, SLOT_X1, HANDLE_Y, SLOT_R, [(SLOT_FLOOR, 0.0), (RECEIVER + 0.004, 0.0)], "slide"))
-parts = [body]
+
+
+def tube_shape(x):
+    rise = smoothstep(226, 304, x)
+    w = 0.0190 + (COVER - 0.0004 - 0.0190) * rise
+    return -21 - 4 * (x - 90) / 136 - 13.0 * rise, 9, w, w, w, 2.2 + 2.6 * rise, 9.0
+
+
+FEED0, FEED1 = STATION_MM - 40, STATION_MM + 40
+PORT = (335, -9, 391, 5.5)     # ejection window, at bore height
+block = slab("FeedBlock", rect(298, COVER_Y - 1, 440, 8), COVER - 0.0004, "parkerized", bevel=0.0008)
+kit.cut(block, across_cutter(rect(*PORT), 0.0100, 0.0300))
+parts = [body, block,
+         loft("SpringTube", tube_shape, stations(88, 306, 0, 0, 80, (226, 240, 253, 265, 278, 291)), "parkerized", segments=24),
+         loft("TubeCollar", lambda x: (lambda t, b, wt, wm, wb, nt, nb: (t - 1.3, 7, wt + 0.0013, wm + 0.0013, wb + 0.0013, nt, nb))(*tube_shape(222)),
+              [219, 226], "parkerized", segments=24),
+         kit.box("PortBack", V(PORT[0], PORT[1], 0.0098), V(PORT[2], PORT[3], 0.0104), "bore"),
+         kit.box("FeedWall", V(FEED0, -30, -0.0122), V(FEED1, COVER_Y, -0.0116), "bore"),
+         slab("TubeStud", rect(250, -33, 257, -26), 0.0040, "parkerized", bevel=0.0008)]
 for side in SIDES:
-    parts.append(kit.box("FeedWall", V(FEED0, -30, side * 0.0122), V(FEED1, -12, side * 0.0116), "bore"))
-    # Pressed stiffening ribs along the sides (rear body and front body), rear and front plates;
-    # on the right the charging handle slot takes the front rib's place.
-    parts.append(slab("SideRib", [(118, 0), (190, 0), (190, 6), (118, 6)], 0.0010, bevel=0.0006, x=side * half(receiver_shape, 150, 3)))
-    if side < 0:
-        parts.append(slab("SideRib", [(262, 0), (356, 0), (356, 6), (262, 6)], 0.0010, bevel=0.0006, x=side * half(receiver_shape, 300, 3)))
-    parts.append(slab("RearPlate", [(112, -8), (150, -8), (150, 27), (112, 11)], 0.0008, bevel=0.0004, x=side * half(receiver_shape, 130, 5)))
-    parts.append(slab("FrontPlate", [(412, 6), (448, 6), (448, 28), (412, 28)], 0.0008, bevel=0.0004, x=side * half(receiver_shape, 430, 17)))
-    for x in range(118, 450, 20):           # rivet rows along the top and bottom seams
-        if not (FEED0 - 6 < x < FEED1 + 6):
-            parts.append(rivet(x, -21, side, half=half(receiver_shape, x, -21)))
-        if not (side > 0 and 310 < x < 408) and x > 150:
-            parts.append(rivet(x, 31, side, half=half(receiver_shape, x, 31)))
-    for x, y in ((126, 18), (430, 16), (430, -6)):
-        if not (side > 0 and y < 0):       # right front: under the charging handle's base plate
-            parts.append(rivet(x, y, side, 0.0028, half=half(receiver_shape, x, y)))
-parts.append(kit.box("PortBack", V(318, 10, 0.0098), V(400, 34, 0.0106), "bore"))
+    # Pressed relief of the channel sides: long rear panel, oval front boss, pins.
+    parts.append(slab("SidePanel", rect(140, 12, 284, 20), 0.0009, bevel=0.0006, x=side * RECEIVER))
+    oval = rrect(322, 9.5, 420, 20.5, 5.4, steps=4)
+    parts.append(slab("SideBoss", oval, 0.0009, bevel=0.0006, x=side * RECEIVER))
+    for x in (295, 304, 313):
+        parts.append(rod("SideHole", x, 14, side * (RECEIVER - 0.001), side * (RECEIVER + 0.0002), 0.0015, "bore", 8))
+    for x, y in ((204, 27), (288, 22), (366, 22.6), (445, 12), (445, 40), (156, 43), (240, 44), (330, 44), (410, 44)):
+        parts.append(rivet(x, y, side, 0.0020))
+    parts.append(rod("FrontPin", 444, 32, side * (RECEIVER - 0.001), side * (RECEIVER + 0.0008), 0.0036, "parkerized", 12))
+    parts.append(kit.box("SeamLine", V(98, 7.6, side * (RECEIVER - 0.0004)), V(296, 8.4, side * (RECEIVER + 0.0001)), "bore"))
+# Left side: the same long guide strip without a slot.
+parts.append(slab("LeftStrip", rect(RAIL_X0, RAIL_TOP, RAIL_X1, RAIL_BOT), 0.0010, "parkerized", bevel=0.0005, x=-RECEIVER))
 # Dark floor of the handle slot (the carrier inside), just proud of the cut floor.
-parts.append(kit.box("SlotBack", V(SLOT_X0 + 1.5, HANDLE_Y - SLOT_R + 1.0, SLOT_FLOOR - 0.0004),
-                     V(SLOT_X1 - 1.5, HANDLE_Y + SLOT_R - 1.0, SLOT_FLOOR + 0.0004), "bore"))
-# Barrel socket / trunnion at the front, barrel latch on the left.
-TRUNNION = [(436, -27), (460, -25), (460, 34), (436, 38)]
-parts.append(loft("Trunnion", filleted(lambda x: span(TRUNNION, x) + (0.0225, 0.0235, 0.0215, 4.0, 4.0), 436, 460, 3, 3),
-                  stations(436, 460, 3, 3, 24), "parkerized", segments=20))
-parts.append(rod("BarrelLatch", 448, -4, -0.0255, -0.0235, 0.0060, "steel", 12))
-parts.append(slab("LatchLever", [(410, -10), (448, -7), (448, -1), (410, -5)], 0.0012, "steel", bevel=0.0005, x=-0.0262))
+parts.append(kit.box("SlotBack", V(SLOT_X0 + 1.0, HANDLE_Y - SLOT_R + 0.5, SLOT_FLOOR - 0.0004),
+                     V(SLOT_X1 - 1.0, HANDLE_Y + SLOT_R - 0.5, SLOT_FLOOR + 0.0004), "bore"))
+# Raised guide rail round the slot (rounded front end, square rear end), with the two small
+# retaining tabs and the end rivets of the stamped original.
+rail = curve((RAIL_X1 - 7, RAIL_TOP), (RAIL_X1, RAIL_TOP), (RAIL_X1, HANDLE_Y + 0.5), 4) \
+    + curve((RAIL_X1, HANDLE_Y + 0.5), (RAIL_X1, RAIL_BOT), (RAIL_X1 - 7, RAIL_BOT), 4)[1:] \
+    + [(RAIL_X0 + 1, RAIL_BOT), (RAIL_X0, RAIL_BOT - 1), (RAIL_X0, RAIL_TOP + 1), (RAIL_X0 + 1, RAIL_TOP)]
+rail_slot = [(cx + (SLOT_R + 0.3) * math.cos(math.radians(a0 + 45 * k)), HANDLE_Y + (SLOT_R + 0.3) * math.sin(math.radians(a0 + 45 * k)))
+             for cx, a0 in ((SLOT_X1 - SLOT_R, -90), (SLOT_X0 + SLOT_R, 90)) for k in range(5)]
+parts.append(slab("HandleRail", rail, RAIL_OUT, "parkerized", bevel=0.0006, x=RECEIVER, holes=[rail_slot]))
+for x, y in ((400, RAIL_BOT - 0.6), (292, RAIL_TOP + 0.6)):
+    parts.append(slab("RailTab", [(x - 6, y - 1.9), (x + 6, y - 1.9), (x + 6, y + 1.9), (x - 6, y + 1.9)], RAIL_OUT + 0.0007,
+                      "parkerized", bevel=0.0004, x=RECEIVER))
+parts.append(rivet(225, HANDLE_Y + 0.5, 1, 0.0026, half=RECEIVER + RAIL_OUT))
+# Barrel socket / trunnion at the front (flat plates, sloping up to the barrel), barrel latch on the left.
+parts.append(slab("Trunnion", [(438, -13), (450, -13), (466, -9), (466, 12), (461, 30), (461, 46), (438, 47)], 0.0226, "parkerized", bevel=0.0016))
+parts.append(tube("BarrelSocket", 452, 506, 0, 0.0158, "parkerized", 24))
+parts.append(tube("SocketRing", 484, 490, 0, 0.0172, "parkerized", 24))
+parts.append(rod("BarrelLatch", 448, -4, -0.0258, -0.0220, 0.0060, "steel", 12))
+parts.append(slab("LatchLever", [(410, -10), (448, -7), (448, -1), (410, -5)], 0.0012, "steel", bevel=0.0005, x=-0.0247))
 # Feed tray: plate under the belt on the left, link chute on the right, cartridge stops.
 parts.append(slab("FeedTray", [(FEED0, -15), (FEED1, -15), (FEED1, -10), (FEED0, -10)], 0.0230, "parkerized", bevel=0.0018, x=-0.0230))
-parts.append(slab("LinkChute", [(FEED0, -15), (FEED1, -15), (FEED1, -10), (FEED0, -10)], 0.0075, "parkerized", bevel=0.0006, x=0.0190))
 for x0 in (FEED0 - 4, FEED1 - 1):
     parts.append(slab("TrayStop", [(x0, -33), (x0 + 5, -33), (x0 + 5, -10), (x0, -10)], 0.0120, "parkerized", bevel=0.0006, x=-0.0340))
 parts.append(slab("TrayLip", [(FEED0, -19), (FEED1, -19), (FEED1, -13), (FEED0, -13)], 0.0015, "steel", bevel=0.0005, x=-0.0450))
 
 # Rear sight: tall thin ladder leaf (raised) on its base just ahead of the cover, knobs at the base.
-parts.append(slab("SightBase", [(438, TOP), (460, TOP), (460, -33), (452, -37), (440, -36)], 0.0140, bevel=0.0028, resolution=2))
 for side in SIDES:
     parts.append(kit.box("LadderRail", V(444, -88, side * 0.0068 - 0.0015), V(450, -35, side * 0.0068 + 0.0015), "steel"))
 for k in range(7):
@@ -398,145 +433,119 @@ parts.append(kit.box("Aperture", V(442.5, -66, -0.0058), V(451.5, -60, 0.0058), 
 parts.append(tube("ApertureHole", 442, 452, -63, 0.0011, "bore", 6))
 parts.append(kit.box("LeafCap", V(442, -93, -0.0085), V(452, -87, 0.0085), "parkerized", bevel=0.0008))
 parts.append(kit.box("CapNotch", V(441.5, -94, -0.0013), V(452.5, -90.5, 0.0013), "bore"))
-parts.append(rod("SightHinge", 447, -36, -0.0105, 0.0105, 0.0026, "steel", 8))
+# Sight base: a block with two ears carrying the leaf.
+parts.append(slab("SightBase", [(437, -11), (462, -11), (460, -26), (455, -31), (441, -31), (437, -26)], 0.0125, "parkerized", bevel=0.0010))
 for side in SIDES:
-    parts.append(rod("SightKnob", 450, -31, side * 0.0140, side * 0.0230, 0.0055, "parkerized", 12))
+    parts.append(slab("SightEar", [(439, -24), (457, -24), (456, -36), (452, -41), (445, -41), (441, -36)], 0.0016, "parkerized", bevel=0.0006, x=side * 0.0108))
+parts.append(rod("SightHinge", 447, -36, -0.0132, 0.0132, 0.0030, "steel", 8))
+for side in SIDES:
+    parts.append(rod("SightKnob", 450, -22, side * 0.0120, side * 0.0200, 0.0055, "parkerized", 12))
     for k in range(12):
         a = 2 * math.pi * (k + 0.5) / 12
-        c0, c1 = V(450, -31, side * 0.0150), V(450, -31, side * 0.0228)
+        c0, c1 = V(450, -22, side * 0.0126), V(450, -22, side * 0.0198)
         dy, dz = math.cos(a) * 0.0055, math.sin(a) * 0.0055
         parts.append(kit.cylinder("KnobRib", (c0[0], c0[1] + dy, c0[2] + dz), (c1[0], c1[1] + dy, c1[2] + dz), 0.0007, "steel", segments=3))
 
 # Trigger housing, pistol grip, trigger guard.
-# Narrow trigger housing, flat on top (under the receiver), round underneath.
-HOUSING_OUT = [(280, 36), (446, 36), (446, 48), (434, 62), (296, 62), (280, 52)]
-housing_shape = filleted(lambda x: span(HOUSING_OUT, x) + (0.0165, 0.0160, 0.0120, 8.0, 2.6), 280, 446, 5, 3, top=False)
-parts.append(loft("TriggerHousing", housing_shape, stations(280, 446, 5, 3, 90, (288, 296, 434, 440)), "parkerized", segments=20))
+# Flat-sided housing under the receiver, one piece with a smooth raked grip (straight horizontal
+# grooves, no finger notches) and a compact rounded guard.
+housing_shape = lambda x: (47, 62, HOUSING, HOUSING, HOUSING, 40.0, 40.0)
+parts.append(slab("TriggerHousing", [(266, 47), (424, 47), (424, 62), (412, 64), (284, 64), (272, 62), (266, 58)], HOUSING, "parkerized", bevel=0.0014))
 for side in SIDES:
-    for x, y in ((300, 46), (426, 46)):
-        face = half(housing_shape, x, y)
-        parts.append(rod("HousingPin", x, y, side * (face - 0.002), side * (face + 0.0012), 0.0035, "steel", 8))
-    parts.append(slab("HousingRib", [(336, 40), (440, 40), (440, 43), (336, 43)], 0.0008, bevel=0.0004, x=side * half(housing_shape, 390, 41.5)))
-# Raked grip: straight back, finger grooves down the front.
-front = []
-for k in range(17):
-    y = 72 + k * 5.5
-    x = 342 - (y - 72) * 0.18 - 4.2 * math.sin(math.pi * 3 * (y - 72) / 88) ** 2
-    front.append((x, y))
-grip = [(290, 58), (344, 58)] + front + [(324, 164), (320, 168), (270, 168), (266, 160)] + curve((276, 120), (284, 88), (290, 60), 4)
-parts.append(slab("Grip", grip, 0.0150, "polymer", bevel=0.0090, resolution=3))
+    for x, radius in ((336, 0.0040), (356, 0.0034), (376, 0.0044), (394, 0.0034)):
+        parts.append(rod("HousingPin", x, 55, side * (HOUSING - 0.002), side * (HOUSING + 0.0010), radius, "parkerized", 12))
+grip = [(282, 60), (352, 60), (352, 84)] + curve((346, 88), (336, 98), (330, 118), 4) + [(322, 146), (322, 164), (319, 167), (274, 162)] \
+    + curve((267, 157), (264, 150), (269, 138), 3) + curve((278, 118), (291, 96), (289, 80), 5) + [(286, 68)]
+parts.append(slab("Grip", grip, 0.0150, "polymer", bevel=0.0042, resolution=2))
 for side in SIDES:
-    for k in range(8):          # moulded grip texture: fine grooves across the side panels
-        y = 80 + k * 10
-        x0, x1 = 295 - (y - 80) * 0.20, 327 - (y - 80) * 0.17
-        parts.append(drop_back(kit.box("GripGroove", V(x0, y, side * 0.0142), V(x1, y + 2.2, side * 0.0158), "rubber"), (side, 0, 0)))
-    parts += screw(300, 140, side, 0.0145, 0.0042)
-GRIP_CAP = [(268, 164), (322, 164), (320, 172), (270, 172)]
-parts.append(loft("GripCap", filleted(lambda x: span(GRIP_CAP, x) + (0.0150, 0.0152, 0.0140, 6.0, 3.0), 268, 322, 8, 8, top=False, bottom=False),
-                  stations(268, 322, 8, 8, 60), "parkerized", segments=20))
-guard_outer = rrect(336, 50, 446, 114, 16)
-guard_hole = rrect(346, 63, 437, 106, 11)
-parts.append(slab("TriggerGuard", guard_outer, 0.0068, "parkerized", bevel=0.0026, resolution=2, holes=[guard_hole]))
+    for k in range(11):
+        y = 92 + k * 6.2
+        x0, x1 = side_span(grip, y)
+        parts.append(drop_back(kit.box("GripGroove", V(x0 + 6, y, side * 0.0146), V(x1 - 6, y + 1.5, side * 0.0153), "rubber"), (side, 0, 0)))
+guard_outer = rrect(334, 52, 430, 110, 15, steps=4)
+guard_hole = rrect(343, 64, 420, 103, 13, steps=4)
+parts.append(slab("TriggerGuard", guard_outer, 0.0085, "parkerized", bevel=0.0022, resolution=1, holes=[guard_hole]))
 receiver = kit.join("Receiver", *parts)
 
-# ---------------------------------------------------------------- short trapezoid stock
-# Straight top in line with the receiver tube, underside sloping from the receiver to the toe,
-# tall, slightly inclined butt plate. Lofted: oval, almost tubular seen from above, fuller near the
-# receiver and a little slimmer at the butt, narrowing underneath to a flat strip along the base.
-# Behind x 106 a low tail runs under the receiver.
-def stock_bottom(x):
-    return 113 - (x - 20) * 73 / 140
-
-
-def stock_width(x):
-    return 0.0200 + 0.0042 * smoothstep(14, 84, x)
-
-
-def stock_shape(x):
-    if x <= 106:
-        w = stock_width(x)
-        return -41 + (x - 14) * 3 / 92, stock_bottom(x), w * 0.90, w, w * 0.62, 2.5, 2.8
-    w = 0.0205 - 0.0075 * (x - 106) / 50
-    return 10 + (x - 106) * 30 / 54, stock_bottom(x), w * 0.92, w, w * 0.75, 3.0, 2.8
-
-
-stock_parts = [loft("Stock", stock_shape, stations(14.5, 156, 0, 0, 24, (37, 61, 84, 105.9, 106.1)), "polymer", segments=28)]
-# Butt plate: same oval section a little larger, rounded off all round its back edge, leaning back.
-LEAN = 7 / 161
-
-
-def plate_base(x):
-    w = stock_width(20) + 0.0016
-    return -43.5, 116.5, w * 0.90, w, w * 0.62, 2.5, 2.8
-
-
-plate_shape = filleted(plate_base, 0, 14.5, 4.5, 1.5)
-stock_parts.append(loft("ButtPlate", plate_shape, stations(0, 14.5, 4.5, 1.5, 8), "polymer", segments=28,
-                        warp=lambda x, y: x + (y + 44) * LEAN))
-for k in range(15):             # grooved rubber face of the butt plate
-    y = -36 + k * 10
-    lean = (y + 44) * LEAN
-    w = min(half(plate_shape, 0, y), half(plate_shape, 0, y + 3)) - 0.0014
-    if w > 0.003:
-        stock_parts.append(kit.box("PlateRib", V(-0.6 + lean, y, -w), V(2.4 + lean, y + 3, w), "rubber"))
-# Folding shoulder rest, folded down along the top of the butt.
-REST = [(3, -48), (58, -45), (58, -42), (3, -45)]
-stock_parts.append(loft("ShoulderRest", filleted(lambda x: span(REST, x) + (0.0140, 0.0140, 0.0140, 6.0, 6.0), 3, 58, 9, 9, top=False, bottom=False),
-                        stations(3, 58, 9, 9, 60), "parkerized", segments=20))
-PAD = [(20, -49.2), (50, -47.6), (50, -45), (20, -46)]
-stock_parts.append(loft("RestPad", filleted(lambda x: span(PAD, x) + (0.0115, 0.0120, 0.0120, 4.0, 6.0), 20, 50, 6, 6, top=False, bottom=False),
-                        stations(20, 50, 6, 6, 30), "rubber", segments=16))
-stock_parts.append(rod("RestHinge", 6, -45, -0.0160, 0.0160, 0.0030, "steel", 8))
-# Buffer collar where the stock meets the receiver.
-stock_parts.append(tube("BufferCollar", 96, 110, -24, 0.0150, "steel", 20))
-# Narrow flat plate along the base.
-stock_parts.append(kit.strap("BasePlate", [V(24, stock_bottom(24) - 0.8), V(154, stock_bottom(154) - 0.8)], 0.0105, 0.0024, "parkerized",
-                             across=(1, 0, 0)))
+# ---------------------------------------------------------------- stock
+# Flat-sided moulding: low straight comb behind the spring tube, notched where the tube ends, with a
+# tongue along the receiver sides and an underside sweeping down to the toe. Fine horizontal ribs.
+STOCK_HALF = 0.0232
+stock_outline = [(18, -28), (60, -26), (89, -20), (90, 2), (95, 10), (148, 10), (148, 60), (124, 61)] \
+    + curve((114, 63), (96, 72), (76, 90), 4) + curve((62, 102), (46, 112), (22, 114), 3)
+stock_parts = [slab("Stock", stock_outline, STOCK_HALF, "polymer", bevel=0.0032, resolution=2)]
+# Thick butt plate, a little larger all round, separated by a dark joint.
+stock_parts.append(slab("ButtJoint", [(16, -27), (22, -27), (27, 112), (21, 112)], STOCK_HALF - 0.0012, "bore", bevel=0.0010))
+stock_parts.append(slab("ButtPlate", [(0, -26), (4, -30), (17, -30), (23, 116), (11, 117), (7, 113)], STOCK_HALF + 0.0010, "polymer", bevel=0.0040, resolution=2))
 for side in SIDES:
-    # Fine vertical ribs across both faces, following the rounded surface.
-    for k in range(18):
-        x = 26 + k * 4.2
-        ys = [-33 + (stock_bottom(x) - 9 + 33) * i / 3 for i in range(4)]
-        stock_parts.append(drop_back(kit.strap("StockRib", [V(x + 0.75, y, side * (half(stock_shape, x + 0.75, y) + 0.0002)) for y in ys],
-                                               0.0015, 0.0011, "polymer", across=(0, 1, 0)), (side, 0, 0)))
-    for x, y, r in ((94, -20, 0.0040), (94, 6, 0.0040), (130, 30, 0.0034)):
-        stock_parts += screw(x, y, side, half(stock_shape, x, y) + 0.0002, r)
-stock_parts.append(kit.torus("SlingSwivelRear", V(78, 90, 0.0), (1, 0, 0), 0.0090, 0.0016, "steel", segments=12, ring=4))
-stock_parts.append(slab("SwivelBase", [(70, 80), (86, 72), (88, 79), (72, 87)], 0.0060, "steel", bevel=0.0008))
+    for k in range(20):
+        y = -12 + k * 6
+        x0, x1 = side_span(stock_outline, y + 0.6)
+        x0 += 9
+        x1 -= 5
+        if x1 - x0 > 6:
+            stock_parts.append(drop_back(kit.box("StockRib", V(x0, y, side * (STOCK_HALF - 0.0004)), V(x1, y + 1.6, side * (STOCK_HALF + 0.0006)), "polymer"), (side, 0, 0)))
+    for x, y in ((54, 21), (75, 32), (96, 21), (117, 21), (140, 21)):
+        stock_parts += screw(x, y, side, STOCK_HALF + 0.0004, 0.0032)
+# Takedown latch lever on the right, slanting across the end of the tube.
+stock_parts.append(slab("LatchPlate", [(114, -12), (120, -9), (107, 18), (101, 15)], 0.0012, "parkerized", bevel=0.0004, x=STOCK_HALF + 0.0016))
+stock_parts.append(rod("LatchPivot", 105, 14, 0.0200, STOCK_HALF + 0.0036, 0.0028, "steel", 10))
+for x, y in ((117, -7), (112, 3)):
+    stock_parts.append(rod("LatchHole", x, y, STOCK_HALF + 0.0020, STOCK_HALF + 0.0030, 0.0013, "bore", 8))
+stock_parts.append(kit.torus("SlingSwivelRear", V(134, 69, 0.0), (1, 0, 0), 0.0085, 0.0015, "steel", segments=12, ring=4))
+stock_parts.append(slab("SwivelBase", rect(127, 58, 141, 63), 0.0060, "steel", bevel=0.0008))
 stock = kit.join("Stock", *stock_parts)
 
 # ---------------------------------------------------------------- long handguard
-# Lofted, rounded all round and a little wider than the receiver, rounded ends. Upper part: metal
-# heat shield; lower part: polymer with many fine longitudinal ribs running round the curved sides
-# and underside. On top, a rounded vent rail with a row of twelve oblong slots across it.
-HANDGUARD_OUT = [(456, -22), (712, -22), (721, -13), (722, 14), (722, 58), (712, 68), (468, 68), (456, 60)]
+# Ribbed polymer forearm (flat sides, rounded underside, fine ribs running round it) between two
+# smooth end bands, a steel rail along each side on top of it, and over the barrel a separate
+# half-round heat shield: thin hoops with open slots, the barrel seen through them.
 GUARD_X0, GUARD_X1 = 456, 722
-handguard_shape = filleted(lambda x: span(HANDGUARD_OUT, x) + (0.0235, GUARD - 0.0005, 0.0255, 2.4, 2.6), GUARD_X0, GUARD_X1, 7, 6)
-RIBS, RIB_FROM, RIB_TO = 12, -0.22, math.pi + 0.22
+RIB_X0, RIB_X1, RIB_COUNT = 470, 706, 38
 
 
-def handguard_groove(x, theta):
-    """Longitudinal flutes round the lower part (polymer), fading out into the rounded ends."""
-    if theta > math.pi * 1.5:
-        theta -= 2 * math.pi
-    if not RIB_FROM <= theta <= RIB_TO:
+def forearm_shape(x):
+    return 16, 68, GUARD - 0.0006, GUARD, GUARD - 0.0030, 9.0, 3.6
+
+
+def forearm_groove(x, theta):
+    """The ribs run round the sides and underside: every other station inside the ribbed part is sunk."""
+    if not RIB_X0 < x < RIB_X1:
         return 0.0
-    phase = 2 * math.pi * RIBS * (theta - RIB_FROM) / (RIB_TO - RIB_FROM)
-    fade = smoothstep(GUARD_X0 + 7, GUARD_X0 + 13, x) * smoothstep(GUARD_X1 - 6, GUARD_X1 - 12, x)
-    return 1.9 * fade * smoothstep(-0.2, 0.45, -math.cos(phase))
+    phase = (x - RIB_X0) / (RIB_X1 - RIB_X0) * RIB_COUNT
+    return 1.3 if abs(phase - round(phase)) > 0.25 else 0.0
 
 
-guard_parts = [loft("Handguard", handguard_shape, stations(GUARD_X0, GUARD_X1, 7, 6, 140, (468, 712)), "polymer", segments=96,
-                    groove=handguard_groove, colors=lambda y: "parkerized" if y < 7 else "polymer")]
-VENT_OUT = [(464, -36), (706, -36), (714, -28), (714, -16), (460, -16), (460, -30)]
-vent_shape = filleted(lambda x: span(VENT_OUT, x) + (0.0095, 0.0135, 0.0140, 2.4, 6.0), 460, 714, 3, 3, bottom=False)
-vent = loft("VentRail", vent_shape, stations(460, 714, 3, 3, 260, (464, 706)), "parkerized", segments=20)
-kit.cut(vent, kit.join("VentSlots", *[stadium_cutter(476 + k * 20.2, 9, 21, -42, -20.5) for k in range(12)]))
-guard_parts.append(vent)
-guard_parts.append(kit.box("VentCore", V(466, -24.5, -0.0085), V(708, -20.5, 0.0085), "bore"))
+rib_stations = [RIB_X0 + (RIB_X1 - RIB_X0) * k / (2 * RIB_COUNT) for k in range(2 * RIB_COUNT + 1)]
+guard_parts = [loft("Handguard", filleted(forearm_shape, GUARD_X0, GUARD_X1, 1.5, 1.5, top=False),
+                    [456, 457.5] + rib_stations + [720.5, 722], "polymer", segments=24, groove=forearm_groove)]
+guard_parts.append(slab("ForearmTop", rect(458, 8, 720, 18), 0.0262, "parkerized", bevel=0.0012))
+SHIELD_X0, SHIELD_X1 = 504, 722
+
+
+def shield_shape(x):
+    return -24, 22, 0.0232, 0.0235, 0.0235, 2.1, 12.0
+
+
+shield = loft("HeatShield", shield_shape, [SHIELD_X0, SHIELD_X1], "parkerized", segments=32)
+hollow = loft("ShieldHollow", lambda x: (-21.8, 19.8, 0.0212, 0.0215, 0.0215, 2.1, 12.0), [SHIELD_X0 - 5, SHIELD_X1 + 5], "bore", segments=32)
+kit.cut(shield, hollow)
+for k in range(11):                             # open slots over the top and down both sides
+    x = 520 + k * 18.2
+    kit.cut(shield, across_cutter([(x - 4.6, -40), (x + 4.6, -40)] + [(x + 4.6 * math.cos(math.radians(a)), 1.5 + 4.6 * math.sin(math.radians(a))) for a in (0, 45, 90, 135, 180)],
+                                  -0.040, 0.040, "parkerized"))
+guard_parts.append(shield)
+guard_parts.append(tube("ShieldBarrel", 500, 726, 0, 0.0132, "slide", 20))
+guard_parts.append(slab("ShieldFront", rrect(716, -20, 722, 14, 1), 0.0120, "bore", bevel=0.0005))
 for side in SIDES:
-    for x in (470, 588, 704):
-        guard_parts += screw(x, -6, side, half(handguard_shape, x, -6), 0.0032)
+    guard_parts.append(slab("SideRail", rrect(452, 11, 720, 18.5, 3), 0.0017, "parkerized", bevel=0.0010, x=side * (GUARD + 0.0002)))
+    guard_parts.append(slab("RailWeb", rect(458, 12, 718, 17.5), 0.0022, "parkerized", bevel=0.0004, x=side * 0.0275))
+    for x in (516, 610, 696):
+        guard_parts += screw(x, 21.5, side, GUARD - 0.0003, 0.0030)
+    for x, y in ((463, 30), (463, 50), (714, 28), (714, 48)):
+        guard_parts.append(rivet(x, y, side, 0.0018, half=GUARD - 0.0004))
+    guard_parts.append(rod("TripodSocket", 590, 47, side * 0.0270, side * (GUARD + 0.0004), 0.0062, "parkerized", 14))
+    guard_parts.append(rod("TripodHole", 590, 47, side * 0.0270, side * (GUARD + 0.0009), 0.0038, "bore", 12))
 handguard = kit.join("Handguard", *guard_parts)
 
 # ---------------------------------------------------------------- barrel, gas system, sights
@@ -545,18 +554,20 @@ bar = [tube("BarrelCollar", 715, 738, 0, 0.0160, "parkerized", 20),         # th
        tube("Barrel", 742, 1004, 0, 0.0112, "parkerized", 18)]
 # Gas cylinder under the barrel (from inside the handguard to just behind the front sight),
 # two clamps around barrel and cylinder, gas nut and plug, front sling swivel.
-GAS_Y = 31
-bar.append(tube("GasCylinder", 700, 952, GAS_Y, 0.0100, "parkerized", 16))
+GAS_Y = 33
+bar.append(tube("GasCylinder", 718, 902, GAS_Y, 0.0136, "parkerized", 20))
+bar.append(tube("GasRing", 720, 728, GAS_Y, 0.0146, "steel", 20))
+bar.append(tube("GasStep", 902, 908, GAS_Y, 0.0118, "parkerized", 18))
+bar.append(tube("GasTube", 906, 958, GAS_Y, 0.0094, "parkerized", 16, cap=0.0084))
 for x in (818, 878):
     bar.append(tube("ClampBarrel", x, x + 9, 0, 0.0135, "parkerized", 18))
-    bar.append(tube("ClampGas", x, x + 9, GAS_Y, 0.0122, "parkerized", 16))
+    bar.append(tube("ClampGas", x, x + 9, GAS_Y, 0.0146, "parkerized", 20))
     bar.append(kit.box("ClampWeb", V(x, 8, -0.0070), V(x + 9, 24, 0.0070), "parkerized", bevel=0.0028))
     for side in SIDES:
         bar.append(rod("ClampBolt", x + 4.5, 16, side * 0.0068, side * 0.0092, 0.0032, "steel", 6))
-bar.append(tube("GasNut", 950, 964, GAS_Y, 0.0112, "steel", 6))
-bar.append(tube("GasPlug", 964, 968, GAS_Y, 0.0070, "steel", 10))
-bar.append(kit.torus("SlingSwivelFront", V(930, 50), (1, 0, 0), 0.0090, 0.0016, "steel", segments=12, ring=4))
-bar.append(slab("SwivelLug", [(924, 38), (936, 38), (934, 46), (926, 46)], 0.0040, "steel", bevel=0.0006))
+bar.append(slab("GasLug", rect(817, 44, 829, 53), 0.0055, "parkerized", bevel=0.0010))
+bar.append(kit.torus("SlingSwivelFront", V(930, 51), (1, 0, 0), 0.0090, 0.0016, "steel", segments=12, ring=4))
+bar.append(slab("SwivelLug", [(924, 39), (936, 39), (934, 47), (926, 47)], 0.0040, "steel", bevel=0.0006))
 # Tall A-frame front sight on its barrel band, blade on the apex.
 bar.append(tube("SightBand", 958, 1002, 0, 0.0140, "parkerized", 20))
 bar.append(slab("FrontSight", [(960, -10), (1000, -10), (998, -64), (994, -72), (989, -72)], 0.0040, bevel=0.0010,
@@ -565,12 +576,12 @@ bar.append(slab("SightBlade", [(990, -80), (993.5, -80), (994, -71), (989.5, -71
 for side in SIDES:
     bar.append(rod("SightPin", 980, -5, side * 0.0135, side * 0.0150, 0.0024, "steel", 6))
 # Long open-pronged flash hider.
-profile = [(0.0, 0.0), (0.0125, 0.0), (0.0138, 0.004), (0.0138, 0.100), (0.0130, 0.103), (0.0068, 0.103), (0.0068, 0.090), (0.0, 0.090)]
+profile = [(0.0, 0.0), (0.0125, 0.0), (0.0134, 0.003), (0.0134, 0.014), (0.0142, 0.040), (0.0142, 0.070), (0.0112, 0.103), (0.0068, 0.103), (0.0068, 0.090), (0.0, 0.090)]
 hider = kit.lathe("FlashHider", profile, "parkerized", segments=24)
 hider.data.transform(Matrix.Translation(V(1002, 0)) @ Matrix.Rotation(math.radians(-90), 4, 'X'))
-for k in range(6):
+for k in range(5):
     yy = P(1020, 0)[0], P(1112, 0)[0]
-    kit.cut(hider, slot_box("HiderSlot", yy[0], yy[1], 0.0080, 0.0160, 0.0038, 30 + k * 60))
+    kit.cut(hider, slot_box("HiderSlot", yy[0], yy[1], 0.0080, 0.0160, 0.0068, 18 + k * 72))
 bar += [hider, tube("HiderCore", 1012, 1102, 0, 0.0080, "bore", 12), tube("HiderBore", 1104.6, 1105.4, 0, 0.0060, "bore", 12)]
 barrel = kit.join("Barrel", *bar)
 
@@ -580,8 +591,8 @@ barrel = kit.join("Barrel", *bar)
 BOX_IN, BOX_OUT = -0.026, -0.112
 BOX_MID, BOX_HALF = (BOX_IN + BOX_OUT) / 2, (BOX_IN - BOX_OUT) / 2
 BX0, BX1 = 352, 448
-pouch_shape = filleted(lambda x: (66, 160, BOX_HALF, BOX_HALF, BOX_HALF - 0.002, 8.0, 4.0), BX0, BX1, 11, 11, top=False)
-lid_shape = filleted(lambda x: (62, 76, BOX_HALF + 0.0025, BOX_HALF + 0.003, BOX_HALF + 0.003, 5.0, 8.0), BX0 - 3, BX1 + 3, 8, 8)
+pouch_shape = filleted(lambda x: (66, 160, BOX_HALF, BOX_HALF, BOX_HALF - 0.001, 16.0, 10.0), BX0, BX1, 5, 5, top=False)
+lid_shape = filleted(lambda x: (62, 76, BOX_HALF + 0.0025, BOX_HALF + 0.003, BOX_HALF + 0.003, 9.0, 12.0), BX0 - 3, BX1 + 3, 4, 4)
 
 
 def on_pouch(shape, x, y, side, out=0.0):
@@ -604,8 +615,8 @@ def over_lid(x, out=0.0012, steps=8):
     return pts
 
 
-box_parts = [loft("Pouch", pouch_shape, stations(BX0, BX1, 11, 11, 80, round_steps=3), "canvas", segments=24, offset=BOX_MID)]
-box_parts.append(loft("Lid", lid_shape, stations(BX0 - 3, BX1 + 3, 8, 8, 120), "canvas", segments=24, offset=BOX_MID))
+box_parts = [loft("Pouch", pouch_shape, stations(BX0, BX1, 5, 5, 80, round_steps=3), "canvas", segments=24, offset=BOX_MID)]
+box_parts.append(loft("Lid", lid_shape, stations(BX0 - 3, BX1 + 3, 4, 4, 120), "canvas", segments=24, offset=BOX_MID))
 box_parts.append(drop_back(slab("LidFlap", [(366, 74), (434, 74), (434, 104)] + curve((428, 118), (400, 122), (372, 118), 3) + [(366, 104)],
                                 0.0016, "canvas", bevel=0.0010, x=BOX_OUT - 0.0014), (-1, 0, 0), -0.95))
 box_parts.append(kit.box("FlapSeam", V(368, 77, BOX_OUT - 0.0034), V(432, 78.5, BOX_OUT - 0.0028), "olive"))
@@ -634,73 +645,74 @@ ammo_box = kit.join("AmmoBox", *box_parts)
 
 # ---------------------------------------------------------------- moving parts
 # Feed cover, stepped profile, hinged at its front; latch at the rear; feed cam hump on top.
-cover_outline = [(234, TOP), (434, TOP), (439, -31), (437, -38), (428, -44), (418, -47), (274, -47), (266, -40), (240, -38), (234, -34)]
-# Lofted: flat underneath (it closes on the receiver), rounded top and edges, rounded ends.
-cover_shape = filleted(lambda x: span(cover_outline, x) + (COVER - 0.0025, COVER - 0.0003, COVER - 0.0003, 2.6, 10.0), 234, 439, 3, 2,
-                       bottom=False)
-cover_parts = [loft("FeedCover", cover_shape, stations(234, 439, 3, 2, 210, (240, 266, 274, 418, 428, 437)), "parkerized", segments=24)]
-HUMP = [(298, -46), (404, -46), (396, -54), (306, -54)]
-cover_parts.append(loft("CoverHump", filleted(lambda x: span(HUMP, x) + (0.0115, 0.0150, 0.0150, 2.2, 10.0), 298, 404, 2, 2, bottom=False),
-                        stations(298, 404, 2, 2, 110, (306, 396)), "parkerized", segments=20))
-for side in SIDES:
-    cover_parts.append(slab("CoverRib", [(270, -38), (424, -38), (424, -35), (270, -35)], 0.0010, bevel=0.0005,
-                            x=side * half(cover_shape, 350, -36.5)))
-    for x in (282, 336, 392):
-        face = half(cover_shape, x, -42)
-        cover_parts.append(rod("CoverRivet", x, -42, side * (face - 0.0012), side * (face + 0.0008), 0.0021, "parkerized", 6))
-cover_parts.append(rod("CoverHinge", 434, -32, -0.0200, 0.0200, 0.0048, "steel", 12))
-cover_parts.append(slab("CoverLatch", [(224, -42), (238, -42), (238, -29), (230, -28), (224, -32)], 0.0130, "steel", bevel=0.0010))
-cover_parts.append(slab("LatchTab", [(216, -45), (230, -45), (228, -39), (216, -40)], 0.0080, "steel", bevel=0.0008))
+# Flat-sided box with a flat top, stepping down behind to the spring tube; two raised ribs across it.
+cover_outline = [(300, COVER_Y), (439, COVER_Y), (439, -47), (436, -50), (322, -50), (312, -42), (300, -39)]
+cover = slab("FeedCover", cover_outline, COVER, "parkerized", bevel=0.0022, resolution=2)
+kit.cut(cover, across_cutter(rect(FEED0 - 1, -32, 445, 0), -0.0400, -0.0118))      # the belt comes in on the left
+cover_parts = [cover,
+               slab("CoverRib", [(318, -48), (344, -48), (340, -54), (322, -54)], 0.0150, "parkerized", bevel=0.0010),
+               slab("CoverRib", [(350, -48), (378, -48), (374, -55.5), (354, -55.5)], 0.0170, "parkerized", bevel=0.0010),
+               slab("CoverRidge", [(376, -49), (432, -49), (430, -51.5), (376, -51.5)], 0.0060, "parkerized", bevel=0.0006)]
+cover_parts.append(kit.box("PanelLine", V(406, -46, COVER - 0.0002), V(406.8, COVER_Y - 1, COVER + 0.0001), "bore"))
+for x, y in ((420, -20), (420, -40), (312, -20)):
+    cover_parts.append(rivet(x, y, 1, 0.0022, half=COVER))
+cover_parts.append(rod("CoverHinge", 434, -32, -0.0110, COVER + 0.0022, 0.0052, "parkerized", 14))
+cover_parts.append(rod("HingePin", 434, -32, COVER, COVER + 0.0028, 0.0026, "steel", 10))
+cover_parts.append(slab("CoverLatch", [(290, -44), (304, -44), (304, -36), (290, -36)], 0.0090, "parkerized", bevel=0.0010))
 feed_cover = kit.join("FeedCover", *cover_parts)
 kit.set_origin(feed_cover, V(434, -32))
 
 # Charging handle on the right, at its forward rest above the front of the trigger guard
 # (non-reciprocating: it stays forward while firing; pulled 150 mm back along the slot to cock).
-# Round stem through the slot from the carrier inside, a rounded base plate riding on the receiver
-# side, a tapered arm standing out to a T grip 30 mm long and 22 mm tall whose outer face is 40 mm
-# from the receiver, with finger ribs across it.
+# One turned piece: thin stem through the slot, flat round shoe riding on the guide rail, slim neck,
+# and a plain round knob whose domed end is 40 mm from the receiver.
 HX = HANDLE_REST_MM
-GRIP_SIDE, GRIP_HALF = 0.0555, 0.0065           # grip centre across the gun and its half thickness
-GRIP_X0, GRIP_X1, GRIP_TOP, GRIP_BOT = HX - 15, HX + 15, HANDLE_Y - 11, HANDLE_Y + 11
-grip_shape = filleted(lambda x: (GRIP_TOP, GRIP_BOT, GRIP_HALF, GRIP_HALF, GRIP_HALF, 3.0, 3.0), GRIP_X0, GRIP_X1, 6, 6)
+KNOB_SIDE = 0.0500                              # centre of the knob across the gun
+
+
+def turned(name, profile, color, segments=16):
+    """Solid of revolution across the gun, centred on the handle: profile = [(radius mm, side m), ...]
+    from the inside out."""
+    obj = kit.lathe(name, [(radius * MM, side) for radius, side in profile], color, segments=segments)
+    axis = Vector(V(HX, HANDLE_Y))
+    obj.data.transform(Matrix.Translation(axis) @ Matrix.Rotation(math.radians(90), 4, 'Y'))
+    return obj
+
+
+SHOE = RECEIVER + RAIL_OUT + 0.0002             # inner face of the shoe, just clear of the rail
 handle_parts = [
-    kit.cylinder("HandleStem", V(HX, HANDLE_Y, SLOT_FLOOR + 0.0006), V(HX, HANDLE_Y, RECEIVER + 0.0030), 0.0040, "steel", segments=10),
-    slab("HandleBase", rrect(HX - 12, HANDLE_Y - 7, HX + 12, HANDLE_Y + 6, 5, steps=2), 0.0018, "parkerized", bevel=0.0008,
-         x=RECEIVER + 0.0021),
-    kit.cylinder("HandleArm", V(HX, HANDLE_Y, RECEIVER + 0.0030), V(HX, HANDLE_Y, GRIP_SIDE - GRIP_HALF + 0.0015), 0.0060, "parkerized",
-                 segments=12, cap_radius=0.0050),
-    loft("HandleGrip", grip_shape, stations(GRIP_X0, GRIP_X1, 6, 6, 30), "polymer", segments=20, offset=GRIP_SIDE),
+    turned("HandleStem", [(2.4, SLOT_FLOOR + 0.0006), (2.4, SHOE + 0.0004)], "steel", 10),
+    turned("HandleShoe", [(5.7, SHOE), (6.2, SHOE + 0.0005), (6.2, SHOE + 0.0017), (5.6, SHOE + 0.0023), (4.0, SHOE + 0.0026)], "parkerized", 20),
+    turned("HandleKnob", [(4.6, SHOE + 0.0022), (3.7, SHOE + 0.0040), (3.5, SHOE + 0.0080), (3.9, 0.0360), (4.9, 0.0395), (5.6, 0.0425),
+                          (5.8, 0.0460), (5.8, 0.0580), (5.4, 0.0600), (4.2, 0.0614), (2.2, 0.0620)], "parkerized", 20),
+    # Worn bright ring where the hand rubs the parkerizing off the knob's edge.
+    turned("KnobRing", [(5.8, 0.0566), (5.98, 0.0569), (5.98, 0.0576), (5.8, 0.0579)], "steel", 20),
 ]
-for k in range(6):                              # finger ribs across the outer face
-    x = GRIP_X0 + 5 + k * 4
-    ys = [GRIP_TOP + 3 + (GRIP_BOT - GRIP_TOP - 6) * i / 3 for i in range(4)]
-    handle_parts.append(drop_back(kit.strap("GripRib", [V(x, y, GRIP_SIDE + half(grip_shape, x, y) + 0.0002) for y in ys],
-                                            0.0016, 0.0012, "rubber", across=(0, 1, 0)), (1, 0, 0)))
 handle = kit.join("Charging_Handle", *handle_parts)
 kit.set_origin(handle, V(HX, HANDLE_Y, RECEIVER))
-CHARGING_GRAB = Vector(V(HX, HANDLE_Y, GRIP_SIDE))
+CHARGING_GRAB = Vector(V(HX, HANDLE_Y, KNOB_SIDE))
 
 # Bolt + operating rod behind the ejection port. Open bolt: rests at the rear (front face at x 340).
 BOLT_TRAVEL = 0.055
 bolt = kit.join("Bolt",
-                slab("BoltBody", [(282, 6), (340, 6), (340, 30), (282, 30)], 0.0115, "steel", bevel=0.0016, x=0.0045),
-                slab("BoltLug", [(330, 11), (340, 11), (340, 25), (330, 25)], 0.0012, "aluminium", bevel=0.0004, x=0.0160),
-                rod("FiringPin", 336, 18, 0.0150, 0.0165, 0.0018, "bore", 6),
+                slab("BoltBody", [(282, -11), (340, -11), (340, 11), (282, 11)], 0.0110, "steel", bevel=0.0016, x=0.0045),
+                slab("BoltLug", [(330, -7), (340, -7), (340, 5), (330, 5)], 0.0012, "aluminium", bevel=0.0004, x=0.0155),
+                rod("FiringPin", 336, -1, 0.0150, 0.0165, 0.0018, "bore", 6),
                 tube("OperatingRod", 282, 440, 27, 0.0050, "steel", 10, side=0.0020),
-                slab("RodYoke", [(296, 20), (326, 20), (326, 31), (296, 31)], 0.0050, "parkerized", bevel=0.0008, x=0.0100))
-kit.set_origin(bolt, V(340, 18))
+                slab("RodYoke", [(296, 8), (326, 8), (326, 31), (296, 31)], 0.0050, "parkerized", bevel=0.0008, x=0.0100))
+kit.set_origin(bolt, V(340, 0))
 
 blade = [(355, 60), (367, 60), (366, 76)] + curve((366, 90), (372, 96), (376, 100), 3) + [(370, 102)] + curve((360, 96), (356, 84), (355, 70), 3)
 trigger = slab("Trigger", blade, 0.0035, "steel", bevel=0.0007)
 kit.set_origin(trigger, V(360, 62))
 
 # Cross-bolt safety through the housing above the grip (push button, red ring on the fire side).
-SAFETY_FACE = half(housing_shape, 316, 46)
+SAFETY_FACE = HOUSING
 safety = kit.join("Safety",
-                  rod("SafetyBolt", 316, 46, -(SAFETY_FACE + 0.0035), SAFETY_FACE + 0.0015, 0.0045, "steel", 12),
-                  rod("SafetyRing", 316, 46, -(SAFETY_FACE + 0.0028), -(SAFETY_FACE + 0.0012), 0.0047, "red", 12),
-                  rod("SafetyBoss", 316, 46, -(SAFETY_FACE + 0.0010), -(SAFETY_FACE - 0.0004), 0.0065, "parkerized", 12))
-kit.set_origin(safety, V(316, 46, 0.0))
+                  rod("SafetyBolt", 316, 55, -(SAFETY_FACE + 0.0035), SAFETY_FACE + 0.0015, 0.0045, "steel", 12),
+                  rod("SafetyRing", 316, 55, -(SAFETY_FACE + 0.0028), -(SAFETY_FACE + 0.0012), 0.0047, "red", 12),
+                  rod("SafetyBoss", 316, 55, -(SAFETY_FACE + 0.0010), -(SAFETY_FACE - 0.0004), 0.0065, "parkerized", 12))
+kit.set_origin(safety, V(316, 55, 0.0))
 
 # ---------------------------------------------------------------- 7.62x51 round, M13 link, belt
 CASE_R, RIM = 0.00595, 35.5 * MM      # round centred on its own origin, bullet towards +Y
@@ -792,7 +804,7 @@ for k in range(BELT_COUNT):
 
 # Ejected case and link rest hidden inside the solid middle of the receiver (scale stays 1: a zero
 # scale breaks Godot's basis maths); fire_cycle brings them out once per shot.
-EJECTION = Vector(V(362, 22, 0.0130))          # case leaves from inside the port, straight out to the right
+EJECTION = Vector(V(362, -1.5, 0.0130))          # case leaves from inside the port, straight out to the right
 case_only.location = Vector(V(352, 14, 0.0))
 ejected_link.location = Vector((0.0, Y0 + STATION, BORE - BELT_Y * MM))
 
@@ -800,8 +812,8 @@ for part in (receiver, stock, handguard, barrel, ammo_box, feed_cover, handle, b
     kit.parent(part, root)
 kit.empty("Muzzle", V(LENGTH, 0), root)
 kit.empty("Support", V(680, 48), root)
-kit.empty("Ejection", V(362, 21, 0.0225), root)
-kit.empty("LinkEjection", V(STATION_MM, BELT_Y, 0.0260), root)
+kit.empty("Ejection", V(362, -1.5, 0.0236), root)
+kit.empty("LinkEjection", V(376, -1.5, 0.0260), root)
 kit.empty("FeedTray", V(STATION_MM, BELT_Y, -0.0330), root)
 kit.empty("ChargingGrab", CHARGING_GRAB, handle)
 
@@ -876,7 +888,7 @@ def case_sample(f):
         return loc, rot, scale
     t = (f - CASE_OUT) / FPS
     spin = max(0.0, t - 0.006)
-    offset = Vector((3.4 * t, -0.30 * t, -0.35 * t - 4.9 * t * t))
+    offset = Vector((3.4 * t, -0.30 * t, -0.753 * t - 4.9 * t * t))   # ends where vr_guns.gd takes over (case_handoff)
     return EJECTION + offset, Vector((spin * 20.0, 0.0, -spin * 55.0)), scale
 
 
@@ -884,7 +896,8 @@ def link_sample(f):
     loc, rot, scale = rest_of["Link"]
     if f < 6 or f >= CYCLE:
         return loc, rot, scale
-    slide = smooth(f, 6, 14) * 0.036          # slides right along the chute, then drops out
+    loc = Vector(V(376, -1.5, 0.0))
+    slide = smooth(f, 6, 14) * 0.036          # slides out through the ejection window, then drops
     t = max(0.0, (f - 14) / FPS)
     offset = Vector((slide + 1.6 * t, 0.0, -9.8 * 2.0 * t * t))
     return loc + offset, Vector((0.0, t * 30.0, 0.0)), scale
@@ -961,7 +974,7 @@ def report_animations():
     last = CYCLE - 1
     case_at = case_sample(last)[0]
     print(f"CASE last shown at fire_cycle frame {last} ({last / FPS:.4f} s) godot {godot(case_at)}, "
-          f"{(case_at - Vector(V(362, 21, 0.0225))).length:.3f} m from Ejection; hidden from frame {CYCLE} (loop point)")
+          f"{(case_at - Vector(V(362, -1.5, 0.0236))).length:.3f} m from Ejection; hidden from frame {CYCLE} (loop point)")
 
 
 def before_preview(out):
