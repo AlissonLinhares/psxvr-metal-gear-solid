@@ -8,7 +8,7 @@ The default PsyZ renderer remains the comparison baseline.
 ```powershell
 ./tools/build.ps1 -Configuration RelWithDebInfo `
     -RendererModule renderers/modern -BuildDirectory build/windows-x86-modern
-./build/windows-x86-modern/RE-INTEGRAL.exe
+./build/windows-x86-modern/psxvr_mgs.exe
 ```
 
 Enable the desired options on the launcher's **Graphics** tab, or run:

@@ -181,7 +181,11 @@ def prepare(
     ui_only=False,
     declarations_only=False,
     packed_only=False,
+    allowed_root=None,
+    progress=None,
 ):
+    # allowed_root: a player's own content folder instead of this project's .local directory.
+    # progress: called with (stages converted, all stages, stage name).
     if sum((cinematics_only, ui_only, declarations_only, packed_only)) > 1:
         raise ValueError("Choose one incremental preparation mode")
     content = content.resolve(strict=True)
@@ -193,7 +197,7 @@ def prepare(
     disc = DISC_SERIALS[receipt["serial"]]
     cache_name = "godot-content" if disc == 1 else "godot-content-disc2"
     output = (output or PROJECT / ".local" / cache_name).resolve()
-    if not output.is_relative_to(PROJECT / ".local"):
+    if not output.is_relative_to((allowed_root or PROJECT / ".local").resolve()):
         raise ValueError(
             "Generated retail content must stay inside the project's ignored .local directory"
         )
@@ -270,7 +274,9 @@ def prepare(
     maps = {}
     for texture in common.values():
         texture["uri"] = "../init/" + texture["uri"]
-    for stage in stages:
+    for index, stage in enumerate(stages):
+        if progress is not None:
+            progress(index, len(stages), stage)
         if stage != "init":
             converted, _, layout = convert_stage(source, stage, output, common, disc)
             assets.update(converted)

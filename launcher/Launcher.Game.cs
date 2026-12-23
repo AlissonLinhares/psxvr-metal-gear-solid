@@ -20,14 +20,18 @@ namespace ReIntegral
             {
                 var settings = ReadSettings();
                 activeRenderer = SelectedRenderer;
-                activeRenderer.RequireAvailable(settings);
+                activeRenderer.RequireAvailable();
                 string executable = activeRenderer.Executable;
                 activeArguments = activeRenderer.Arguments(settings);
                 activeSettings = settings;
                 await GameLaunch.ValidateDisc(executable, settings.DiscOne, 1, dataDirectory);
                 await GameLaunch.ValidateDisc(executable, settings.DiscTwo, 2, dataDirectory);
                 GameLaunch.PrepareRecordFolder(settings);
-                settings.Save(settingsPath);
+                SaveSettings(settings);
+                if (activeRenderer.IsGodot && !PlayerContent.IsReady(activeRenderer.GodotAssets))
+                    await PlayerContent.Prepare(GameLaunch.RuntimeDirectory, activeRenderer.GodotAssets, settings,
+                        BeginStartupProgress("Preparing your discs…"), () => closeRequested);
+                activeRenderer.RequireAvailable(settings);
                 await StartGame();
             }
             catch (OperationCanceledException) { status.Text = "Start cancelled."; }
@@ -49,11 +53,12 @@ namespace ReIntegral
             validating = busy;
             play.Enabled = !busy && game == null;
             tabs.Enabled = !busy && game == null;
+            ShowSaveState();
         }
 
         private async Task StartGame()
         {
-            var progress = BeginStartupProgress();
+            var progress = BeginStartupProgress("Starting renderer…");
             try
             {
                 ThrowIfClosing();
@@ -88,8 +93,8 @@ namespace ReIntegral
         {
             logPath = Path.Combine(dataDirectory, "logs", DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff") + ".log");
             log = new StreamWriter(logPath, true) { AutoFlush = true };
-            log.WriteLine("RE:INTEGRAL " + BuildInfo.Version + " (" + BuildInfo.Commit + ")");
-            log.WriteLine("Renderer " + activeRenderer.Id + " " + activeRenderer.Version + " — " + activeRenderer.Executable);
+            log.WriteLine("psxvr_mgs " + BuildInfo.Version + " (" + BuildInfo.Commit + ")");
+            log.WriteLine("Renderer " + activeRenderer.Id + " — " + activeRenderer.Executable);
             log.WriteLine(activeArguments);
             log.WriteLine(GameLaunch.ExperienceSummary(activeSettings));
             game = new Process { StartInfo = GameLaunch.StartInfo(activeRenderer.Executable, activeArguments, dataDirectory) };

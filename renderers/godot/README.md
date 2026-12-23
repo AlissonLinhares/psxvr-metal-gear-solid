@@ -17,7 +17,7 @@ perspective-correct textures. UI, Codec and remaining effects use Godot's comman
 renderer. Omitting `-Scene3D` selects that command renderer for everything, as a
 comparison reference. The prototype is not the campaign-ready renderer.
 
-The Godot build's `build/windows-x86-godot/RE-INTEGRAL.exe` also starts this
+The Godot build's `build/windows-x86-godot/psxvr_mgs.exe` also starts this
 renderer directly. Use **Mods → Add ZIPs…**, tick the packages you want, then
 **Save and play**. ZIP installation, resource import and saved selections are
 handled by the launcher. It uses the prepared local disc content above.

@@ -44,7 +44,7 @@ internal static class LauncherSettingsTest
         string path = Path.Combine(directory, "settings.xml");
         var value = Settings.Load(path);
         Require(value.Stage == "title" && !value.AllWeapons && !value.VrRecordVideo && !value.VrRecordVoice, "Extras must default off");
-        Require(value.VrHeightCm == 0 && value.VrRoomScale && value.VrPhysicalLenses, "VR defaults changed");
+        Require(value.VrHeightCm == 0 && value.VrRoomScale && value.VrBody && value.VrPhysicalLenses, "VR defaults changed");
         Require(GameLaunch.RecordFolder(value) == GameLaunch.DefaultRecordFolder() &&
             Path.GetFileName(GameLaunch.DefaultRecordFolder()) == "MGS", "Recordings must default to the MGS videos folder");
         Require(!value.GodotLegacyRendering, "Godot must default to full scene rendering");
@@ -149,6 +149,26 @@ internal static class LauncherSettingsTest
         finally { System.Threading.Thread.CurrentThread.CurrentCulture = culture; }
     }
 
+    /* Snake's body in VR: on by default (older profiles too), saved both ways, and the only value the game gets. */
+    private static void CheckBody(string directory)
+    {
+        string path = Path.Combine(directory, "body.xml");
+        File.WriteAllText(path, "<Settings><Version>1</Version><VrRoomScale>false</VrRoomScale></Settings>");
+        Require(Settings.Load(path).VrBody, "A profile from before the option lost the body");
+        foreach (bool on in new[] { false, true })
+        {
+            var settings = Settings.Load(path);
+            settings.VrBody = on;
+            settings.Save(path);
+            settings = Settings.Load(path);
+            Require(settings.VrBody == on && !settings.VrRoomScale, "The body option did not persist: " + on);
+            var start = GameLaunch.StartInfo("fixture.exe", "", directory);
+            start.EnvironmentVariables["MGS_VR_BODY"] = on ? "0" : "1";
+            GameLaunch.ConfigureBody(start, settings);
+            Require(start.EnvironmentVariables["MGS_VR_BODY"] == (on ? "1" : "0"), "The game did not get the body option: " + on);
+        }
+    }
+
     public static int Main()
     {
         string directory = Path.Combine(Path.GetTempPath(), "reintegral-settings-" + Guid.NewGuid().ToString("N"));
@@ -157,6 +177,7 @@ internal static class LauncherSettingsTest
         {
             CheckQuoting(); CheckSettings(directory); CheckArguments(); CheckCaptureIsolation(); CheckDithering(directory);
             CheckExperience(directory);
+            CheckBody(directory);
         }
         finally { Directory.Delete(directory, true); }
         Console.WriteLine("Launcher settings, Windows argument quoting and option checks passed.");

@@ -45,12 +45,12 @@ An image that cannot be used is refused before the game starts, with the reason.
 ## First launch
 
 1. Extract the **entire game or SDK ZIP** into a writable folder. Keep its subfolders
-   together; copying only `RE-INTEGRAL.exe` is insufficient.
+   together; copying only `psxvr_mgs.exe` is insufficient.
 2. Open **Prepare.cmd**. Select both campaign CUE files together. Preparation
    reads your discs and creates local map/model/texture previews. Let it finish
    before starting the game. Keep the source disc images available afterwards.
 3. Open **Play.cmd**. It installs missing runtime tools before opening the
-   launcher. Once setup is complete, `RE-INTEGRAL.exe` also works directly.
+   launcher. Once setup is complete, `psxvr_mgs.exe` also works directly.
 4. In **Discs and display**, select Disc 1 and Disc 2 and choose the output
    resolution.
 5. In **VR**, choose how you walk and turn, room-scale movement and the height

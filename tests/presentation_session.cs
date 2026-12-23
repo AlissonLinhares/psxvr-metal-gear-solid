@@ -111,7 +111,7 @@ internal static class PresentationSessionTest
         Console.WriteLine("Presentation evidence: " + directory);
         File.Copy(live ? args[1] : typeof(RendererPackage).Assembly.Location, Path.Combine(directory, "native.exe"));
         File.Copy(Assembly.GetExecutingAssembly().Location, Path.Combine(directory, "peer.exe"));
-        File.Copy(typeof(RendererPackage).Assembly.Location, Path.Combine(directory, "RE-INTEGRAL.exe"));
+        File.Copy(typeof(RendererPackage).Assembly.Location, Path.Combine(directory, "psxvr_mgs.exe"));
         var settings = new Settings { Stage = "d00a", Frames = "1", Resolution = "1280x720" };
         if (live) { settings.DiscOne = args[2]; settings.DiscTwo = args[3]; }
         await CheckReady(directory, settings);

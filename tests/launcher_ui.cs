@@ -5,6 +5,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -14,6 +15,7 @@ using ReIntegral;
 /*
  * Checks the launcher window itself, off screen and without starting the game.
  * launcher_ui <config/stages.json> [folder for a picture of each tab]
+ * The window is laid out and checked at 100%, 150%, 200% and 300% of the screen size.
  */
 internal static class LauncherUiTest
 {
@@ -47,6 +49,8 @@ internal static class LauncherUiTest
     private static Launcher Open(string directory)
     {
         var launcher = new Launcher(directory) { StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000), ShowInTaskbar = false };
+        // A window larger than the screen is moved onto it (WindowFit): take it away again before it is shown.
+        launcher.Load += delegate { launcher.Location = new Point(-20000, -20000); };
         launcher.Show();
         return launcher;
     }
@@ -89,31 +93,41 @@ internal static class LauncherUiTest
             "<SomethingUnknown>1</SomethingUnknown><Mods><VisualMod><Id>m</Id><Package>p</Package></VisualMod></Mods></Settings>");
         using (var launcher = Open(directory))
         {
-            var tabs = Field<TabControl>(launcher, "tabs");
-            Require(tabs.TabPages.Cast<TabPage>().Select(page => page.Text).SequenceEqual(new[] { "Discs and display", "VR", "Extras" }),
+            var tabs = Field<NeonTabs>(launcher, "tabs");
+            Require(tabs.Pages.Select(page => page.Text).SequenceEqual(new[] { "Discs and display", "VR", "Extras" }),
                 "Unexpected tabs");
             var buttons = All(launcher).OfType<Button>().Select(button => button.Text).ToList();
-            Require(buttons.Distinct().OrderBy(text => text).SequenceEqual(new[] { "Browse…", "Play" }), "Unexpected buttons: " + String.Join(", ", buttons));
+            Require(buttons.Distinct().OrderBy(text => text).SequenceEqual(new[] { "Browse…", "Play", "Save" }), "Unexpected buttons: " + String.Join(", ", buttons));
             Require(All(launcher).OfType<CheckBox>().Select(box => box.Text).OrderBy(text => text, StringComparer.Ordinal).SequenceEqual(new[] {
-                "All Weapons and Items", "Cameras can be destroyed with any firearm", "Destroyed cameras make guards investigate",
-                "Headshots (enemies only)",
-                "Longer vision and attack range for soldiers and cameras, and Metal Gear's range for all enemies. The radar stays the same.",
-                "No damage cooldown (enemies only)", "Record gameplay", "Record my voice too",
-                "Room-scale: Snake follows you when you step physically",
-                "Soldiers are more sensitive to noise: living enemies hear unsuppressed firearms anywhere in the level." }
+                "All weapons and items", "Any firearm can destroy cameras", "Destroyed cameras make guards investigate",
+                "Headshots", "Longer enemy vision and attack range", "No damage cooldown", "Record gameplay", "Record my voice too",
+                "Room-scale", "Snake's body", "Soldiers hear unsuppressed firearms anywhere" }
                 .OrderBy(text => text, StringComparer.Ordinal)), "Unexpected checkboxes");
+            Require(Hint(launcher, "modernHeadshot") == "Enemies only" && Hint(launcher, "modernNoDamageCooldown") == "Enemies only" &&
+                Hint(launcher, "modernEnemyRange") == "The radar stays the same" &&
+                Hint(launcher, "vrRoomScale") == "Snake follows you when you step physically" &&
+                Hint(launcher, "vrBody") == "See your arms, chest and legs; off shows only the gloves", "An option lost its explanation");
             Require(All(launcher).OfType<RadioButton>().Select(box => box.Text).SequenceEqual(new[] {
-                "Nostalgic Experience", "Modern VR Experience" }), "Unexpected experience choices");
-            var height = All(launcher).OfType<TrackBar>().Single();
+                "Nostalgic", "Modern VR" }), "Unexpected experience choices");
+            Require(Field<NeonCard>(launcher, "nostalgicExperience").Hint == "Minimal changes to the gameplay" &&
+                Field<NeonCard>(launcher, "modernExperience").Hint == "Choose the changes below", "Unexpected experience explanations");
+            CheckIdentity(launcher);
+            var height = All(launcher).OfType<NeonSlider>().Single();
             Require(height.Minimum == -50 && height.Maximum == 50 && height.Value == 12, "Height slider range or saved value is wrong");
-            Require(All(launcher).OfType<Label>().Any(label => label.Text == "Height adjustment: +12 cm"), "The height value is not shown");
+            Require(All(launcher).OfType<Label>().Any(label => label.Text == "+12 cm"), "The height value is not shown");
             height.Value = -3;
-            Require(All(launcher).OfType<Label>().Any(label => label.Text == "Height adjustment: -3 cm"), "The shown height does not follow the slider");
+            Require(All(launcher).OfType<Label>().Any(label => label.Text == "-3 cm"), "The shown height does not follow the slider");
 
             var settings = Read(launcher);
             Require(settings.VrMode && settings.VrPhysicalLenses && !settings.Widescreen && !settings.Fullscreen, "Fixed VR values are wrong");
             Require(settings.DiscOne == "C:\\discs\\one.cue" && settings.Resolution == "1920x1080" && settings.VrTurn == "snap" &&
                 settings.Stage == "s13a" && settings.AllWeapons && settings.VrRecordVideo && settings.VrHeightCm == -3, "Kept settings were lost");
+            var body = Field<CheckBox>(launcher, "vrBody");
+            Require(body.Checked && settings.VrBody && tabs.Pages[1].Controls.Contains(body), "Snake's body must be on, on the VR tab");
+            body.Checked = false;
+            Require(!Read(launcher).VrBody && Read(launcher).VrRoomScale == settings.VrRoomScale, "Snake's body cannot be turned off alone");
+            body.Checked = true;
+            Require(Read(launcher).VrBody, "Snake's body cannot be turned on again");
             Require(settings.Mods.Count == 0, "Mods are still passed to the game");
             Require(GameLaunch.Arguments(settings, true) == "--disc \"C:\\discs\\one.cue\" --disc-two \"\" --resolution 1920x1080 --stage s13a " +
                 "--start-disc 2 --all-weapons 1 --vr 1", "Unexpected game options: " + GameLaunch.Arguments(settings, true));
@@ -129,6 +143,7 @@ internal static class LauncherUiTest
             folder.Text = GameLaunch.DefaultRecordFolder();
             Require(Field<CheckBox>(launcher, "recordVoice").Enabled, "Voice cannot be recorded with the video");
 
+            CheckKeyboard(launcher);
             CheckExperience(launcher, settings, directory);
             CheckLayout(tabs, pictures, launcher);
             launcher.Close();
@@ -182,34 +197,272 @@ internal static class LauncherUiTest
         settings.Save(Path.Combine(directory, "settings.xml"));
     }
 
-    /* Nothing may overlap or run past its tab. */
-    private static void CheckLayout(TabControl tabs, string pictures, Form window)
+    private static string Hint(Launcher launcher, string field) { return Field<NeonCheck>(launcher, field).Hint; }
+
+    /* The launcher has its own name and version: nothing of the project it started from is shown. */
+    private static void CheckIdentity(Launcher launcher)
     {
+        var file = FileVersionInfo.GetVersionInfo(typeof(Launcher).Assembly.Location);
+        Require(Regex.IsMatch(BuildInfo.Version, "^[0-9]+[.][0-9]+[.][0-9]+$"), "The launcher version is not its own: " + BuildInfo.Version);
+        Require(file.ProductVersion == BuildInfo.Version && file.FileVersion == BuildInfo.Version + ".0", "File version: " + file.FileVersion);
+        Require(launcher.Text == "PSX VR: Metal Gear Solid — " + BuildInfo.Version, "Window title: " + launcher.Text);
+        Require(Path.GetFileName(typeof(Launcher).Assembly.Location) == "psxvr_mgs.exe" && file.ProductName == "psxvr_mgs", "File name");
+        string shown = String.Join("\n", All(launcher).Select(control => control.Text)) + file.FileDescription + file.ProductName + file.Comments +
+            file.OriginalFilename + file.InternalName + file.CompanyName + launcher.Text;
+        Require(shown.IndexOf("INTEGRAL", StringComparison.Ordinal) < 0, "The old name is still shown");
+    }
+
+    private static void Press(Control control, Keys key)
+    {
+        typeof(Control).GetMethod("OnKeyDown", Private).Invoke(control, new object[] { new KeyEventArgs(key) });
+    }
+
+    /* The controls drawn by the launcher itself must work with the keys Windows users expect. */
+    private static void CheckKeyboard(Launcher launcher)
+    {
+        var tabs = Field<NeonTabs>(launcher, "tabs");
+        var strip = tabs.Controls[0];
+        Require(launcher.AcceptButton == Field<Button>(launcher, "play"), "Enter does not press Play");
+        Require(tabs.SelectedIndex == 0 && strip.TabStop, "The tabs cannot be reached with the keyboard");
+        Press(strip, Keys.Left);
+        Require(tabs.SelectedIndex == 0, "Left moved before the first tab");
+        Press(strip, Keys.Right);
+        Require(tabs.SelectedIndex == 1 && tabs.Pages[1].Visible && !tabs.Pages[0].Visible, "Right does not open the next tab");
+        var turn = Field<NeonSegments>(launcher, "vrTurn");
+        Require(turn.TabStop && turn.SelectedItem == "snap", "Turning cannot be reached with the keyboard");
+        Press(turn, Keys.Left);
+        Require(Read(launcher).VrTurn == "smooth", "Left does not choose Smooth");
+        Press(turn, Keys.Right);
+        Require(Read(launcher).VrTurn == "snap", "Right does not choose Snap");
+        var move = Field<NeonSegments>(launcher, "vrMovement");
+        string before = move.SelectedItem;
+        Press(move, Keys.Space);
+        Require(Read(launcher).VrMovement != before, "Space does not change the walking direction");
+        move.SelectedItem = before;
+        var height = Field<NeonSlider>(launcher, "vrHeight");
+        Press(height, Keys.Right);
+        Press(height, Keys.PageUp);
+        Require(height.Value == 3, "The keys do not move the height slider");
+        Press(height, Keys.Home);
+        Press(height, Keys.Left);
+        Require(height.Value == -50, "The height slider runs past its start");
+        height.Value = -3;
+        tabs.SelectedIndex = 0;
+    }
+
+    /* A size typed in an older launcher, where the list could be edited, is kept. */
+    private static void CheckOldResolution(string directory)
+    {
+        string path = Path.Combine(directory, "settings.xml");
+        var settings = Settings.Load(path);
+        string before = settings.Resolution;
+        settings.Resolution = "2048x1536";
+        settings.Save(path);
+        using (var launcher = Open(directory))
+        {
+            Require(Read(launcher).Resolution == "2048x1536" && !Field<Button>(launcher, "save").Enabled, "A size of an older launcher was lost");
+            launcher.Close();
+        }
+        settings.Resolution = before;
+        settings.Save(path);
+    }
+
+    private static int TextWidth(Control control)
+    {
+        return TextRenderer.MeasureText(control.Text, control.Font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
+    }
+
+    /* Nothing may overlap, run past its parent or cut off its text. */
+    private static void CheckInside(Control parent, IEnumerable<Control> children)
+    {
+        var controls = children.ToList();
+        foreach (var control in controls)
+        {
+            string name = control.GetType().Name + " \"" + control.Text + "\"";
+            Require(parent.ClientRectangle.Contains(control.Bounds), name + " runs past " + parent.Text);
+            foreach (var other in controls)
+                Require(other == control || !other.Bounds.IntersectsWith(control.Bounds), name + " overlaps " + other.Text);
+            var check = control as NeonCheck;
+            if (check != null) Require(check.RequiredWidth <= check.Width, name + " is cut off");
+            if (control is NeonLabel || control is NeonButton || control is NeonCard)
+                Require(TextWidth(control) <= control.Width && control.Font.Height <= control.Height + 1, name + " is cut off");
+        }
+    }
+
+    private static void CheckLayout(NeonTabs tabs, string pictures, Form window)
+    {
+        Require(window.ClientSize.Width >= Neon.Px(820) - 1 || window.AutoScroll, "The window is not scaled");
+        if (!window.AutoScroll) CheckInside(window, window.Controls.Cast<Control>());
+        for (int index = 0; index < tabs.Pages.Count; ++index)
+        {
+            tabs.SelectedIndex = index;
+            Application.DoEvents();
+            var page = tabs.Pages[index];
+            CheckInside(page, page.Controls.Cast<Control>());
+            Picture(window, pictures, "launcher-" + (index + 1) + "-" + page.Text.ToLowerInvariant().Replace(' ', '-'));
+        }
+        if (pictures == null) return;
+        var launcher = (Launcher)window;
+        tabs.SelectedIndex = 1;
+        Field<NeonCard>(launcher, "nostalgicExperience").Checked = true;
+        Picture(window, pictures, "launcher-4-nostalgic");
+        typeof(Launcher).GetMethod("SetBusy", Private).Invoke(launcher, new object[] { true });
+        typeof(Launcher).GetMethod("ShowStartupProgress", Private).Invoke(launcher, new object[] { "Preparing your discs, only this once (42%)" });
+        Picture(window, pictures, "launcher-5-starting");
+        typeof(Launcher).GetMethod("FinishStartupProgress", Private).Invoke(launcher, null);
+        typeof(Launcher).GetMethod("SetBusy", Private).Invoke(launcher, new object[] { false });
+        Field<NeonCard>(launcher, "modernExperience").Checked = true;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool PrintWindow(IntPtr window, IntPtr target, int flags);
+
+    /* The title bar as Windows shows it, and the rest as the controls draw it: off screen, Windows keeps no picture of that. */
+    private static void Picture(Form window, string pictures, string name)
+    {
+        if (pictures == null) return;
+        for (int i = 0; i < 10; ++i) { window.Refresh(); Application.DoEvents(); System.Threading.Thread.Sleep(15); }
         using (var picture = new Bitmap(window.Width, window.Height))
-            for (int index = 0; index < tabs.TabCount; ++index)
+        {
+            using (var graphics = Graphics.FromImage(picture))
             {
-                tabs.SelectedIndex = index;
-                Application.DoEvents();
-                var page = tabs.TabPages[index];
-                var controls = page.Controls.Cast<Control>().ToList();
-                foreach (var control in controls)
+                IntPtr target = graphics.GetHdc();
+                try { Require(PrintWindow(window.Handle, target, 2), "Cannot take a picture of the window"); }
+                finally { graphics.ReleaseHdc(target); }
+                using (var drawn = new Bitmap(window.Width, window.Height))
                 {
-                    Require(page.ClientRectangle.Contains(control.Bounds), control.Text + " runs past the tab " + page.Text);
-                    foreach (var other in controls)
-                        Require(other == control || !other.Bounds.IntersectsWith(control.Bounds), control.Text + " overlaps " + other.Text);
-                    if (!(control is GroupBox)) continue;
-                    var inside = control.Controls.Cast<Control>().ToList();
-                    foreach (var child in inside)
-                    {
-                        Require(control.DisplayRectangle.Contains(child.Bounds), child.Text + " runs past " + control.Text);
-                        foreach (var other in inside)
-                            Require(other == child || !other.Bounds.IntersectsWith(child.Bounds), child.Text + " overlaps " + other.Text);
-                    }
+                    window.DrawToBitmap(drawn, new Rectangle(Point.Empty, window.Size));
+                    var client = window.RectangleToScreen(window.ClientRectangle);
+                    client.Offset(-window.Left, -window.Top);
+                    graphics.DrawImage(drawn, client, client, GraphicsUnit.Pixel);
                 }
-                if (pictures == null) continue;
-                window.DrawToBitmap(picture, new Rectangle(Point.Empty, window.Size));
-                picture.Save(Path.Combine(pictures, "launcher-" + (index + 1) + "-" + page.Text.ToLowerInvariant().Replace(' ', '-') + ".png"));
             }
+            picture.Save(Path.Combine(pictures, name + "-" + (int)(Neon.Scale * 100) + ".png"));
+        }
+    }
+
+    /* The window of the first start: progress, an error, and closing it halfway. */
+    private static void CheckUnpackWindow(string pictures)
+    {
+        Exception failure = new IOException("disk full");
+        foreach (bool closed in new[] { false, true })
+        {
+            bool stopped = false;
+            var window = new UnpackWindow((progress, cancelled) => {
+                progress.Report("Unpacking the game files (60%)");
+                for (int i = 0; i < 100 && !cancelled(); ++i) System.Threading.Thread.Sleep(closed ? 50 : 6);
+                stopped = cancelled();
+                if (stopped) throw new OperationCanceledException();
+                throw failure;
+            }) { StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000), ShowInTaskbar = false };
+            using (window)
+            {
+                window.Show();
+                Pump(() => All(window).Any(control => control.Text == "Unpacking the game files (60%)"), 5, "The first start does not show its progress");
+                CheckInside(window, window.Controls.Cast<Control>());
+                if (!closed) Picture(window, pictures, "launcher-6-first-start");
+                if (closed) window.Close();
+                Pump(() => window.IsDisposed, 10, "The window of the first start stays open");
+                Require(closed ? stopped && window.Error is OperationCanceledException : window.Error == failure, "The first start lost its result");
+            }
+        }
+    }
+
+    /* Save writes the window to settings.xml without starting the game, and is only available with something to save. */
+    private static void CheckSave(string directory)
+    {
+        string path = Path.Combine(directory, "settings.xml");
+        int saved = Settings.Load(path).VrHeightCm, changed = saved == 7 ? 8 : 7;
+        using (var launcher = Open(directory))
+        {
+            var save = Field<Button>(launcher, "save");
+            var state = Field<Label>(launcher, "saveState");
+            var height = Field<NeonSlider>(launcher, "vrHeight");
+            Require(!save.Enabled && state.Text == "", "Save is available without a change");
+            height.Value = changed;
+            Require(save.Enabled && state.Text == "Unsaved changes", "A change does not make Save available");
+            Require(Settings.Load(path).VrHeightCm == saved, "A change was saved without pressing Save");
+            height.Value = saved;
+            Require(!save.Enabled && state.Text == "", "Undoing a change leaves Save available");
+            height.Value = changed;
+            save.PerformClick();
+            Require(Settings.Load(path).VrHeightCm == changed, "Save did not write the settings");
+            Require(!save.Enabled && state.Text == "Settings saved.", "Save does not confirm");
+            height.Value = saved;
+            launcher.Close();
+        }
+        Require(Settings.Load(path).VrHeightCm == changed, "Closing the launcher saved a change");
+    }
+
+    /* Discs beside the launcher are recognised by content and chosen; working choices are never replaced. */
+    private static void CheckFindDiscs(string directory)
+    {
+        string folder = Path.Combine(directory, "beside"), path = Path.Combine(directory, "settings.xml");
+        Directory.CreateDirectory(folder);
+        Func<string, string> at = name => Path.Combine(folder, name);
+        // Misleading names on purpose; the content says which disc it is.
+        foreach (string name in new[] { "a disc 1.cue", "b.cue", "notes.txt", "small.bin" }) File.WriteAllText(at(name), "");
+        foreach (string name in new[] { "a disc 1.bin", "b.CHD" })
+            using (var file = File.Create(at(name))) file.SetLength(60 * 1024 * 1024);
+        var content = new Dictionary<string, int> { { "a disc 1.cue", 2 }, { "a disc 1.bin", 2 }, { "b.CHD", 1 } };
+        Func<string, int, Task<bool>> isDisc = (file, number) => {
+            int disc;
+            return Task.FromResult(content.TryGetValue(Path.GetFileName(file), out disc) && disc == number);
+        };
+        Require(DiscFinder.Candidates(folder).Select(Path.GetFileName).SequenceEqual(new[] { "a disc 1.cue", "b.cue", "b.CHD", "a disc 1.bin" }),
+            "Unexpected disc candidates: " + String.Join(", ", DiscFinder.Candidates(folder)));
+
+        var settings = Settings.Load(path);
+        settings.DiscOne = "";
+        settings.DiscTwo = Path.Combine(directory, "gone.cue");
+        settings.Save(path);
+        using (var launcher = Open(directory))
+        {
+            Find(launcher, folder, isDisc);
+            Require(Field<TextBox>(launcher, "discOne").Text == at("b.CHD") && Field<TextBox>(launcher, "discTwo").Text == at("a disc 1.cue"),
+                "The discs beside the launcher were not chosen");
+            Require(Field<Label>(launcher, "status").Text == "Found both discs beside the launcher.", "The player is not told");
+            Require(Settings.Load(path).DiscOne == "" && Field<Button>(launcher, "save").Enabled, "Found discs must wait for Save or Play");
+            Field<Button>(launcher, "save").PerformClick();
+            Require(Settings.Load(path).DiscOne == at("b.CHD") && !Field<Button>(launcher, "save").Enabled, "The discs were not saved");
+            launcher.Close();
+        }
+        // Existing choices stay, even with other discs beside the launcher.
+        string chosen = Path.Combine(directory, "mine.cue");
+        File.WriteAllText(chosen, "");
+        settings.DiscOne = settings.DiscTwo = chosen;
+        settings.Save(path);
+        using (var launcher = Open(directory))
+        {
+            Find(launcher, folder, isDisc);
+            Require(Read(launcher).DiscOne == chosen && Read(launcher).DiscTwo == chosen, "A working choice was replaced");
+            launcher.Close();
+        }
+        // Only one is missing, and the player already changed something else.
+        settings.DiscOne = "";
+        settings.Save(path);
+        using (var launcher = Open(directory))
+        {
+            Field<NeonSlider>(launcher, "vrHeight").Value = 33;
+            Find(launcher, folder, isDisc);
+            Require(Read(launcher).DiscOne == at("b.CHD") && Read(launcher).DiscTwo == chosen, "The missing disc was not filled in alone");
+            Require(Settings.Load(path).VrHeightCm != 33 && Field<Button>(launcher, "save").Enabled, "Another change was saved without pressing Save");
+            launcher.Close();
+        }
+        settings.Save(path);
+        using (var launcher = Open(directory)) // Nothing there: nothing changes.
+        {
+            Find(launcher, folder, (file, number) => Task.FromResult(false));
+            Require(Read(launcher).DiscOne == "" && !Field<Button>(launcher, "save").Enabled, "Something that is not a disc was chosen");
+            launcher.Close();
+        }
+    }
+
+    private static void Find(Launcher launcher, string folder, Func<string, int, Task<bool>> isDisc)
+    {
+        var search = (Task)typeof(Launcher).GetMethod("FindDiscs", Private).Invoke(launcher, new object[] { folder, isDisc });
+        Pump(() => search.IsCompleted, 10, "The search for discs does not end");
+        search.Wait();
     }
 
     private static Process Self(string arguments)
@@ -318,14 +571,24 @@ internal static class LauncherUiTest
         {
             CheckStages(args[0]);
             if (args.Length > 1) Directory.CreateDirectory(args[1]);
-            CheckWindow(directory, args.Length > 1 ? Path.GetFullPath(args[1]) : null);
+            float screen = Neon.Scale;
+            foreach (float scale in new[] { 3F, 2F, 1.5F, 1F })
+            {
+                Neon.Scale = scale;
+                CheckWindow(directory, args.Length > 1 ? Path.GetFullPath(args[1]) : null);
+            }
+            Neon.Scale = screen;
+            CheckOldResolution(directory);
+            CheckUnpackWindow(args.Length > 1 ? Path.GetFullPath(args[1]) : null);
+            CheckSave(directory);
+            CheckFindDiscs(directory);
             CheckClosing(directory);
             CheckSoftReset(directory);
             CheckRecordingFinishes(directory);
             CheckRecordFolder(directory);
         }
         finally { Directory.Delete(directory, true); }
-        Console.WriteLine("Launcher window, start levels, closing, soft reset and recording checks passed.");
+        Console.WriteLine("Launcher window at four sizes, start levels, closing, soft reset and recording checks passed.");
         return 0;
     }
 }

@@ -34,6 +34,8 @@ namespace ReIntegral
         public string VrMovement = "head";
         public string VrTurn = "smooth";
         public bool VrRoomScale = true;
+        // Snake's body in the headset (vr_body.gd); off leaves only the gloves.
+        public bool VrBody = true;
         public int VrHeightCm;
         // "Record gameplay": 5-minute MP4s of the VR session (vr_recorder.gd).
         public bool VrRecordVideo;

@@ -46,5 +46,5 @@ switch ($Action) {
         Start-Process -FilePath (Join-Path $root '.tools/godot-4.8-beta2/Godot_v4.8-beta2_win64.exe') `
             -ArgumentList @('--editor', '--path', "`"$(Join-Path $root 'renderers/godot/project')`"") -WindowStyle Hidden
     }
-    'play' { Start-Process -FilePath (Join-Path $root 'RE-INTEGRAL.exe') -WorkingDirectory $root -WindowStyle Hidden }
+    'play' { Start-Process -FilePath (Join-Path $root 'psxvr_mgs.exe') -WorkingDirectory $root -WindowStyle Hidden }
 }

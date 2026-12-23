@@ -13,7 +13,7 @@ namespace ReIntegral
 
         private void LoadRenderers()
         {
-            var packages = RendererCatalog.Discover(AppDomain.CurrentDomain.BaseDirectory, dataDirectory);
+            var packages = RendererCatalog.Discover(GameLaunch.RuntimeDirectory, dataDirectory);
             selectedRenderer = RendererCatalog.Select(packages, VrRendererId, BuildInfo.DefaultRenderer);
         }
 

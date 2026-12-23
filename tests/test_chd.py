@@ -23,7 +23,7 @@ def image(count: int) -> list[bytes]:
     return sectors + sectors[:16]
 
 
-def main(probe: Path) -> None:
+def main(probe: Path, reader: Path) -> None:
     sectors = image(99)
     with tempfile.TemporaryDirectory(prefix="mgs-chd-") as temporary:
         raw = Path(temporary) / "disc.bin"
@@ -33,6 +33,10 @@ def main(probe: Path) -> None:
             chd = Path(temporary) / f"{number}.chd"
             write_chd(chd, sectors, choice)
             subprocess.run([str(probe), str(chd), str(raw)], check=True, timeout=20)
+            copy = Path(temporary) / f"cópia {number}.bin"
+            subprocess.run([str(reader), str(chd), str(copy)], check=True, timeout=20)
+            if copy.read_bytes() != raw.read_bytes():
+                raise AssertionError(f"The CHD reader changed the image: {choice}")
         # A changed byte must be noticed, not played.
         content = bytearray(chd.read_bytes())
         content[2000] ^= 0x40
@@ -46,8 +50,17 @@ def main(probe: Path) -> None:
         )
         if result.returncode != 1 or "differs" not in result.stderr:
             raise AssertionError(f"A damaged hunk was accepted: {result}")
+        copy = Path(temporary) / "damaged.bin"
+        result = subprocess.run(
+            [str(reader), str(chd), str(copy)],
+            capture_output=True,
+            timeout=20,
+            check=False,
+        )
+        if result.returncode != 1 or copy.exists():
+            raise AssertionError(f"The CHD reader accepted a damaged hunk: {result}")
     print(f"{len(codecs) + 1} CHD cases passed.")
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve())
+    main(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve())

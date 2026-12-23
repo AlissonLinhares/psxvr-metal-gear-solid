@@ -22,9 +22,13 @@ if(TARGET psyz_renderer)
         file(RELATIVE_PATH MGS_RENDERER_ASSETS "${CMAKE_BINARY_DIR}" "${PROJECT_SOURCE_DIR}/.local/godot-content")
     endif()
 endif()
+# The launcher's own version, shown in its window, its file properties and its log.
+set(PSXVR_VERSION "0.1.0")
 configure_file(BuildInfo.cs.in BuildInfo.cs @ONLY)
 configure_file(renderer.json.in "${CMAKE_BINARY_DIR}/renderer.json" @ONLY)
-set(launcher_sources "${CMAKE_CURRENT_SOURCE_DIR}/Launcher.cs"
+set(launcher_sources "${CMAKE_CURRENT_SOURCE_DIR}/Launcher.cs" "${CMAKE_CURRENT_SOURCE_DIR}/Neon.cs"
+    "${CMAKE_CURRENT_SOURCE_DIR}/PortableRuntime.cs" "${CMAKE_CURRENT_SOURCE_DIR}/PlayerContent.cs"
+    "${CMAKE_CURRENT_SOURCE_DIR}/SelfCheck.cs" "${CMAKE_CURRENT_SOURCE_DIR}/DiscFinder.cs"
     "${CMAKE_CURRENT_SOURCE_DIR}/Launcher.Game.cs"
     "${CMAKE_CURRENT_SOURCE_DIR}/Launcher.Progress.cs" "${CMAKE_CURRENT_SOURCE_DIR}/StartupProgress.cs"
     "${CMAKE_CURRENT_SOURCE_DIR}/Launcher.Renderers.cs" "${CMAKE_CURRENT_SOURCE_DIR}/RendererPackage.cs"
@@ -37,18 +41,21 @@ set(launcher_sources "${CMAKE_CURRENT_SOURCE_DIR}/Launcher.cs"
     "${CMAKE_CURRENT_SOURCE_DIR}/ModPackage.cs" "${CMAKE_CURRENT_SOURCE_DIR}/StageList.cs"
     "${CMAKE_CURRENT_SOURCE_DIR}/GodotProject.cs" "${CMAKE_CURRENT_SOURCE_DIR}/GodotSession.cs"
     "${CMAKE_CURRENT_BINARY_DIR}/BuildInfo.cs")
-set(launcher_output "${CMAKE_BINARY_DIR}/RE-INTEGRAL.exe")
+set(launcher_output "${CMAKE_BINARY_DIR}/psxvr_mgs.exe")
 file(TO_NATIVE_PATH "${launcher_output}" launcher_native_output)
 file(TO_NATIVE_PATH "${CMAKE_CURRENT_BINARY_DIR}/BuildInfo.cs" launcher_build_info)
-file(TO_NATIVE_PATH "${PROJECT_SOURCE_DIR}/assets/branding/psx-vr-logo.png" launcher_logo)
+# Both are drawn from psx-vr-logo.svg by tools/build_launcher_art.ps1.
+file(TO_NATIVE_PATH "${PROJECT_SOURCE_DIR}/assets/branding/psx-vr-logo-large.png" launcher_logo)
+file(TO_NATIVE_PATH "${PROJECT_SOURCE_DIR}/assets/branding/psxvr_mgs.ico" launcher_icon)
 add_custom_command(OUTPUT "${launcher_output}"
     COMMAND "${MGS_CSC}" /nologo /target:winexe /platform:x86 /optimize+
         /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Xml.dll
         /reference:System.IO.Compression.dll /reference:System.Web.Extensions.dll
-        /win32manifest:app.manifest "/resource:${launcher_logo},logo.png"
-        "/out:${launcher_native_output}" Launcher.cs Launcher.Game.cs Launcher.Renderers.cs RendererPackage.cs RendererCatalog.cs PresentationContract.cs PresentationSession.cs RendererSession.cs Settings.cs StageList.cs GameLaunch.cs
+        /win32manifest:app.manifest "/win32icon:${launcher_icon}" "/resource:${launcher_logo},logo.png"
+        "/out:${launcher_native_output}" Launcher.cs Neon.cs PortableRuntime.cs PlayerContent.cs SelfCheck.cs DiscFinder.cs Launcher.Game.cs Launcher.Renderers.cs RendererPackage.cs RendererCatalog.cs PresentationContract.cs PresentationSession.cs RendererSession.cs Settings.cs StageList.cs GameLaunch.cs
         ModPackage.cs GodotProject.cs GodotSession.cs Launcher.Progress.cs StartupProgress.cs DisplaySettings.cs SettingsRegistry.cs SettingsBridge.cs "${launcher_build_info}"
-    DEPENDS ${launcher_sources} app.manifest "${PROJECT_SOURCE_DIR}/assets/branding/psx-vr-logo.png"
+    DEPENDS ${launcher_sources} app.manifest "${PROJECT_SOURCE_DIR}/assets/branding/psx-vr-logo-large.png"
+        "${PROJECT_SOURCE_DIR}/assets/branding/psxvr_mgs.ico"
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
 add_custom_target(reintegral_launcher ALL DEPENDS "${launcher_output}")
 set(settings_host_output "${CMAKE_BINARY_DIR}/settings-host.exe")
@@ -73,6 +80,29 @@ add_custom_command(OUTPUT "${importer_output}"
     VERBATIM)
 add_custom_target(reintegral_language_importer ALL DEPENDS "${importer_output}")
 add_dependencies(reintegral_launcher reintegral_language_importer)
+# The disc converter of the first Play, with its own Python.
+file(GLOB converter_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/tools/godot_assets/*.py")
+foreach(name prepare_player_content prepare_godot_assets import_content list_assets language_script build_language_importer build_content_converter)
+    list(APPEND converter_sources "${PROJECT_SOURCE_DIR}/tools/${name}.py")
+endforeach()
+set(converter_output "${CMAKE_BINARY_DIR}/content-converter/content-converter.exe")
+add_custom_command(OUTPUT "${converter_output}"
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/build_content_converter.py"
+        --build-directory "${CMAKE_BINARY_DIR}"
+    DEPENDS ${converter_sources} "${PROJECT_SOURCE_DIR}/config/stages.json" "${PROJECT_SOURCE_DIR}/requirements.txt"
+        "${PROJECT_SOURCE_DIR}/licenses/Apache-2.0.txt" "${PROJECT_SOURCE_DIR}/licenses/zlib.txt"
+        "${PROJECT_SOURCE_DIR}/licenses/importer-runtime.txt"
+    VERBATIM)
+add_custom_target(psxvr_content_converter DEPENDS "${converter_output}")
+# The launcher as one file to hand over: cmake --build <dir> --target psxvr_portable
+if(MGS_RENDERER_BACKEND STREQUAL "godot")
+    set(PSXVR_PORTABLE_OUTPUT "${PROJECT_SOURCE_DIR}/../psxvr_mgs.exe" CACHE FILEPATH "The finished single-file launcher")
+    add_custom_target(psxvr_portable
+        COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/package_portable.py"
+            --build-directory "${CMAKE_BINARY_DIR}" --version "${PSXVR_VERSION}" --output "${PSXVR_PORTABLE_OUTPUT}"
+        USES_TERMINAL VERBATIM)
+    add_dependencies(psxvr_portable reintegral_launcher psxvr_content_converter mgs-integral-native mgs-vr-encoder mgs-chd-reader)
+endif()
 if(BUILD_TESTING)
     set(community_source "${PROJECT_SOURCE_DIR}/renderers/community-wireframe")
     set(community_test_output "${CMAKE_BINARY_DIR}/community_wire_tests.exe")
@@ -107,6 +137,17 @@ if(BUILD_TESTING)
         DEPENDS "${PROJECT_SOURCE_DIR}/tests/launcher_ui.cs" "${launcher_output}" VERBATIM)
     add_custom_target(reintegral_ui_tests ALL DEPENDS "${ui_test_output}")
     add_test(NAME launcher_ui COMMAND "${ui_test_output}" "${PROJECT_SOURCE_DIR}/config/stages.json")
+    set(portable_test_output "${CMAKE_BINARY_DIR}/psxvr_portable_tests.exe")
+    file(TO_NATIVE_PATH "${portable_test_output}" portable_test_native_output)
+    file(TO_NATIVE_PATH "${PROJECT_SOURCE_DIR}/tests/launcher_portable.cs" portable_test_source)
+    add_custom_command(OUTPUT "${portable_test_output}"
+        COMMAND "${MGS_CSC}" /nologo /target:exe /platform:x86 /reference:System.IO.Compression.dll
+            "/reference:${launcher_native_output}" "/out:${portable_test_native_output}" "${portable_test_source}"
+        DEPENDS "${PROJECT_SOURCE_DIR}/tests/launcher_portable.cs" "${launcher_output}" VERBATIM)
+    add_custom_target(psxvr_portable_tests ALL DEPENDS "${portable_test_output}")
+    add_test(NAME launcher_portable COMMAND "${portable_test_output}")
+    add_test(NAME player_content COMMAND "${Python3_EXECUTABLE}" -m unittest tests.test_player_content tests.test_package_portable)
+    set_tests_properties(player_content PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" TIMEOUT 120)
     set(renderer_test_output "${CMAKE_BINARY_DIR}/reintegral_renderer_tests.exe")
     file(TO_NATIVE_PATH "${renderer_test_output}" renderer_test_native_output)
     file(TO_NATIVE_PATH "${PROJECT_SOURCE_DIR}/tests/launcher_renderers.cs" renderer_test_source)

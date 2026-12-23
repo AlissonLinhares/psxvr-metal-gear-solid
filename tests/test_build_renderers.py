@@ -55,7 +55,7 @@ class BuildRendererTests(unittest.TestCase):
             "fake-cmake.ps1",
             """
 if ($args[0] -eq '--build') {
-    foreach ($name in @('RE-INTEGRAL.exe', 'mgs-integral-native.exe')) {
+    foreach ($name in @('psxvr_mgs.exe', 'mgs-integral-native.exe')) {
         Set-Content -LiteralPath (Join-Path $args[1] $name) -Value 'compiled fixture'
     }
 } else {

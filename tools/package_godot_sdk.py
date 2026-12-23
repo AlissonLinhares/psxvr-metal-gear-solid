@@ -161,7 +161,7 @@ def copy_runtime(package, build, legacy):
         raise ValueError("SDK requires the Godot native host build")
     for name in ("mgs-integral-native.exe", "settings-host.exe"):
         package.copy(build / name, Path("build/windows-x86-godot") / name)
-    package.copy(build / "RE-INTEGRAL.exe", "RE-INTEGRAL.exe")
+    package.copy(build / "psxvr_mgs.exe", "psxvr_mgs.exe")
     package.tree(build / "language-importer", "language-importer")
     manifest.update(
         executable="build/windows-x86-godot/mgs-integral-native.exe",

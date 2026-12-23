@@ -58,7 +58,7 @@ def check_payload(archive, prefix, names, metadata):
     if metadata["kind"] not in {"sdk", "game"}:
         raise ValueError("Unknown release package kind")
     required = {
-        "RE-INTEGRAL.exe",
+        "psxvr_mgs.exe",
         "Prepare.cmd",
         "Play.cmd",
         "renderer.json",

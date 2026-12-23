@@ -106,6 +106,7 @@ namespace ReIntegral
             start.EnvironmentVariables["MGS_VR_MOVE"] = settings.VrMovement ?? "head";
             start.EnvironmentVariables["MGS_VR_TURN"] = settings.VrTurn ?? "smooth";
             start.EnvironmentVariables["MGS_VR_ROOM_SCALE"] = settings.VrRoomScale ? "1" : "0";
+            GameLaunch.ConfigureBody(start, settings);
             start.EnvironmentVariables["MGS_VR_LENS"] = settings.VrPhysicalLenses ? "1" : "0";
             start.EnvironmentVariables["MGS_VR_HEIGHT_CM"] = settings.VrHeightCm.ToString(System.Globalization.CultureInfo.InvariantCulture);
             // The world is always at Snake's real size (the old world size option is gone).
@@ -118,7 +119,7 @@ namespace ReIntegral
             // Read by mgs-vr-encoder.exe (started by Godot, inherits this environment).
             start.EnvironmentVariables["MGS_VR_RECORD_VOICE"] = recording && settings.VrRecordVoice ? "1" : "0";
             // Windows Media Foundation encoder built next to the launcher (src/mgs_vr_encoder.c).
-            start.EnvironmentVariables["MGS_VR_ENCODER"] = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "mgs-vr-encoder.exe");
+            start.EnvironmentVariables["MGS_VR_ENCODER"] = Path.Combine(GameLaunch.RuntimeDirectory, "mgs-vr-encoder.exe");
             start.EnvironmentVariables["MGS_GODOT_MODS"] = new JavaScriptSerializer().Serialize(GodotProject.Manifests(project, enabledMods));
             start.EnvironmentVariables.Remove("MGS_GODOT_PROFILE");
             if (captureFrame > 0)

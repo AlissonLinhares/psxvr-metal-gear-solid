@@ -40,7 +40,7 @@ class ReleasePackageTests(unittest.TestCase):
         }
         self.files = dict.fromkeys(
             (
-                "RE-INTEGRAL.exe",
+                "psxvr_mgs.exe",
                 "Prepare.cmd",
                 "Play.cmd",
                 "Editor.cmd",

@@ -1,3 +1,21 @@
+# PSX VR - Metal Gear Solid
+
+![PSX VR - Metal Gear Solid](assets/branding/psx-vr-logo-banner.svg)
+
+A VR mod for **Metal Gear Solid: Integral** (PlayStation), with full motion
+controls and 6DoF. It is completely free and must never be used in combination
+with any kind of monetization.
+
+- This mod is unofficial and is not supported by, endorsed by, or affiliated
+  with Konami in any way.
+- You need your own original Japanese discs to play. No game content is
+  included: all assets are extracted from your discs.
+- To play, select your two discs in the launcher and press **Play**. See
+  [VR mode](docs/VR_MODE.md).
+
+This mod is built on **Drommedhar**'s
+[MGS RE-INTEGRAL](https://github.com/Drommedhar/mgs-reintegral), described below.
+
 # RE:INTEGRAL
 
 ![RE:INTEGRAL logo](assets/branding/re-integral-logo.png)
@@ -55,8 +73,19 @@ No game assets, prepared content, saves or user mods are included.
 Missing Godot, PowerShell and Python tools download on first use, with pinned
 checksum verification. Installed tools are reused offline. You do not need a
 compiler or a separate tool installation. After preparation, the launcher also
-opens directly through **RE-INTEGRAL.exe**. First imports can take time; the
+opens directly through **psxvr_mgs.exe**. First imports can take time; the
 launcher shows status and progress and caches the results.
+
+### Single-file launcher (psxvr_mgs.exe)
+
+`psxvr_mgs.exe` is the VR launcher with everything it runs in one portable file. Double-click it,
+choose your two discs and press **Play**. Discs in the same folder as the launcher are chosen by themselves. It unpacks its programs once to
+`%LOCALAPPDATA%\psxvr_mgs`; the first **Play** also converts your discs there (a few minutes, about
+650 MB). Settings and saves stay in `%LOCALAPPDATA%\RE-INTEGRAL`. It contains no game data.
+
+Build it from a configured Godot build with
+`cmake --build build/windows-x86-godot --target psxvr_portable`. The packer
+([package_portable.py](tools/package_portable.py)) refuses disc images and any file made from them.
 
 The earlier standalone [0.2 alpha](https://github.com/Drommedhar/mgs-reintegral/releases/tag/v0.2.0-alpha.1)
 remains available with its own [guide](docs/ALPHA.md).
@@ -188,7 +217,7 @@ For a source checkout, prepare both campaign discs from your BIN/CUE folder:
 
 ```powershell
 ./tools/sdk.ps1 -Action prepare -DiscDirectory 'D:/Games/Integral'
-./build/windows-x86-godot/RE-INTEGRAL.exe
+./build/windows-x86-godot/psxvr_mgs.exe
 ```
 
 Choose Godot scene rendering in the launcher as described above. Preparation

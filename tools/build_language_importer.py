@@ -14,7 +14,7 @@ from pathlib import Path
 import PyInstaller.__main__
 
 
-def build(directory: Path):
+def build(directory: Path, name="language-importer", script="import_language.py"):
     if sys.platform != "win32" or struct.calcsize("P") != 8:
         raise RuntimeError("Build the language importer with 64-bit Windows Python.")
     if ssl.OPENSSL_VERSION_INFO[0] != 3:
@@ -22,7 +22,7 @@ def build(directory: Path):
             "The importer runtime notices require a Python build using OpenSSL 3."
         )
     project = Path(__file__).resolve().parents[1]
-    work = directory / "importer-build"
+    work = directory / (name.rpartition("-")[2] + "-build")
     work.mkdir(parents=True, exist_ok=True)
     PyInstaller.__main__.run(
         [
@@ -31,17 +31,17 @@ def build(directory: Path):
             "--console",
             "--noupx",
             "--name",
-            "language-importer",
+            name,
             "--distpath",
             str(directory),
             "--workpath",
             str(work / "work"),
             "--specpath",
             str(work),
-            str(project / "tools" / "import_language.py"),
+            str(project / "tools" / script),
         ]
     )
-    bundle = directory / "language-importer"
+    bundle = directory / name
     notices = bundle / "licenses"
     notices.mkdir()
     shutil.copyfile(Path(sys.base_prefix) / "LICENSE.txt", notices / "Python.txt")
@@ -64,6 +64,7 @@ def build(directory: Path):
         + "\n",
         encoding="utf-8",
     )
+    return bundle
 
 
 if __name__ == "__main__":

@@ -1,59 +1,28 @@
 using System;
-using System.Drawing;
-using System.Reflection;
-using System.Windows.Forms;
 
 namespace ReIntegral
 {
     public sealed partial class Launcher
     {
-        private readonly ProgressBar startupBar = new ProgressBar();
+        private readonly NeonProgress startupBar = new NeonProgress();
         private int startupGeneration;
         private bool startupActive;
-
-        private void BuildBanner()
-        {
-            // Kept compact so the whole launcher fits a 1280x720 logical screen
-            // (4K at 300%) without scrolling.
-            var banner = new Panel { Left = 16, Top = 0, Width = 688, Height = 176, BackColor = Color.FromArgb(25, 28, 30) };
-            var artwork = new Panel { Left = 0, Top = 0, Width = 688, Height = 112 };
-            var logo = new PictureBox { Left = 0, Top = 4, Width = 688, Height = 106, SizeMode = PictureBoxSizeMode.Zoom };
-            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png"))
-            using (var source = Image.FromStream(stream)) logo.Image = new Bitmap(source);
-            logo.Disposed += delegate { logo.Image.Dispose(); };
-            artwork.Controls.Add(logo);
-            banner.Controls.Add(artwork);
-            status.SetBounds(16, 112, 656, 36);
-            status.ForeColor = Color.WhiteSmoke;
-            status.TextAlign = ContentAlignment.MiddleCenter;
-            status.AutoEllipsis = true;
-            status.Text = "Ready.";
-            banner.Controls.Add(status);
-            status.BringToFront();
-            startupBar.SetBounds(24, 156, 640, 12);
-            startupBar.MarqueeAnimationSpeed = 25;
-            startupBar.Visible = false;
-            banner.Controls.Add(startupBar);
-            Controls.Add(banner);
-        }
 
         private void ShowStartupProgress(string message)
         {
             status.Text = message;
-            int? percentage = StartupProgress.Percentage(message);
-            startupBar.Style = percentage.HasValue ? ProgressBarStyle.Continuous : ProgressBarStyle.Marquee;
-            startupBar.Value = percentage.GetValueOrDefault();
+            startupBar.Percentage = StartupProgress.Percentage(message);
             startupBar.Visible = true;
         }
 
-        private IProgress<string> BeginStartupProgress()
+        private IProgress<string> BeginStartupProgress(string message)
         {
             int generation = ++startupGeneration;
             startupActive = true;
-            ShowStartupProgress("Starting renderer…");
-            return new Progress<string>(message => {
+            ShowStartupProgress(message);
+            return new Progress<string>(update => {
                 if (generation != startupGeneration) return;
-                if (startupActive) ShowStartupProgress(message);
+                if (startupActive) ShowStartupProgress(update);
             });
         }
 

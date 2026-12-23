@@ -51,6 +51,14 @@ add_library(mgs_chdr STATIC src/mgs_chd.c vendor/libchdr/unity.c)
 target_include_directories(mgs_chdr PRIVATE include vendor/libchdr/include)
 target_compile_definitions(mgs_chdr PRIVATE WANT_RAW_DATA_SECTOR=1 WANT_SUBCODE=1 VERIFY_BLOCK_CRC=1 _CRT_SECURE_NO_WARNINGS)
 set_source_files_properties(vendor/libchdr/unity.c PROPERTIES COMPILE_OPTIONS "-w")
+# Turns a CHD into the raw image the portable launcher's first-run disc conversion reads.
+# The manifest makes its command line UTF-8.
+add_executable(mgs-chd-reader src/mgs_chd_extract.c)
+target_include_directories(mgs-chd-reader PRIVATE include)
+target_compile_definitions(mgs-chd-reader PRIVATE _CRT_SECURE_NO_WARNINGS)
+target_link_libraries(mgs-chd-reader PRIVATE mgs_chdr)
+target_link_options(mgs-chd-reader PRIVATE "-Wl,/manifest:embed" "-Wl,/manifestuac:no"
+    "-Wl,/manifestinput:${CMAKE_CURRENT_SOURCE_DIR}/launcher/app.manifest")
 add_library(mgs_game STATIC ${MGS_SOURCES} src/mgs_first_person.c src/mgs_vr.c src/mgs_vr_experience.c src/mgs_modern_hearing.c src/mgs_camera_damage.c src/mgs_camera_alert.c src/mgs_enemy_range.c src/mgs_vr_headshot.c src/mgs_modern_damage.c)
 target_include_directories(mgs_game BEFORE PRIVATE include "${MGS_NATIVE_ROOT}" "${MGS_NATIVE_ROOT}/include")
 target_link_libraries(mgs_game PUBLIC psyz mgs_chdr)
@@ -680,14 +688,6 @@ if(BUILD_TESTING)
     add_test(NAME mgs_vr_nostalgic_test COMMAND mgs_vr_nostalgic_test)
     add_test(NAME mgs_vr_nostalgic_wiring_test COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vr_nostalgic_wiring.py")
-    add_executable(mgs_input_log_test tests/mgs_input_log_test.c src/mgs_input_log.c)
-    target_include_directories(mgs_input_log_test PRIVATE include)
-    target_compile_options(mgs_input_log_test PRIVATE -UNDEBUG)
-    add_test(NAME mgs_input_log_test COMMAND mgs_input_log_test)
-    add_executable(mgs_input_movie_test tests/mgs_input_movie_test.c
-        src/mgs_input_movie.c src/mgs_input_log.c)
-    target_include_directories(mgs_input_movie_test PRIVATE include vendor/mgs/source
-        vendor/mgs/source/include vendor/psyz/psyz/include)
     # VR: one spent case per shot, every weapon (AN_SetCasing in anime/effect/bullet.c).
     add_executable(mgs_vr_shot_casing_test tests/mgs_vr_shot_casing_test.c tests/mgs_vr_shot_casing_stubs.c
         vendor/mgs/source/anime/effect/bullet.c vendor/mgs/source/okajima/bullet.c
@@ -705,6 +705,14 @@ if(BUILD_TESTING)
     add_test(NAME mgs_vr_shot_casing_test COMMAND mgs_vr_shot_casing_test)
     add_test(NAME mgs_vr_shot_casing_wiring_test COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vr_shot_casing_wiring.py")
+    add_executable(mgs_input_log_test tests/mgs_input_log_test.c src/mgs_input_log.c)
+    target_include_directories(mgs_input_log_test PRIVATE include)
+    target_compile_options(mgs_input_log_test PRIVATE -UNDEBUG)
+    add_test(NAME mgs_input_log_test COMMAND mgs_input_log_test)
+    add_executable(mgs_input_movie_test tests/mgs_input_movie_test.c
+        src/mgs_input_movie.c src/mgs_input_log.c)
+    target_include_directories(mgs_input_movie_test PRIVATE include vendor/mgs/source
+        vendor/mgs/source/include vendor/psyz/psyz/include)
     target_compile_definitions(mgs_input_movie_test PRIVATE __psyz MGS_NATIVE INTEGRAL)
     add_test(NAME mgs_input_movie_test COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_input_movie.py" $<TARGET_FILE:mgs_input_movie_test>)
@@ -837,7 +845,8 @@ if(BUILD_TESTING)
     add_executable(mgs_chd_test tests/mgs_chd_test.c)
     target_include_directories(mgs_chd_test PRIVATE include)
     target_link_libraries(mgs_chd_test PRIVATE mgs_chdr)
-    add_test(NAME chd COMMAND "${Python3_EXECUTABLE}" -m tests.test_chd $<TARGET_FILE:mgs_chd_test>)
+    add_test(NAME chd COMMAND "${Python3_EXECUTABLE}" -m tests.test_chd $<TARGET_FILE:mgs_chd_test>
+        $<TARGET_FILE:mgs-chd-reader>)
     set_tests_properties(chd PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 60)
     add_executable(mgs_disc_test tests/mgs_disc_test.c src/mgs_disc.c src/mgs_safety.c)
     target_include_directories(mgs_disc_test PRIVATE include)
@@ -995,6 +1004,10 @@ if(BUILD_TESTING)
         vendor/mgs/source/overlays/rank/menu/pocket_task.c)
     add_executable(mgs_rank_graphics_test tests/mgs_rank_graphics_test.c)
     add_executable(mgs_escape_snake_test tests/mgs_escape_snake_test.c)
+    # VR: the seat on the escape jeep, driven by the game's own gunner (mgs_vr_ride.h).
+    add_executable(mgs_vr_jeep_ride_test tests/mgs_vr_jeep_ride_test.c src/mgs_vr_ride.c src/mgs_gte.c src/mgs_math.c src/mgs_rotation.c)
+    add_test(NAME mgs_vr_jeep_ride_wiring_test COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vr_jeep_ride_wiring.py")
     add_executable(mgs_escape_liquid_test tests/mgs_escape_liquid_test.c)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         vendor/mgs/source/overlays/s19b/takabe/jeep_sne/jeep_sne.c)
@@ -1004,10 +1017,6 @@ if(BUILD_TESTING)
         vendor/mgs/source/overlays/s19b/jeep_vehicles.h)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         vendor/mgs/source/overlays/s19b/takabe/jeep_srl.c
-    # VR: the seat on the escape jeep, driven by the game's own gunner (mgs_vr_ride.h).
-    add_executable(mgs_vr_jeep_ride_test tests/mgs_vr_jeep_ride_test.c src/mgs_vr_ride.c src/mgs_gte.c src/mgs_math.c src/mgs_rotation.c)
-    add_test(NAME mgs_vr_jeep_ride_wiring_test COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vr_jeep_ride_wiring.py")
         vendor/mgs/source/overlays/s19b/takabe/jeep_srl_native.h
         vendor/mgs/source/overlays/s19b/overlay2.c)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS

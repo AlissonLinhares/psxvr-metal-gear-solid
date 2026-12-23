@@ -21,9 +21,10 @@ $name = "reintegral-$Version-windows-x86"
 $staging = Join-Path $output ($name + '-' + [Guid]::NewGuid().ToString('N'))
 $package = Join-Path $staging $name
 New-Item -ItemType Directory -Path $package -Force | Out-Null
-foreach ($file in @('RE-INTEGRAL.exe', 'mgs-integral-native.exe', 'renderer.json')) {
+foreach ($file in @('mgs-integral-native.exe', 'renderer.json')) {
     Copy-Item -LiteralPath (Join-Path $build $file) -Destination $package
 }
+Copy-Item -LiteralPath (Join-Path $build 'psxvr_mgs.exe') -Destination $package
 Copy-Item -LiteralPath (Join-Path $build 'language-importer') -Destination $package -Recurse
 if (Get-ChildItem -LiteralPath $package -Recurse -File | Where-Object { $_.Extension -in @('.mgslang', '.bin', '.cue', '.iso', '.dat', '.dir') }) {
     throw 'Retail resource files must not be included in a player package.'

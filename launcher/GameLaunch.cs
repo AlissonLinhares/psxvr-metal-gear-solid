@@ -10,6 +10,9 @@ namespace ReIntegral
 {
     public static class GameLaunch
     {
+        /// <summary>The folder with renderer.json and the programs: beside the launcher, or unpacked from it (PortableRuntime).</summary>
+        public static string RuntimeDirectory = AppDomain.CurrentDomain.BaseDirectory;
+
         public static string Quote(string value)
         {
             var result = new StringBuilder("\"");
@@ -126,6 +129,12 @@ namespace ReIntegral
                 if (pair.Key != "MGS_VR_EXPERIENCE") parts.Add(pair.Key + "=" + pair.Value);
             return "Experience " + (settings.IsModernExperience ? Settings.ModernExperience : Settings.NostalgicExperience) +
                 ": " + String.Join(" ", parts);
+        }
+
+        /// <summary>Snake's body in the headset (vr_body.gd), replacing any inherited choice.</summary>
+        public static void ConfigureBody(ProcessStartInfo start, Settings settings)
+        {
+            start.EnvironmentVariables["MGS_VR_BODY"] = Switch(settings.VrBody);
         }
 
         public static void ConfigureGodotDithering(ProcessStartInfo start, Settings settings)
