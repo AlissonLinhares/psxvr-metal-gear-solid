@@ -82,7 +82,11 @@ static void RangeIsOriginal(void)
 {
     assert(!MgsEnemyRangeEnabled());
     for (size_t i = 0; i < sizeof distances / sizeof distances[0]; ++i)
+    {
         assert(MgsEnemyRange(distances[i]) == distances[i]);
+        assert(MgsSoldierRange(distances[i]) == distances[i]);
+        assert(!MgsSoldierInRange(distances[i], 8000, 1));
+    }
     for (int d = -50; d < 40000; d += 7)
         assert(MgsEnemyRange(d) == d);
 }
@@ -103,8 +107,8 @@ static void HearingIsOriginal(void)
     }
     /* Every noise is reacted to with its own power (no "?" for shots and blasts). */
     for (int p = -1; p <= 300; ++p) {
-        assert(MgsHearingReactPower(p, 0) == p);
-        assert(MgsHearingReactPower(p, MgsHearingLevelWide(p, 10, 20, 30, tick)) == p);
+        assert(MgsHearingReactPower(p, 0, 30000, 0, 0) == p);
+        assert(MgsHearingReactPower(p, MgsHearingLevelWide(p, 10, 20, 30, tick), 30000, 0, 0) == p);
     }
 }
 
@@ -178,8 +182,10 @@ int main(void)
     assert(MgsHeadshotLethal(MgsModern(MGS_MODERN_HEADSHOT), 1, 1, 1));
     assert(MgsModernReactionClass(MGS_MODERN_TARGET_AVAIL, 10) != MGS_MODERN_TARGET_AVAIL);
     assert(MgsEnemyRange(8000) != 8000);
+    assert(MgsSoldierRange(8000) != 8000 && MgsSoldierInRange(9000, 8000, 1));
     assert(MgsHearingShot(100, 1, 2, 3, 50) != 100);
     assert(MgsHearingLevelWide(MGS_HEARING_GUNSHOT_POWER, 1, 2, 3, 50));
+    assert(MgsHearingReactPower(MGS_HEARING_GUNSHOT_POWER, 1, 30000, 0, 0) != MGS_HEARING_GUNSHOT_POWER);
     assert(MgsCameraDestroyedWarning());
     assert(MgsCameraTakesHit(1, MgsCameraBulletWeapon(1, 0)));
 

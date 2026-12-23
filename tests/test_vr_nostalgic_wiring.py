@@ -12,6 +12,10 @@ only ever changes behaviour through those helpers:
   3. Inside the native blocks, every statement that changes game state is guarded by a gated
      helper (or is head-registry bookkeeping that nothing reads while the headshot is off).
   4. The non-native `#else` fallbacks are the original expressions.
+  5. The soldier range patch, with the helpers read as they answer when the option is off
+     (MgsSoldierRange(x) = x, MgsSoldierInRange(...) = 0), is the text it replaced.
+  6. The head box patch looks outside the body box only behind the gate, and otherwise keeps the
+     original target check (its behaviour: tests/mgs_vr_headshot_bullet_test.c, option off).
 """
 import re
 import sys
@@ -147,6 +151,67 @@ hearing = read("patches/mgs-vr-modern-hearing.patch")
 for original in ("GM_SetNoise(200, 2, &ctrl2->mov);", "GM_SetNoise( 100, 2, &work->root_ctrl->mov );",
                  "GM_SetNoise(200, 2, &work->root_ctrl->mov);"):
     check(original in hearing, f"hearing patch lost the original fallback {original}")
+
+# 5. The soldier range patch is the original text when the helpers answer "off".
+CALL = r"Mgs(?:SoldierRange|EnemyRange)\(((?:[^()]|\([^()]*\))*)\)"
+IN_RANGE = r"MgsSoldierInRange\((?:[^()]|\([^()]*\))*\)"
+
+
+def off(lines: list) -> str:
+    text = re.sub(r"\s+", "", "\n".join(lines))
+    text = re.sub(r"elseif\(" + IN_RANGE + r"\)\{\w+\(work\);\}", "", text)
+    text = re.sub(r"\|\|" + IN_RANGE + r"|&&!" + IN_RANGE + r"|!" + IN_RANGE + r"&&", "", text)
+    text = re.sub(CALL, r"\1", text)
+    text = text.replace("v5<2001", "v5<=2000")
+    check("Mgs" not in text, f"soldier range patch: a helper used in an unproved way: {text}")
+    return re.sub(r"[()]", "", text)
+
+
+soldiers = read("patches/mgs-modern-soldier-range.patch")
+for section in soldiers.split("diff --git ")[1:]:
+    name = section.split()[0]
+    # The include with its fallbacks adds only preprocessor lines.
+    body = [line for line in section.splitlines()
+            if line[:1] in "+-" and not line.startswith(("+++", "---")) and not line[1:].lstrip().startswith("#")]
+    if name.endswith("okajima/bullet.c"):
+        added = re.sub(r"\s+", "", "".join(line[1:] for line in body if line[0] == "+"))
+        check(not [line for line in body if line[0] == "-"] and
+              added.endswith("if(side==ENEMY_SIDE){work->length=MgsSoldierRange(work->length);}"),
+              "soldier range patch: NewBulletEnemy changes more than the length")
+        continue
+    check(off([line[1:] for line in body if line[0] == "+"]) == off([line[1:] for line in body if line[0] == "-"]),
+          f"soldier range patch ({name}) is not the original with the option off")
+
+# 5b. So is the stage guards' hearing patch: heard everywhere = no, react power = the noise.
+def deaf(lines: list) -> str:
+    text = re.sub(r"/\*.*?\*/", "", "\n".join(lines))
+    text = re.sub(r"\s+", "", text)
+    text = re.sub(r"elseif\(MGS_NOISE_HEARD_EVERYWHERE\(\)\)\{result=\w+\(work\);\}?", "", text)
+    text = text.replace("!MGS_NOISE_HEARD_EVERYWHERE()&&", "").replace("MGS_NOISE_HEARD_EVERYWHERE()||", "")
+    return text.replace("HeardNoisePower()", "GM_NoisePower")
+
+
+stage_hearing = read("patches/mgs-vr-modern-hearing-stages.patch")
+check(stage_hearing.count("diff --git ") == 5, "stage hearing patch: unexpected files")
+for section in stage_hearing.split("diff --git ")[1:]:
+    body = [line for line in section.splitlines()
+            if line[:1] in "+-" and not line.startswith(("+++", "---")) and not line[1:].lstrip().startswith("#")]
+    new, old = (deaf([line[1:] for line in body if line[0] == sign]) for sign in "+-")
+    check(new.strip("{}") == old.strip("{}"),
+          f"stage hearing patch ({section.split()[0]}) is not the original with the option off: {new} / {old}")
+
+# 6. The head box: gated search, original check.
+target = re.sub(r"\s+", "", read("vendor/mgs/source/game/target.c"))
+search = target[target.index("intGM_HeadshotOnlineCheck("):]
+gate = search.index("GM_HeadshotOutside=NULL;if(!MgsModern(MGS_MODERN_HEADSHOT))return0;")
+check(gate < search.index("hit->vx=") and gate < search.index("GM_HeadshotOutside=iter;"),
+      "GM_HeadshotOnlineCheck acts before its gate")
+check("#elseif(!TargetConflict(iter,target))#endif" in target, "GM_PowerTarget lost its original conflict test")
+bullet = re.sub(r"\s+", "", read("vendor/mgs/source/okajima/bullet.c"))
+check("#elseif(GM_OnlineTargetCheck(&work->pos,&vec,map->index,&vec,work->side))#endif" in bullet,
+      "okajima/bullet.c lost its original target check")
+check("end=vec;struck=GM_OnlineTargetCheck(&work->pos,&vec,map->index,&vec,work->side);" in bullet,
+      "okajima/bullet.c does not start from the original target check")
 
 if failures:
     print("\n".join(failures))

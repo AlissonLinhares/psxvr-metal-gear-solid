@@ -125,34 +125,46 @@ static void TestEnvironment(void)
     assert(MgsHearingShot(100, 0, 0, 0, 1) == 100);
 }
 
-/* Shots and explosions are investigated ("?"), not rushed to (Alisson 2026-12-20). */
+/* Shots from 20 m on are investigated ("?", Alisson 2026-12-20), nearer ones raise the alarm
+ * (2026-12-23); explosions raise the alarm
+ * as in the original (2026-12-23, enemy/think.c: mgs_modern_guard_think_test.c). */
+#define FAR 0, 0, 20000
+
 static void TestReaction(void)
 {
     MgsVrExperienceConfigure(MGS_MODERN_HEARING);
-    /* A marked unsuppressed shot, near or far: investigate like a footstep. */
-    assert(MgsHearingReactPower(200, 1) == MGS_HEARING_INVESTIGATE_POWER);
-    /* Explosions (grenade, C4, claymore, Stinger hit): investigate too. */
-    assert(MgsHearingReactPower(255, 0) == 100 && MgsHearingReactPower(255, 1) == 100);
+    /* A marked unsuppressed shot from afar: investigate like a footstep. */
+    assert(MgsHearingReactPower(200, 1, FAR) == MGS_HEARING_INVESTIGATE_POWER);
+    /* Less than 20 m away, in any direction (stairs too): the alarm. */
+    assert(MGS_HEARING_ALARM_DISTANCE == 20000);
+    assert(MgsHearingReactPower(200, 1, 0, 0, 0) == 200);
+    assert(MgsHearingReactPower(200, 1, 0, 0, 19999) == 200 && MgsHearingReactPower(200, 1, -19999, 0, 0) == 200);
+    assert(MgsHearingReactPower(200, 1, 12000, 0, 15999) == 200 && MgsHearingReactPower(200, 1, 12000, 0, -16000) == 100);
+    assert(MgsHearingReactPower(200, 1, 12000, 1, 16000) == 100);
+    assert(MgsHearingReactPower(200, 1, 65535, 65535, 65535) == 100); /* no overflow */
+    assert(MgsHearingReactPower(100, 1, 0, 0, 500) == 100 && MgsHearingReactPower(5, 1, 0, 0, 500) == 5);
+    /* Explosions (grenade, C4, claymore, Stinger hit): the original alarm. */
+    assert(MgsHearingReactPower(255, 0, FAR) == 255 && MgsHearingReactPower(255, 1, FAR) == 255);
     /* A power-200 noise that is not a marked shot (Stinger launch): original rush. */
-    assert(MgsHearingReactPower(200, 0) == 200);
+    assert(MgsHearingReactPower(200, 0, FAR) == 200);
     /* Footsteps, suppressed shots, silence: unchanged. */
-    assert(MgsHearingReactPower(100, 1) == 100);
-    assert(MgsHearingReactPower(5, 1) == 5);
-    assert(MgsHearingReactPower(0, 0) == 0);
+    assert(MgsHearingReactPower(100, 1, FAR) == 100);
+    assert(MgsHearingReactPower(5, 1, FAR) == 5);
+    assert(MgsHearingReactPower(0, 0, FAR) == 0);
 
     /* Option off (Nostalgic, or unticked): explosions keep the original rush. */
     MgsVrExperienceConfigure(MGS_MODERN_ALL & ~MGS_MODERN_HEARING);
-    assert(MgsHearingReactPower(255, 0) == 255);
+    assert(MgsHearingReactPower(255, 0, FAR) == 255);
     MgsVrExperienceConfigure(0);
-    assert(MgsHearingReactPower(255, 0) == 255 && MgsHearingReactPower(200, 0) == 200);
+    assert(MgsHearingReactPower(255, 0, FAR) == 255 && MgsHearingReactPower(200, 0, FAR) == 200);
     /* End to end with the option off: a shot is never marked, so it keeps the original rush. */
     MgsHearingReset();
     MgsHearingShot(200, 1, 1, 1, 5);
-    assert(MgsHearingReactPower(200, MgsHearingLevelWide(200, 1, 1, 1, 5)) == 200);
+    assert(MgsHearingReactPower(200, MgsHearingLevelWide(200, 1, 1, 1, 5), FAR) == 200);
     /* ... and on: marked, heard everywhere, investigated. */
     MgsVrExperienceConfigure(MGS_MODERN_HEARING);
     MgsHearingShot(200, 1, 1, 1, 5);
-    assert(MgsHearingReactPower(200, MgsHearingLevelWide(200, 1, 1, 1, 5)) == 100);
+    assert(MgsHearingReactPower(200, MgsHearingLevelWide(200, 1, 1, 1, 5), FAR) == 100);
 }
 
 int main(void)

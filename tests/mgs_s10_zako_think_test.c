@@ -2,6 +2,7 @@
 #undef fprintf
 
 #include "../vendor/mgs/source/overlays/s10a/animal/zako10/think.c"
+#include "mgs_vr_experience.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -24,11 +25,12 @@ typedef struct {
 #include "mgs_s10_zako_think_fixtures.h"
 
 Z10Commander Z10_Command;
+int Z10_EyeLength = 4000;
 int Z10_Activated, Z10_PlayerAddress, Z10_PlayerMap;
 SVECTOR Z10_PlayerPosition;
 CONTROL *GM_WhereList[96];
 SVECTOR GM_NoisePosition;
-int GM_NoisePower, GM_PlayerMap;
+int GM_NoisePower, GM_PlayerMap, GV_Time;
 static Work actor;
 static MAP map;
 static HZD_HDL hzd;
@@ -244,6 +246,35 @@ int main(void) {
     Initialize();
     Z10_Think(&actor);
     Verify();
+  }
+  /* Modern VR (MGS_MODERN_ENEMY_RANGE): seen 12 m away, he attacks and keeps attacking; the
+   * original fixtures above ran with the option off. */
+  static const Fixture blank;
+  fixture = &blank;
+  for (int on = 0; on < 2; on++) {
+    MgsVrExperienceConfigure(on ? MGS_MODERN_ENEMY_RANGE : 0);
+    Initialize();
+    actor.think2 = 8;
+    actor.vision.pad = 2;
+    actor.sn_dis = 12000;
+    actor.chase_dis = 4000;
+    ChasePlayer(&actor);
+    assert((actor.think2 == 9) == on);
+    Initialize();
+    actor.think2 = 9;
+    actor.param.next = 255;
+    actor.vision.pad = 2;
+    actor.sn_dis = 12000;
+    actor.chase_dis = 4000;
+    CheckAttackRange(&actor);
+    assert((actor.think2 == 9) == on);
+    /* Out of sight he still runs up to the last place, option or not. */
+    Initialize();
+    actor.think2 = 8;
+    actor.sn_dis = 12000;
+    actor.chase_dis = 4000;
+    ChasePlayer(&actor);
+    assert(actor.think2 == 8);
   }
   puts("Zako10 matches 71 original MIPS patrol, alert, chase and attack state "
        "traces.");

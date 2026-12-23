@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 VENDOR = ROOT / "vendor" / "mgs" / "source"
 PATCH = "patches/mgs-vr-headshot.patch"
+BOX_PATCH = "patches/mgs-vr-headshot-box.patch"
 # Genome soldiers and the stage-specific guard actors; Meryl and the bosses are left out.
 GUARDS = {
     "enemy/check.c": 1,
@@ -43,15 +44,23 @@ compact = lambda text: re.sub(r"\s+", "", text)
 experience = read(ROOT / "include" / "mgs_vr_experience.h")
 check("MGS_MODERN_HEADSHOT" in experience, "mgs_vr_experience.h lacks MGS_MODERN_HEADSHOT")
 target = compact(read(VENDOR / "game" / "target.c"))
-check(target.count("MgsModern(MGS_MODERN_HEADSHOT)") == 1,
-      "game/target.c must read MGS_MODERN_HEADSHOT exactly once")
+check("HeadshotTarget(iter,target,MgsModern(MGS_MODERN_HEADSHOT))" in target and
+      "if(!MgsModern(MGS_MODERN_HEADSHOT))return0;" in target,
+      "game/target.c must gate the kill and the search outside the body box on MGS_MODERN_HEADSHOT")
+# The collider is the head model's own box (2026-12-23: the old sphere took in neck and air).
+check("lo[0]=model->lx;lo[1]=model->ly;lo[2]=model->lz;hi[0]=model->ux;hi[1]=model->uy;hi[2]=model->uz;" in target,
+      "game/target.c does not measure the head from its model")
+check("RADIUS" not in read(ROOT / "include" / "mgs_vr_headshot.h"), "the head is a sphere again")
 check("iter->vital=0;" in target, "GM_PowerTarget does not take the whole life on a head shot")
 check("GM_SetHeadTarget(target,NULL);" in target, "GM_FreeTarget does not forget the head part")
 
 # Snake's bullets are marked only while GM_PowerTarget resolves them.
 bullet = compact(read(VENDOR / "okajima" / "bullet.c"))
-check(re.search(r"GM_SetHeadshotBullet\(work->side==PLAYER_SIDE\?&work->target:NULL,&work->step\);"
-                r"#endif\s*GM_PowerTarget\(&work->target\);#ifdefMGS_NATIVEGM_SetHeadshotBullet\(NULL,NULL\);",
+check("work->side==PLAYER_SIDE&&GM_HeadshotOnlineCheck(&work->pos,&end,map->index,&vec,struck)" in bullet,
+      "okajima/bullet.c does not look for heads outside the body box")
+check("to[0]=work->hit?work->hitpos.vx:" in bullet, "okajima/bullet.c does not stop the head shot at the wall")
+check(re.search(r"GM_SetHeadshotBullet\(work->side==PLAYER_SIDE\?&work->target:NULL,from,to\);\}"
+                r"#endif\s*GM_PowerTarget\(&work->target\);#ifdefMGS_NATIVEGM_SetHeadshotBullet\(NULL,NULL,NULL\);",
                 bullet) is not None,
       "okajima/bullet.c does not mark the player's bullet around GM_PowerTarget")
 
@@ -67,6 +76,10 @@ for name in NOT_ENEMIES:
 lock = json.loads(read(ROOT / "sources.lock.json"))
 stacks = [entry.get("patches", []) for entry in lock.get("repositories", [])]
 check(any(PATCH in stack for stack in stacks), f"{PATCH} is not in sources.lock.json")
+check(any(BOX_PATCH in stack for stack in stacks), f"{BOX_PATCH} is not in sources.lock.json")
+box = read(ROOT / BOX_PATCH) if (ROOT / BOX_PATCH).exists() else ""
+for name in ["game/target.c", "game/g_extern.h", "okajima/bullet.c"]:
+    check(f"+++ b/source/{name}" in box, f"{BOX_PATCH} does not record source/{name}")
 patch = read(ROOT / PATCH) if (ROOT / PATCH).exists() else ""
 for name in ["game/target.c", "game/g_extern.h", "okajima/bullet.c", *GUARDS]:
     check(f"+++ b/source/{name}" in patch, f"{PATCH} does not record source/{name}")

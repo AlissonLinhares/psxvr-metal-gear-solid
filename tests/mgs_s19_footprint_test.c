@@ -6,6 +6,8 @@
 #include <stdio.h>
 #include <string.h>
 
+int GV_Time;
+
 S19COMMANDER S19_Command;
 int S19_PlayerAddress, S19_PlayerMap, GM_PlayerStatus, GM_NoisePower;
 SVECTOR S19_PlayerPosition;

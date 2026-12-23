@@ -1,0 +1,229 @@
+diff --git a/source/game/g_extern.h b/source/game/g_extern.h
+--- a/source/game/g_extern.h
++++ b/source/game/g_extern.h
+@@ -199,7 +199,8 @@ void    GM_SetC4Target(TARGET *target, MATRIX *body) ;
+ #ifdef MGS_NATIVE
+ /* Modern VR head shot: a guard's head part, and the player bullet being resolved (NULL after). */
+ void    GM_SetHeadTarget(TARGET *target, MATRIX *head);
+-void    GM_SetHeadshotBullet(TARGET *bullet, SVECTOR *dir);
++void    GM_SetHeadshotBullet(TARGET *bullet, const int *from, const int *to);
++int     GM_HeadshotOnlineCheck(SVECTOR *from, SVECTOR *to, int map, SVECTOR *hit, int struck);
+ #endif
+ int     GM_OnlineTargetCheck(SVECTOR *from, SVECTOR *to, int map, SVECTOR *hit, int side);
+ int     GM_OnlineTargetCheckAny(SVECTOR *from, SVECTOR *to, int map, SVECTOR *hit);
+diff --git a/source/game/target.c b/source/game/target.c
+--- a/source/game/target.c
++++ b/source/game/target.c
+@@ -70,10 +70,11 @@ static int SECTION(".sbss") GM_StaleTargetCount;
+ #include "mgs_vr_headshot.h"
+ 
+ /* Modern VR head shot: the head part of each guard target, by slot, and the player bullet
+- * GM_PowerTarget is resolving with its travel direction. */
++ * GM_PowerTarget is resolving with the stretch it flies: up to the wall it hits. */
+ static MATRIX *GM_TargetHeads[ TARGET_MAX ];
+ static TARGET *GM_HeadshotBullet;
+-static SVECTOR GM_HeadshotDir;
++static int     GM_HeadshotFrom[3], GM_HeadshotTo[3];
++static TARGET *GM_HeadshotOutside; /* guard hit in the head outside his body box */
+ 
+ void GM_SetHeadTarget(TARGET *target, MATRIX *head)
+ {
+@@ -83,28 +84,55 @@ void GM_SetHeadTarget(TARGET *target, MATRIX *head)
+         GM_TargetHeads[slot] = head;
+ }
+ 
+-void GM_SetHeadshotBullet(TARGET *bullet, SVECTOR *dir)
++/* Whether the segment goes through the head of iter: the box of his head model. */
++static int SegmentHitsHead(TARGET *iter, const int *from, const int *to, double *at)
+ {
+-    GM_HeadshotBullet = bullet;
+-    if (dir)
+-        GM_HeadshotDir = *dir;
++    unsigned slot = (unsigned)(iter - GM_TargetDatas);
++    DG_OBJ  *head;
++    DG_MDL  *model;
++    int      pos[3], lo[3], hi[3];
++
++    if (slot >= TARGET_MAX || !GM_TargetHeads[slot])
++        return 0;
++    /* The registered matrix is the world matrix of objs[6], the first member of its DG_OBJ. */
++    head = (DG_OBJ *)GM_TargetHeads[slot];
++    model = head->model;
++    if (!model)
++        return 0;
++    pos[0] = head->world.t[0]; pos[1] = head->world.t[1]; pos[2] = head->world.t[2];
++    lo[0] = model->lx; lo[1] = model->ly; lo[2] = model->lz;
++    hi[0] = model->ux; hi[1] = model->uy; hi[2] = model->uz;
++    return MgsHeadshotSegmentHitsBox(from, to, head->world.m, pos, lo, hi, at);
+ }
+ 
+-static int HeadshotTarget(TARGET *iter, TARGET *shot, int enabled)
++/*
++ * Around GM_PowerTarget: the player's bullet and the stretch it flies (NULL: none).
++ */
++void GM_SetHeadshotBullet(TARGET *bullet, const int *from, const int *to)
+ {
+-    unsigned slot = (unsigned)(iter - GM_TargetDatas);
+-    MATRIX  *head = slot < TARGET_MAX ? GM_TargetHeads[slot] : NULL;
+-    int      from[3], dir[3], at[3], hits = 0;
++    int i;
+ 
+-    if (head && shot == GM_HeadshotBullet)
++    GM_HeadshotBullet = bullet;
++    if (!bullet)
+     {
+-        from[0] = shot->center.vx; from[1] = shot->center.vy; from[2] = shot->center.vz;
+-        dir[0] = GM_HeadshotDir.vx; dir[1] = GM_HeadshotDir.vy; dir[2] = GM_HeadshotDir.vz;
+-        at[0] = head->t[0]; at[1] = head->t[1]; at[2] = head->t[2];
+-        hits = MgsHeadshotLineHitsHead(from, dir, at, MGS_HEADSHOT_RADIUS);
++        GM_HeadshotOutside = NULL;
++        return;
+     }
++    for (i = 0; i < 3; i++)
++    {
++        GM_HeadshotFrom[i] = from[i];
++        GM_HeadshotTo[i] = to[i];
++    }
++}
++
++static int HeadshotTarget(TARGET *iter, TARGET *shot, int enabled)
++{
++    int hits = 0;
++
++    if (shot != NULL && shot == GM_HeadshotBullet)
++        hits = SegmentHitsHead(iter, GM_HeadshotFrom, GM_HeadshotTo, NULL);
+     return MgsHeadshotLethal(enabled, shot == GM_HeadshotBullet && shot != NULL,
+-                             head != NULL && iter->side == ENEMY_SIDE, hits);
++                             iter->side == ENEMY_SIDE, hits);
+ }
+ #endif
+ 
+@@ -227,6 +255,55 @@ int GM_NativeSolidBodies(int (*out)[2], int max, int floor, int low)
+ }
+ #endif
+ 
++#ifdef MGS_NATIVE
++/*
++ * Modern VR head shot: a guard's body box (0.6 m wide, upright on his feet) does not hold his
++ * head when he leans, runs or looks around a corner, and a bullet only stops at the box. For
++ * the player's bullet flying from `from` to `to` this frame, finds the nearest guard's head on
++ * the way; `struck` tells that a body box was met first at `hit`. Returns nonzero and moves
++ * `hit` when a head comes before it. Always 0 with the option off.
++ */
++int GM_HeadshotOnlineCheck(SVECTOR *from, SVECTOR *to, int map, SVECTOR *hit, int struck)
++{
++    TARGET *iter = GM_TargetDatas;
++    int     a[3], b[3], i;
++    double  at, best = 1.0, body = 2.0, len2 = 0.0, along = 0.0;
++
++    GM_HeadshotOutside = NULL;
++    if (!MgsModern(MGS_MODERN_HEADSHOT))
++        return 0;
++    a[0] = from->vx; a[1] = from->vy; a[2] = from->vz;
++    b[0] = to->vx; b[1] = to->vy; b[2] = to->vz;
++    if (struck)
++    {
++        int h[3];
++
++        h[0] = hit->vx; h[1] = hit->vy; h[2] = hit->vz;
++        for (i = 0; i < 3; i++)
++        {
++            along += ((double)h[i] - a[i]) * ((double)b[i] - a[i]);
++            len2 += ((double)b[i] - a[i]) * ((double)b[i] - a[i]);
++        }
++        body = len2 > 0.0 ? along / len2 : 0.0;
++    }
++    for (i = GM_TargetCount; i > 0; iter++, i--)
++    {
++        if (iter->side != ENEMY_SIDE || (iter->class & (TARGET_POWER | TARGET_SEEK)) != (TARGET_POWER | TARGET_SEEK) ||
++            !MapConflict(iter->map, map) || !SegmentHitsHead(iter, a, b, &at) || at >= body ||
++            (GM_HeadshotOutside && at >= best))
++            continue;
++        best = at;
++        GM_HeadshotOutside = iter;
++    }
++    if (!GM_HeadshotOutside)
++        return 0;
++    hit->vx = (short)(a[0] + (b[0] - a[0]) * best);
++    hit->vy = (short)(a[1] + (b[1] - a[1]) * best);
++    hit->vz = (short)(a[2] + (b[2] - a[2]) * best);
++    return 1;
++}
++#endif
++
+ void GM_InitTargetSystem(void)
+ {
+     GM_TargetCount = 0;
+@@ -238,6 +315,7 @@ void GM_InitTargetSystem(void)
+         for (i = 0; i < TARGET_MAX; i++)
+             GM_TargetHeads[i] = NULL;
+         GM_HeadshotBullet = NULL;
++        GM_HeadshotOutside = NULL;
+     }
+ #endif
+ }
+@@ -496,7 +574,12 @@ int GM_PowerTarget(TARGET *target)
+             continue;
+         }
+ 
++#ifdef MGS_NATIVE
++        /* Modern VR: a head shot outside the body box (GM_HeadshotOnlineCheck) counts too. */
++        if (!TargetConflict(iter, target) && !(target == GM_HeadshotBullet && iter == GM_HeadshotOutside))
++#else
+         if (!TargetConflict(iter, target))
++#endif
+         {
+             continue;
+         }
+diff --git a/source/okajima/bullet.c b/source/okajima/bullet.c
+--- a/source/okajima/bullet.c
++++ b/source/okajima/bullet.c
+@@ -397,6 +397,10 @@ static void Act(Work *work)
+     SVECTOR vec;
+     int sound;
+     MAP *map;
++#ifdef MGS_NATIVE
++    SVECTOR end;
++    int struck;
++#endif
+ 
+     sound = 0;
+     GM_SetCurrentMap(work->map);
+@@ -413,16 +417,34 @@ static void Act(Work *work)
+         GV_AddVec3(&work->pos, &work->step, &vec);
+     }
+ 
++#ifdef MGS_NATIVE
++    end = vec;
++    struck = GM_OnlineTargetCheck(&work->pos, &vec, map->index, &vec, work->side);
++    /* Modern VR head shot: a head outside its guard's body box stops the player's bullet. */
++    if (work->side == PLAYER_SIDE && GM_HeadshotOnlineCheck(&work->pos, &end, map->index, &vec, struck))
++    {
++        struck = 1;
++    }
++    if (struck)
++#else
+     if (GM_OnlineTargetCheck(&work->pos, &vec, map->index, &vec, work->side))
++#endif
+     {
+         GM_MoveTarget(&work->target, &vec);
+ #ifdef MGS_NATIVE
+-        /* Modern VR head shot: the target code needs the player's shot line through the hit. */
+-        GM_SetHeadshotBullet(work->side == PLAYER_SIDE ? &work->target : NULL, &work->step);
++        /* Modern VR head shot: the target code needs the player's shot, up to the wall it hits. */
++        {
++            int from[3] = { work->pos.vx, work->pos.vy, work->pos.vz }, to[3];
++
++            to[0] = work->hit ? work->hitpos.vx : from[0] + work->step.vx * 4;
++            to[1] = work->hit ? work->hitpos.vy : from[1] + work->step.vy * 4;
++            to[2] = work->hit ? work->hitpos.vz : from[2] + work->step.vz * 4;
++            GM_SetHeadshotBullet(work->side == PLAYER_SIDE ? &work->target : NULL, from, to);
++        }
+ #endif
+         GM_PowerTarget(&work->target);
+ #ifdef MGS_NATIVE
+-        GM_SetHeadshotBullet(NULL, NULL);
++        GM_SetHeadshotBullet(NULL, NULL, NULL);
+ #endif
+         GV_DestroyActor(&work->actor);
+         return;

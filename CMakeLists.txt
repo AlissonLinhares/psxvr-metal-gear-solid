@@ -647,6 +647,14 @@ if(BUILD_TESTING)
     add_test(NAME mgs_enemy_range_test COMMAND mgs_enemy_range_test)
     add_test(NAME mgs_modern_enemy_range_wiring_test COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_modern_enemy_range_wiring.py")
+    # The guards' own brain (enemy/think.c) with those options: attack from afar, alarm on explosions.
+    add_executable(mgs_modern_guard_think_test tests/mgs_modern_guard_think_test.c
+        tests/mgs_modern_guard_think_stubs.c src/mgs_enemy_range.c src/mgs_modern_hearing.c src/mgs_vr_experience.c)
+    target_include_directories(mgs_modern_guard_think_test PRIVATE
+        include vendor/mgs/source vendor/mgs/source/include vendor/psyz/psyz/include)
+    target_compile_definitions(mgs_modern_guard_think_test PRIVATE __psyz MGS_NATIVE INTEGRAL _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(mgs_modern_guard_think_test PRIVATE -UNDEBUG -w -fno-strict-aliasing -fwrapv -funsigned-char)
+    add_test(NAME mgs_modern_guard_think_test COMMAND mgs_modern_guard_think_test)
     # Modern VR "Destroyed cameras trigger alerts" (include/mgs_camera_alert.h).
     add_executable(mgs_camera_alert_test tests/mgs_camera_alert_test.c src/mgs_camera_alert.c src/mgs_vr_experience.c)
     target_include_directories(mgs_camera_alert_test PRIVATE include)
@@ -670,6 +678,15 @@ if(BUILD_TESTING)
     target_compile_definitions(mgs_vr_headshot_test PRIVATE __psyz MGS_NATIVE INTEGRAL)
     target_compile_options(mgs_vr_headshot_test PRIVATE -UNDEBUG)
     add_test(NAME mgs_vr_headshot_test COMMAND mgs_vr_headshot_test)
+    # The same with the real bullet (okajima/bullet.c) flying at a guard, walls included.
+    add_executable(mgs_vr_headshot_bullet_test tests/mgs_vr_headshot_bullet_test.c tests/mgs_vr_headshot_bullet_stubs.c
+        src/mgs_vr_headshot.c src/mgs_vr_experience.c src/mgs_camera_damage.c
+        src/mgs_enemy_range.c)
+    target_include_directories(mgs_vr_headshot_bullet_test PRIVATE
+        include vendor/mgs/source vendor/mgs/source/include vendor/psyz/psyz/include)
+    target_compile_definitions(mgs_vr_headshot_bullet_test PRIVATE __psyz MGS_NATIVE INTEGRAL _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(mgs_vr_headshot_bullet_test PRIVATE -UNDEBUG -w -fno-strict-aliasing -fwrapv -funsigned-char)
+    add_test(NAME mgs_vr_headshot_bullet_test COMMAND mgs_vr_headshot_bullet_test)
     add_test(NAME mgs_vr_headshot_wiring_test COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vr_headshot_wiring.py")
     # Modern VR "soldiers more sensitive to noise" (mgs_modern_hearing.h).
@@ -677,6 +694,16 @@ if(BUILD_TESTING)
     target_include_directories(mgs_modern_hearing_test PRIVATE include)
     target_compile_options(mgs_modern_hearing_test PRIVATE -UNDEBUG)
     add_test(NAME mgs_modern_hearing_test COMMAND mgs_modern_hearing_test)
+    # The stage guards of s10a and s19a, with their own ears and reactions.
+    foreach(stage IN ITEMS s10 s19)
+        add_executable(mgs_modern_hearing_${stage}_test tests/mgs_modern_hearing_${stage}_test.c
+            tests/mgs_modern_hearing_${stage}_stubs.c src/mgs_modern_hearing.c src/mgs_enemy_range.c src/mgs_vr_experience.c)
+        target_include_directories(mgs_modern_hearing_${stage}_test PRIVATE
+            include vendor/mgs/source vendor/mgs/source/include vendor/psyz/psyz/include)
+        target_compile_definitions(mgs_modern_hearing_${stage}_test PRIVATE __psyz MGS_NATIVE INTEGRAL _CRT_SECURE_NO_WARNINGS)
+        target_compile_options(mgs_modern_hearing_${stage}_test PRIVATE -UNDEBUG -w -fno-strict-aliasing -fwrapv -funsigned-char)
+        add_test(NAME mgs_modern_hearing_${stage}_test COMMAND mgs_modern_hearing_${stage}_test)
+    endforeach()
     add_test(NAME mgs_vr_modern_hearing_wiring_test COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vr_modern_hearing_wiring.py")
     # Nostalgic Experience (and every unticked Modern option) = original game, all six options.
@@ -1088,6 +1115,10 @@ if(BUILD_TESTING)
         add_executable(mgs_s10_zako_${part}_test tests/mgs_s10_zako_${part}_test.c)
         target_include_directories(mgs_s10_zako_${part}_test PRIVATE vendor/mgs/source vendor/mgs/source/include)
     endforeach()
+    # Modern VR: the s10a guards attack from afar too (MGS_MODERN_ENEMY_RANGE).
+    target_sources(mgs_s19_footprint_test PRIVATE src/mgs_modern_hearing.c src/mgs_vr_experience.c)
+    target_sources(mgs_s10_zako_think_test PRIVATE src/mgs_enemy_range.c src/mgs_modern_hearing.c src/mgs_vr_experience.c)
+    target_compile_definitions(mgs_s10_zako_think_test PRIVATE MGS_NATIVE)
     foreach(part IN ITEMS action think)
         add_executable(mgs_s14_${part}_test tests/mgs_s14_${part}_test.c)
         target_include_directories(mgs_s14_${part}_test PRIVATE include vendor/mgs/source vendor/mgs/source/include)

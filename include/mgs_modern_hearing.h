@@ -39,22 +39,31 @@ int MgsHearingShot(int power, int x, int y, int z, int tick);
 int MgsHearingLevelWide(int power, int x, int y, int z, int tick);
 
 /*
- * How a guard reacts to the noise he heard (enemy/think.c). With the option on, an unsuppressed
- * shot (level_wide) or an explosion (power 255) is investigated like a footstep: the guard puts
- * up "?" and walks to the spot, instead of rushing there (Alisson 2026-12-20: "when there is a
- * shot or bomb noise without suppressor, go into ? mode and go to the place"). Anything else, or
- * the option off, keeps its own power and so the original reaction.
+ * How a guard reacts to the noise he heard (enemy/think.c and the stage guards' own). With the
+ * option on, an unsuppressed shot (level_wide) less than MGS_HEARING_ALARM_DISTANCE away raises
+ * the alarm, by the original reaction to a shot (the original hears it only within 8000: in VR
+ * Snake shoots from much farther; Alisson 2026-12-23). A farther one is investigated like a
+ * footstep: the guard puts up "?" and walks to the spot (Alisson 2026-12-20). An explosion
+ * (power 255) keeps its power and so the original reaction: every awake guard of the map area
+ * hears it at any distance, puts up "!" and raises the alarm (alert level 255). Anything else,
+ * or the option off, keeps its own power too. dx, dy, dz: from the guard to the noise.
  */
+#define MGS_HEARING_ALARM_DISTANCE 20000 /* 1000 = 1 m */
 #define MGS_HEARING_INVESTIGATE_POWER 100
 #define MGS_HEARING_EXPLOSION_POWER 255
-int MgsHearingReactPower(int power, int level_wide);
+int MgsHearingReactPower(int power, int level_wide, int dx, int dy, int dz);
 
 #ifdef MGS_NATIVE
 /* Vendor call sites: `pos` is an SVECTOR *, the original noise position. */
 #define MGS_GUNSHOT_NOISE(power, pos) MgsHearingShot((power), (pos)->vx, (pos)->vy, (pos)->vz, GV_Time)
 #define MGS_NOISE_HEARD_EVERYWHERE() \
     MgsHearingLevelWide(GM_NoisePower, GM_NoisePosition.vx, GM_NoisePosition.vy, GM_NoisePosition.vz, GV_Time)
-#define MGS_NOISE_REACT_POWER() MgsHearingReactPower(GM_NoisePower, MGS_NOISE_HEARD_EVERYWHERE())
+/* Only inside a guard's own functions: `work` is the guard. */
+#define MGS_NOISE_REACT_POWER() \
+    MgsHearingReactPower(GM_NoisePower, MGS_NOISE_HEARD_EVERYWHERE(), \
+                         GM_NoisePosition.vx - work->control.mov.vx, \
+                         GM_NoisePosition.vy - work->control.mov.vy, \
+                         GM_NoisePosition.vz - work->control.mov.vz)
 #endif
 
 #endif

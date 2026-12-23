@@ -9,11 +9,26 @@ int MgsEnemyRangeEnabled(void)
     return MgsModern(MGS_MODERN_ENEMY_RANGE) != 0;
 }
 
-int MgsEnemyRange(int original)
+static int Scale(int original, int scale)
 {
     if (original <= 0 || !MgsEnemyRangeEnabled())
         return original;
-    if (original > INT_MAX / MGS_ENEMY_RANGE_SCALE)
+    if (original > INT_MAX / scale)
         return INT_MAX;
-    return original * MGS_ENEMY_RANGE_SCALE;
+    return original * scale;
+}
+
+int MgsEnemyRange(int original)
+{
+    return Scale(original, MGS_ENEMY_RANGE_SCALE);
+}
+
+int MgsSoldierRange(int original)
+{
+    return Scale(original, MGS_SOLDIER_RANGE_SCALE);
+}
+
+int MgsSoldierInRange(int distance, int shoot_range, int sees)
+{
+    return sees && MgsEnemyRangeEnabled() && distance < MgsSoldierRange(shoot_range);
 }

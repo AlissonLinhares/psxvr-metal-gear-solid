@@ -13,9 +13,9 @@
  extern char NearAsiato(void);
  
 +/*
-+ * The noise power the guard reacts to. Modern VR, sensitive hearing (mgs_modern_hearing.h): an
-+ * unsuppressed shot or an explosion is investigated like a footstep (power 100: "?", walk to the
-+ * spot) instead of rushed to. Otherwise, and in the original, the noise's own power.
++ * The noise power the guard reacts to. Modern VR, sensitive hearing (mgs_modern_hearing.h): a
++ * far unsuppressed shot is investigated like a footstep (power 100: "?", walk to the spot), a
++ * nearer one raises the alarm. Otherwise, and in the original, the noise's own power.
 + */
 +#ifdef MGS_NATIVE
 +#define HeardNoisePower() MGS_NOISE_REACT_POWER()

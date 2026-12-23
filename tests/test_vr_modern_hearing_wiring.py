@@ -65,7 +65,10 @@ for name in listeners:
     # Still only guards that are alive and in the player's map hear anything.
     check("act_status & 0x68" in text and "GM_PlayerMap" in text, "%s lost the alive / map checks" % name)
 
-# Shots and explosions are investigated ("?") instead of rushed to (enemy/think.c): every place
+check(re.search(r"#define\s+MGS_HEARING_ALARM_DISTANCE\s+20000\b", header) is not None,
+      "an unsuppressed shot no longer raises the alarm within 20 m")
+
+# Far shots are investigated ("?") instead of rushed to (enemy/think.c): every place
 # that picks the reaction from the noise power asks for the reaction power instead.
 think = read(VENDOR / "enemy" / "think.c")
 check('#include "mgs_modern_hearing.h"' in think, "think.c does not include mgs_modern_hearing.h")
@@ -76,6 +79,31 @@ check("GM_NoisePower" not in think.replace("#define HeardNoisePower() GM_NoisePo
       "think.c still reacts to GM_NoisePower directly somewhere")
 investigate = read(ROOT / "patches" / "mgs-vr-modern-hearing-investigate.patch")
 check("source/enemy/think.c" in investigate, "mgs-vr-modern-hearing-investigate.patch does not cover think.c")
+
+# The stage guards that have a calm state: s10a and s19a. Those of s03d and s14e are always on
+# alert and their brains never read the noise they hear, not even in the original.
+stages = read(ROOT / "patches" / "mgs-vr-modern-hearing-stages.patch")
+check('"patches/mgs-vr-modern-hearing-stages.patch"' in read(ROOT / "sources.lock.json"),
+      "sources.lock.json does not list mgs-vr-modern-hearing-stages.patch")
+for name, hook in [("overlays/s10a/animal/zako10/zk10act.c", "if (MGS_NOISE_HEARD_EVERYWHERE() || GV_DiffVec3("),
+                   ("overlays/s10a/animal/zako10/think.c", "HeardNoisePower() == 200 || HeardNoisePower() == 255"),
+                   ("overlays/s19a/guard/sensing.c", "if (!MGS_NOISE_HEARD_EVERYWHERE() && GV_DiffVec3("),
+                   ("overlays/s19a/guard/navigation.c", "HeardNoisePower() != 200 && HeardNoisePower() != 255"),
+                   ("overlays/s19a/guard/think.c", "HeardNoisePower() == 200 || HeardNoisePower() == 255")]:
+    check(hook in read(VENDOR / name), "%s does not follow the hearing option" % name)
+    check("+++ b/source/" + name in stages, "mgs-vr-modern-hearing-stages.patch does not cover %s" % name)
+check(not re.search(r"modetime\[6\] *& *0?x?1\b", read(VENDOR / "overlays/s14e/animal/zako14/think_native.c")),
+      "the s14e guards now react to noises: hook them too")
+check("field_B32" not in read(VENDOR / "overlays/s03d/animal/zako/think.c"),
+      "the s03d guards now react to noises: hook them too")
+
+# Explosions keep the original noise, heard at any distance, and its alarm.
+for name in ["bullet/blast.c", "okajima/stngrnd.c"]:
+    check("GM_SetNoise(255, 32," in read(VENDOR / name), "%s lost the explosion noise" % name)
+check("MGS_HEARING_EXPLOSION_POWER" not in source, "mgs_modern_hearing.c changes the reaction to explosions")
+for name in listeners:
+    check(re.search(r"case 255:\s*(work->modetime\[ 6 \] \|= 0x1;\s*)?break;", read(VENDOR / name)) is not None,
+          "%s: explosions are not heard at any distance" % name)
 
 # Built into the game and tested.
 cmake = read(ROOT / "CMakeLists.txt")

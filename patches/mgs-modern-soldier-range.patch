@@ -1,0 +1,712 @@
+diff --git a/source/animal/zako11a/put.c b/source/animal/zako11a/put.c
+--- a/source/animal/zako11a/put.c
++++ b/source/animal/zako11a/put.c
+@@ -3,6 +3,7 @@
+ #include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
+ #else
+ #define MgsEnemyRange( dis ) ( dis )
++#define MgsSoldierRange( dis ) ( dis )
+ #endif
+ 
+ #include "anime/animconv/anime.h"
+@@ -286,12 +287,12 @@ static void PutBullet( Work *work )
+     if ( GV_Time % 4 )
+     {
+         flag = BULLET_RECOILSPARK;
+-        NewBulletEx( flag, &bullet_pos, ENEMY_SIDE, 1, 0, 10, work->param.damage, MgsEnemyRange( 10000 ), 750 );
++        NewBulletEx( flag, &bullet_pos, ENEMY_SIDE, 1, 0, 10, work->param.damage, MgsSoldierRange( 10000 ), 750 );
+     }
+     else
+     {
+         flag = BULLET_RECOILSPARK | BULLET_NO_HZD;
+-        NewBulletEx( flag, &bullet_pos, ENEMY_SIDE, 1, 0, 10, work->param.damage, MgsEnemyRange( 10000 ), 750 );
++        NewBulletEx( flag, &bullet_pos, ENEMY_SIDE, 1, 0, 10, work->param.damage, MgsSoldierRange( 10000 ), 750 );
+     }
+ 
+     GM_SeSetMode( &work->control.mov, SE_ENEMY_SHOT, GM_SEMODE_BOMB );
+diff --git a/source/animal/zako11a/think.c b/source/animal/zako11a/think.c
+--- a/source/animal/zako11a/think.c
++++ b/source/animal/zako11a/think.c
+@@ -1,4 +1,10 @@
+ #include "zako.h"
++#ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers see and shoot farther */
++#else
++#define MgsSoldierRange( dis ) ( dis )
++#define MgsSoldierInRange( dis, range, sees ) ( 0 )
++#endif
+ 
+ #include <stdio.h>
+ #include "enemy/eyeflash.h"
+@@ -576,7 +582,7 @@ int s11a_800D10E8( Work *work )
+         switch( ActionPattern[ work->gameflag ][ work->param.index ].field_0 )
+         {
+         case 0:
+-            if ( work->sn_dis < 8000 )
++            if ( work->sn_dis < 8000 || MgsSoldierInRange( work->sn_dis, 8000, work->vision.pad == 2 ) )
+             {
+                 if ( work->sn_dis < 800 && ( GM_PlayerStatus & PLAYER_MOVE ) )
+                 {
+@@ -811,7 +817,8 @@ void s11a_800D1524( Work *work )
+ 
+         if ( work->param.next == 255 )
+         {
+-            if ( work->sn_dis > work->chase_dis || work->vision.pad != 2 )
++            if ( ( work->sn_dis > work->chase_dis || work->vision.pad != 2 ) &&
++                 !MgsSoldierInRange( work->sn_dis, 8000, work->vision.pad == 2 ) )
+             {
+                 s11a_800D0408( work );
+             }
+@@ -888,7 +895,8 @@ void s11a_800D1804( Work *work )
+         break;
+     }
+ 
+-    if ( work->sn_dis < work->chase_dis && GM_PlayerStance == STAND )
++    if ( ( work->sn_dis < work->chase_dis || MgsSoldierInRange( work->sn_dis, 8000, work->vision.pad == 2 ) ) &&
++         GM_PlayerStance == STAND )
+     {
+         work->think2 = 2;
+         work->think3 = 16;
+diff --git a/source/animal/zako11a/zk11aact.c b/source/animal/zako11a/zk11aact.c
+--- a/source/animal/zako11a/zk11aact.c
++++ b/source/animal/zako11a/zk11aact.c
+@@ -3,6 +3,7 @@
+ #include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
+ #else
+ #define MgsEnemyRange( dis ) ( dis )
++#define MgsSoldierRange( dis ) ( dis )
+ #endif
+ #ifdef MGS_NATIVE
+ #include "mgs_vr.h"
+@@ -230,13 +231,13 @@ static void CheckVision( Work *work )
+         return;
+     }
+ 
+-    if ( dis > MgsEnemyRange( ZAKO11A_EYE_LENGTH + 2000 ) )
++    if ( dis > MgsSoldierRange( ZAKO11A_EYE_LENGTH + 2000 ) )
+     {
+         work->vision.pad = 0;
+         return;
+     }
+ 
+-    if ( height > 2000 )
++    if ( height > MgsEnemyRange( 2000 ) )
+     {
+         work->vision.pad = 0;
+         return;
+@@ -252,7 +253,7 @@ static void CheckVision( Work *work )
+     if ( !HZD_OnlineHazardCheck( map->hzd, pos, &control->mov, HZD_CHK_ALL, HZD_SEG_NO_PLAYER ) &&
+          !GM_OnlineTargetCheckAny( &control->mov, pos, map->index, &tmp ) )
+     {
+-        if ( dis > MgsEnemyRange( work->vision.length ) )
++        if ( dis > MgsSoldierRange( work->vision.length ) )
+         {
+             work->vision.pad = 1;
+         }
+diff --git a/source/animal/zako11e/zk11eaction.c b/source/animal/zako11e/zk11eaction.c
+--- a/source/animal/zako11e/zk11eaction.c
++++ b/source/animal/zako11e/zk11eaction.c
+@@ -3,6 +3,7 @@
+ #include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
+ #else
+ #define MgsEnemyRange( dis ) ( dis )
++#define MgsSoldierRange( dis ) ( dis )
+ #endif
+ 
+ #include "mgstype.h"
+@@ -1868,11 +1869,11 @@ void ZAKO11E_PutBulletEx_800D7EC8( ZakoWork *work )
+ 
+     if ( GV_Time & 3 )
+     {
+-        NewBulletEx( BULLET_RECOILSPARK,  &local_mat, 2, 1, 0, 0xA, work->field_B84, MgsEnemyRange( 0x2710 ), 0x2EE);
++        NewBulletEx( BULLET_RECOILSPARK,  &local_mat, 2, 1, 0, 0xA, work->field_B84, MgsSoldierRange( 0x2710 ), 0x2EE);
+     }
+     else
+     {
+-        NewBulletEx( BULLET_RECOILSPARK | BULLET_NO_HZD, &local_mat, 2, 1, 0, 0xA, work->field_B84, MgsEnemyRange( 0x2710 ), 0x2EE);
++        NewBulletEx( BULLET_RECOILSPARK | BULLET_NO_HZD, &local_mat, 2, 1, 0, 0xA, work->field_B84, MgsSoldierRange( 0x2710 ), 0x2EE);
+     }
+ 
+     GM_SeSetMode( &work->control.mov, SE_ENEMY_SHOT, GM_SEMODE_BOMB );
+diff --git a/source/animal/zako11e/zk11eenemy.c b/source/animal/zako11e/zk11eenemy.c
+--- a/source/animal/zako11e/zk11eenemy.c
++++ b/source/animal/zako11e/zk11eenemy.c
+@@ -3,6 +3,7 @@
+ #include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
+ #else
+ #define MgsEnemyRange( dis ) ( dis )
++#define MgsSoldierRange( dis ) ( dis )
+ #endif
+ #ifdef MGS_NATIVE
+ #include "mgs_vr.h"
+@@ -299,9 +300,9 @@ void s11e_zk11ecom_800D8668( ZakoWork* work )
+     if ( ZakoCommand_800DF280.field_0x0C % ZakoCommand_800DF280.field_0x08 == work->field_B74 )
+     {
+         //ridiculous, but its the only way it matches
+-        if ( MgsEnemyRange( ZAKO11E_EYE_LENGTH_800C3904 + 2000 ) >= dis )
++        if ( MgsSoldierRange( ZAKO11E_EYE_LENGTH_800C3904 + 2000 ) >= dis )
+         {
+-            if ( 2000 >= diff )
++            if ( MgsEnemyRange( 2000 ) >= diff )
+             {
+                 if ( dis < 500 || GV_DiffDirAbs( work->vision.facedir, dir ) < work->vision.angle )
+                 {
+@@ -310,7 +311,7 @@ void s11e_zk11ecom_800D8668( ZakoWork* work )
+                     {
+                         if ( !( GM_OnlineTargetCheckAny( &ctrl->mov, pos, map->index, &svec ) ) )
+                         {
+-                            if ( MgsEnemyRange( work->vision.length ) < dis )
++                            if ( MgsSoldierRange( work->vision.length ) < dis )
+                             {
+                                 work->vision.field_B92 = 1;
+                             }
+diff --git a/source/animal/zako11f/override.c b/source/animal/zako11f/override.c
+--- a/source/animal/zako11f/override.c
++++ b/source/animal/zako11f/override.c
+@@ -3,6 +3,8 @@
+ #include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
+ #else
+ #define MgsEnemyRange( dis ) ( dis )
++#define MgsSoldierRange( dis ) ( dis )
++#define MgsSoldierInRange( dis, range, sees ) ( 0 )
+ #endif
+ #include "enemy/enemy.h"
+ 
+@@ -470,7 +472,8 @@ int s11i_zk11fcom_800D03E4( Zako11FWork *work )
+                 return 10;
+             }
+ 
+-            if (work->sn_dis < work->field_BFC)
++            if (work->sn_dis < work->field_BFC ||
++                MgsSoldierInRange(work->sn_dis, ZAKO11F_EYE_LENGTH_800C3694 + 500, work->vision.field_B92 == 2))
+             {
+                 return 6;
+             }
+@@ -619,7 +622,7 @@ void s11i_zk11fcom_800D078C( Zako11FWork *work )
+             work->count3 = 0;
+         }
+ 
+-        if (s11i_zk11fcom_800D0DA8() && work->sn_dis > MgsEnemyRange(ZAKO11F_EYE_LENGTH_800C3694 + 2000))
++        if (s11i_zk11fcom_800D0DA8() && work->sn_dis > MgsSoldierRange(ZAKO11F_EYE_LENGTH_800C3694 + 2000))
+         {
+             s11i_zk11fcom_800CFAF4(work);
+         }
+@@ -632,7 +635,7 @@ void s11i_zk11fcom_800D078C( Zako11FWork *work )
+             work->count3 = 0;
+         }
+ 
+-        if (s11i_zk11fcom_800D0DA8() && work->sn_dis > MgsEnemyRange(ZAKO11F_EYE_LENGTH_800C3694 + 2000))
++        if (s11i_zk11fcom_800D0DA8() && work->sn_dis > MgsSoldierRange(ZAKO11F_EYE_LENGTH_800C3694 + 2000))
+         {
+             s11i_zk11fcom_800CFAF4(work);
+         }
+@@ -654,7 +657,7 @@ void s11i_zk11fcom_800D078C( Zako11FWork *work )
+             work->count3 = 0;
+         }
+ 
+-        if (s11i_zk11fcom_800D0DA8() && work->sn_dis > MgsEnemyRange(ZAKO11F_EYE_LENGTH_800C3694 + 2000))
++        if (s11i_zk11fcom_800D0DA8() && work->sn_dis > MgsSoldierRange(ZAKO11F_EYE_LENGTH_800C3694 + 2000))
+         {
+             s11i_zk11fcom_800CFAF4(work);
+         }
+@@ -670,7 +673,8 @@ void s11i_zk11fcom_800D078C( Zako11FWork *work )
+ 
+         if (work->param.field_B7C == 0xFF)
+         {
+-            if (work->field_C0C == ZAKOCOM_PlayerAddress_800D5C50 || work->sn_dis <= work->field_BFC)
++            if (work->field_C0C == ZAKOCOM_PlayerAddress_800D5C50 || work->sn_dis <= work->field_BFC ||
++                MgsSoldierInRange(work->sn_dis, ZAKO11F_EYE_LENGTH_800C3694 + 500, work->vision.field_B92 == 2))
+             {
+                 break;
+             }
+@@ -723,7 +727,9 @@ void s11i_zk11fcom_800D098C( Zako11FWork *work )
+         break;
+     }
+ 
+-    if (work->sn_dis < work->field_BFC && GM_PlayerStance == 0)
++    if ((work->sn_dis < work->field_BFC ||
++         MgsSoldierInRange(work->sn_dis, ZAKO11F_EYE_LENGTH_800C3694 + 500, work->vision.field_B92 == 2)) &&
++        GM_PlayerStance == 0)
+     {
+         work->think2 = 2;
+         work->think3 = 14;
+diff --git a/source/animal/zako11f/put.c b/source/animal/zako11f/put.c
+--- a/source/animal/zako11f/put.c
++++ b/source/animal/zako11f/put.c
+@@ -3,6 +3,7 @@
+ #include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
+ #else
+ #define MgsEnemyRange( dis ) ( dis )
++#define MgsSoldierRange( dis ) ( dis )
+ #endif
+ #include "anime/animconv/anime.h"
+ #include "game/item.h"
+@@ -260,11 +261,11 @@ void ZAKO11F_PutBulletEx_800CD4DC( Zako11FWork *work )
+ 
+     if ( GV_Time & 3 )
+     {
+-        NewBulletEx(BULLET_RECOILSPARK, &local, ENEMY_SIDE, 1, 0, 0xA, work->field_B84, MgsEnemyRange(10000), 750);
++        NewBulletEx(BULLET_RECOILSPARK, &local, ENEMY_SIDE, 1, 0, 0xA, work->field_B84, MgsSoldierRange(10000), 750);
+     }
+     else
+     {
+-        NewBulletEx(BULLET_RECOILSPARK | BULLET_NO_HZD, &local, ENEMY_SIDE, 1, 0, 0xA, work->field_B84, MgsEnemyRange(10000), 750);
++        NewBulletEx(BULLET_RECOILSPARK | BULLET_NO_HZD, &local, ENEMY_SIDE, 1, 0, 0xA, work->field_B84, MgsSoldierRange(10000), 750);
+     }
+ 
+     GM_SeSetMode( &work->control.mov, SE_ENEMY_SHOT, GM_SEMODE_BOMB );
+diff --git a/source/animal/zako11f/zk11fact.c b/source/animal/zako11f/zk11fact.c
+--- a/source/animal/zako11f/zk11fact.c
++++ b/source/animal/zako11f/zk11fact.c
+@@ -3,6 +3,7 @@
+ #include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
+ #else
+ #define MgsEnemyRange( dis ) ( dis )
++#define MgsSoldierRange( dis ) ( dis )
+ #endif
+ #ifdef MGS_NATIVE
+ #include "mgs_vr.h"
+@@ -298,13 +299,13 @@ void s11i_asiato_800CDD64( Zako11FWork *work )
+ 
+     if ( Zako11FCommand_800D5AF8.field_0x0C % Zako11FCommand_800D5AF8.n_watchers == work->param.index )
+     {
+-        if ( MgsEnemyRange( ZAKO11F_EYE_LENGTH_800C3694 + 2000 ) < dis )
++        if ( MgsSoldierRange( ZAKO11F_EYE_LENGTH_800C3694 + 2000 ) < dis )
+         {
+             work->vision.field_B92 = 0;
+             return;
+         }
+ 
+-        if ( height > 2000 )
++        if ( height > MgsEnemyRange( 2000 ) )
+         {
+             work->vision.field_B92 = 0;
+             return;
+@@ -325,7 +326,7 @@ void s11i_asiato_800CDD64( Zako11FWork *work )
+ 
+         if ( !( GM_OnlineTargetCheckAny( mov, pos, map->index, &diff ) ) )
+         {
+-            if ( MgsEnemyRange( work->vision.length ) < dis )
++            if ( MgsSoldierRange( work->vision.length ) < dis )
+             {
+                 work->vision.field_B92 = 1;
+             }
+diff --git a/source/enemy/action.c b/source/enemy/action.c
+--- a/source/enemy/action.c
++++ b/source/enemy/action.c
+@@ -3,6 +3,7 @@
+ #include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
+ #else
+ #define MgsEnemyRange( dis ) ( dis )
++#define MgsSoldierRange( dis ) ( dis )
+ #endif
+ 
+ #include <stdio.h>
+@@ -2085,11 +2086,11 @@ void ENE_PutBulletEx( WatcherWork *work )
+ 
+     if ( GV_Time & 3 )
+     {
+-        NewBulletEx( BULLET_RECOILSPARK,  &local_mat, 2, 1, 0, 0xA, damage, MgsEnemyRange( 0x2710 ), 0x2EE);
++        NewBulletEx( BULLET_RECOILSPARK,  &local_mat, 2, 1, 0, 0xA, damage, MgsSoldierRange( 0x2710 ), 0x2EE);
+     }
+     else
+     {
+-        NewBulletEx( BULLET_RECOILSPARK | BULLET_NO_HZD, &local_mat, 2, 1, 0, 0xA, damage, MgsEnemyRange( 0x2710 ), 0x2EE);
++        NewBulletEx( BULLET_RECOILSPARK | BULLET_NO_HZD, &local_mat, 2, 1, 0, 0xA, damage, MgsSoldierRange( 0x2710 ), 0x2EE);
+     }
+ 
+     GM_SeSetMode( &work->control.mov, SE_ENEMY_SHOT, GM_SEMODE_BOMB );
+diff --git a/source/enemy/enemy.c b/source/enemy/enemy.c
+--- a/source/enemy/enemy.c
++++ b/source/enemy/enemy.c
+@@ -3,6 +3,7 @@
+ #include "mgs_enemy_range.h" /* Modern VR: soldiers and cameras see and shoot farther */
+ #else
+ #define MgsEnemyRange( dis ) ( dis )
++#define MgsSoldierRange( dis ) ( dis )
+ #endif
+ #ifdef MGS_NATIVE
+ #include "mgs_vr.h"
+@@ -327,9 +328,9 @@ void s00a_command_800C9E68( WatcherWork* work )
+     {
+         x = 2000;
+         //ridiculous, but its the only way it matches
+-        if ( MgsEnemyRange( COM_EYE_LENGTH + x ) >= dis )
++        if ( MgsSoldierRange( COM_EYE_LENGTH + x ) >= dis )
+         {
+-            if ( x >= diff )
++            if ( MgsEnemyRange( x ) >= diff )
+             {
+                 if ( dis < 500 || GV_DiffDirAbs( work->vision.facedir, dir ) < work->vision.angle )
+                 {
+@@ -338,7 +339,7 @@ void s00a_command_800C9E68( WatcherWork* work )
+                     {
+                         if ( !( GM_OnlineTargetCheckAny( &ctrl->mov, pos, map->index, &svec ) ) )
+                         {
+-                            if ( MgsEnemyRange( work->vision.length ) < dis )
++                            if ( MgsSoldierRange( work->vision.length ) < dis )
+                             {
+                                 work->vision.field_B92 = 1;
+                             }
+diff --git a/source/enemy/think.c b/source/enemy/think.c
+--- a/source/enemy/think.c
++++ b/source/enemy/think.c
+@@ -4,6 +4,8 @@
+ #include "mgs_modern_hearing.h" /* Modern VR: unsuppressed shots heard in the whole level */
+ #else
+ #define MgsEnemyRange( dis ) ( dis )
++#define MgsSoldierRange( dis ) ( dis )
++#define MgsSoldierInRange( dis, range, sees ) ( 0 )
+ #endif
+ #include "enemy/eyeflash.h"     // for NewEyeflash
+ 
+@@ -1703,7 +1705,7 @@ int Think3_AttackSetup_800CCE08( WatcherWork *work )
+                 return 0x18;
+             }
+ 
+-            if ( work->sn_dis < MgsEnemyRange( COM_SHOOTRANGE ) && work->vision.field_B92 == 2 )
++            if ( work->sn_dis < MgsSoldierRange( COM_SHOOTRANGE ) && work->vision.field_B92 == 2 )
+             {
+                 if ( work->sn_dis < 1000 &&                 /* 距離が近かなかったら */
+                     !(GM_PlayerStatus & PLAYER_SQUAT) &&    /* しゃがんでなかったら */
+@@ -1720,7 +1722,7 @@ int Think3_AttackSetup_800CCE08( WatcherWork *work )
+     }
+     else
+     {
+-        if ( work->sn_dis < MgsEnemyRange( COM_SHOOTRANGE ) && work->vision.field_B92 == 2 && (work->count3 & 1) )
++        if ( work->sn_dis < MgsSoldierRange( COM_SHOOTRANGE ) && work->vision.field_B92 == 2 && (work->count3 & 1) )
+         {
+             if ( work->sn_dis < 1000 &&                 /* 距離が近かなかったら */
+                 !(GM_PlayerStatus & PLAYER_SQUAT) &&    /* しゃがんでなかったら */
+@@ -2429,7 +2431,8 @@ void s00a_command_800CDE90( WatcherWork *work ) {
+     {
+         if ( work->field_B7C == 0xFF )
+         {
+-            if ( work->field_C04 != COM_PlayerAddressOne[ work->field_B78 ] )
++            if ( work->field_C04 != COM_PlayerAddressOne[ work->field_B78 ] &&
++                 !MgsSoldierInRange( work->sn_dis, COM_SHOOTRANGE, work->vision.field_B92 == 2 ) )
+             {
+                 if ( work->field_BFC < 0xDAD )
+                 {
+@@ -2512,6 +2515,10 @@ void s00a_command_800CE0B8( WatcherWork *work )
+             s00a_command_800CB2C8( work );
+         }
+     }
++    else if ( MgsSoldierInRange( work->sn_dis, COM_SHOOTRANGE, work->vision.field_B92 == 2 ) )
++    {
++        s00a_command_800CB2C8( work );
++    }
+ 
+     if ( work->vision.field_B92 == 2 )
+     {
+diff --git a/source/okajima/bullet.c b/source/okajima/bullet.c
+--- a/source/okajima/bullet.c
++++ b/source/okajima/bullet.c
+@@ -18,6 +18,7 @@
+ #ifdef MGS_NATIVE
+ #include "mgs_vr.h"
+ #include "mgs_camera_damage.h"
++#include "mgs_enemy_range.h"
+ #endif
+ 
+ /*---------------------------------------------------------------------------*/
+@@ -638,6 +639,13 @@ void *NewBulletEnemy(MATRIX *world, int side, int color, int type, int hittest)
+         {
+             work->length = 10000;
+             work->speed = 750;
++#ifdef MGS_NATIVE
++            /* Modern VR: the s10a guards' bullets reach as far as they now shoot. */
++            if ( side == ENEMY_SIDE )
++            {
++                work->length = MgsSoldierRange( work->length );
++            }
++#endif
+         }
+ 
+         work->hittest = hittest;
+diff --git a/source/overlays/s03d/animal/zako/zako.c b/source/overlays/s03d/animal/zako/zako.c
+--- a/source/overlays/s03d/animal/zako/zako.c
++++ b/source/overlays/s03d/animal/zako/zako.c
+@@ -1,4 +1,9 @@
+ #include "zako.h"
++#ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers see and shoot farther */
++#else
++#define MgsSoldierRange( dis ) ( dis )
++#endif
+ 
+ #include <stdio.h>
+ #include "mgstype.h"
+@@ -2035,7 +2040,7 @@ static void s03d_800D0E2C(Work *work)
+     DG_MovePos(&position);
+     DG_RotatePos(&rotation);
+     ReadRotMatrix(&matrix);
+-    NewBulletEx(256, &matrix, 2, 1, 0, 10, work->param.faint, 10000, 750);
++    NewBulletEx(256, &matrix, 2, 1, 0, 10, work->param.faint, MgsSoldierRange(10000), 750);
+     GM_SeSet(&work->control.mov, 45);
+     AN_BulletSmoke(world, 0);
+     AN_FamasFlash(&matrix);
+diff --git a/source/overlays/s10a/animal/zako10/think.c b/source/overlays/s10a/animal/zako10/think.c
+--- a/source/overlays/s10a/animal/zako10/think.c
++++ b/source/overlays/s10a/animal/zako10/think.c
+@@ -1,4 +1,10 @@
+ #include "zako10.h"
++#ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers see and shoot farther */
++#else
++#define MgsSoldierRange( dis ) ( dis )
++#define MgsSoldierInRange( dis, range, sees ) ( 0 )
++#endif
+ #include "enemy/asiato.h"
+ #include "enemy/eyeflash.h"
+ 
+@@ -501,6 +507,7 @@ static void CheckAttackRange(Work *work)
+         if ((unsigned char)work->param.next == 255)
+         {
+             if (work->current_addr != Z10_PlayerAddress &&
++                !MgsSoldierInRange(work->sn_dis, Z10_EyeLength + 500, work->vision.pad == 2) &&
+                 (work->chase_dis < work->sn_dis || (work->chase_dis <= 4000 && work->vision.pad != 2)))
+                 PursuePlayer(work);
+         }
+@@ -552,7 +559,8 @@ static void ChasePlayer(Work *work)
+             work->count3 = 0;
+         }
+     }
+-    if (work->sn_dis < work->chase_dis)
++    if (work->sn_dis < work->chase_dis ||
++        MgsSoldierInRange(work->sn_dis, Z10_EyeLength + 500, work->vision.pad == 2))
+     {
+         if (work->chase_dis < 7000 && work->vision.pad != 2)
+         {
+diff --git a/source/overlays/s10a/animal/zako10/zk10act.c b/source/overlays/s10a/animal/zako10/zk10act.c
+--- a/source/overlays/s10a/animal/zako10/zk10act.c
++++ b/source/overlays/s10a/animal/zako10/zk10act.c
+@@ -1,4 +1,10 @@
+ #include "zako10.h"
++#ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers see and shoot farther */
++#else
++#define MgsEnemyRange( dis ) ( dis )
++#define MgsSoldierRange( dis ) ( dis )
++#endif
+ 
+ #include "enemy/asiato.h"
+ 
+@@ -211,13 +217,13 @@ static void CheckVision(Work *work)
+         return;
+     }
+ 
+-    if (dis > (Z10_EyeLength + 2000))
++    if (dis > MgsSoldierRange(Z10_EyeLength + 2000))
+     {
+         work->vision.pad = 0;
+         return;
+     }
+ 
+-    if (height > 2000)
++    if (height > MgsEnemyRange(2000))
+     {
+         work->vision.pad = 0;
+         return;
+@@ -233,7 +239,7 @@ static void CheckVision(Work *work)
+     if (!HZD_OnlineHazardCheck(map->hzd, pos, &control->mov, HZD_CHK_ALL, HZD_SEG_NO_PLAYER) &&
+         !GM_OnlineTargetCheckAny(&control->mov, pos, map->index, &tmp))
+     {
+-        if (dis > work->vision.length)
++        if (dis > MgsSoldierRange(work->vision.length))
+         {
+             work->vision.pad = 1;
+         }
+diff --git a/source/overlays/s14e/animal/zako14/put.c b/source/overlays/s14e/animal/zako14/put.c
+--- a/source/overlays/s14e/animal/zako14/put.c
++++ b/source/overlays/s14e/animal/zako14/put.c
+@@ -1,4 +1,9 @@
+ #include "native.h"
++#ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers see and shoot farther */
++#else
++#define MgsSoldierRange( dis ) ( dis )
++#endif
+ 
+ #include "anime/animconv/anime.h"
+ #include "enemy/l_sight.h"
+@@ -178,12 +183,12 @@ static void Z14_PutBullet(Work *work)
+     if (GV_Time % 4)
+     {
+         flag = BULLET_RECOILSPARK;
+-        NewBulletEx(flag, &bullet_pos, ENEMY_SIDE, 1, 0, 10, work->param.damage, 10000, 750);
++        NewBulletEx(flag, &bullet_pos, ENEMY_SIDE, 1, 0, 10, work->param.damage, MgsSoldierRange(10000), 750);
+     }
+     else
+     {
+         flag = BULLET_RECOILSPARK | BULLET_NO_HZD;
+-        NewBulletEx(flag, &bullet_pos, ENEMY_SIDE, 1, 0, 10, work->param.damage, 10000, 750);
++        NewBulletEx(flag, &bullet_pos, ENEMY_SIDE, 1, 0, 10, work->param.damage, MgsSoldierRange(10000), 750);
+     }
+ 
+     GM_SeSetMode(&work->control.mov, SE_ENEMY_SHOT, GM_SEMODE_BOMB);
+diff --git a/source/overlays/s14e/animal/zako14/zk11aact.c b/source/overlays/s14e/animal/zako14/zk11aact.c
+--- a/source/overlays/s14e/animal/zako14/zk11aact.c
++++ b/source/overlays/s14e/animal/zako14/zk11aact.c
+@@ -1,5 +1,11 @@
+ #include "native.h"
+ #ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers see and shoot farther */
++#else
++#define MgsEnemyRange( dis ) ( dis )
++#define MgsSoldierRange( dis ) ( dis )
++#endif
++#ifdef MGS_NATIVE
+ #include "mgs_vr.h"
+ #endif
+ 
+@@ -226,13 +232,13 @@ static void Z14_CheckVision(Work *work)
+         return;
+     }
+ 
+-    if (dis > (ZAKO14_EYE_LENGTH + 2000))
++    if (dis > MgsSoldierRange(ZAKO14_EYE_LENGTH + 2000))
+     {
+         work->vision.pad = 0;
+         return;
+     }
+ 
+-    if (height > 2000)
++    if (height > MgsEnemyRange(2000))
+     {
+         work->vision.pad = 0;
+         return;
+@@ -248,7 +254,7 @@ static void Z14_CheckVision(Work *work)
+     if (!HZD_OnlineHazardCheck(map->hzd, pos, &control->mov, HZD_CHK_ALL, HZD_SEG_NO_PLAYER) &&
+         !GM_OnlineTargetCheckAny(&control->mov, pos, map->index, &tmp))
+     {
+-        if (dis > work->vision.length)
++        if (dis > MgsSoldierRange(work->vision.length))
+         {
+             work->vision.pad = 1;
+         }
+diff --git a/source/overlays/s19a/guard/effects.c b/source/overlays/s19a/guard/effects.c
+--- a/source/overlays/s19a/guard/effects.c
++++ b/source/overlays/s19a/guard/effects.c
+@@ -1,4 +1,9 @@
+ #include "native.h"
++#ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers see and shoot farther */
++#else
++#define MgsSoldierRange( dis ) ( dis )
++#endif
+ 
+ void s19a_800D1564(S19Work *work, int unit, int count)
+ {
+@@ -200,7 +205,7 @@ void s19a_800D1A6C(S19Work *work)
+     v3 = 4352;
+     if ((GV_Time & 3) != 0)
+         v3 = 256;
+-    NewBulletEx(v3, &matrix, 2, 1, 0, 10, work->param.damage, 10000, 750);
++    NewBulletEx(v3, &matrix, 2, 1, 0, 10, work->param.damage, MgsSoldierRange(10000), 750);
+     GM_SeSetMode(&work->control.mov, 45, 1);
+     AN_BulletSmoke(&v2->world, 0);
+     AN_FamasFlash(&matrix);
+diff --git a/source/overlays/s19a/guard/sensing.c b/source/overlays/s19a/guard/sensing.c
+--- a/source/overlays/s19a/guard/sensing.c
++++ b/source/overlays/s19a/guard/sensing.c
+@@ -1,5 +1,11 @@
+ #include "native.h"
+ #ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers see and shoot farther */
++#else
++#define MgsEnemyRange( dis ) ( dis )
++#define MgsSoldierRange( dis ) ( dis )
++#endif
++#ifdef MGS_NATIVE
+ #include "mgs_vr.h"
+ #endif
+ 
+@@ -200,11 +206,11 @@ int s19a_800D220C(S19Work *work)
+     result = -2146697216;
+     if (S19_Command.time % S19_Command.n_watchers == work->param.index)
+     {
+-        result = v5 < 2001;
+-        if (S19EyeLength + 2000 >= v3)
++        result = v5 <= MgsEnemyRange(2000);
++        if (MgsSoldierRange(S19EyeLength + 2000) >= v3)
+         {
+             result = v3 < 500;
+-            if (v5 < 2001 && (v3 < 500 || (result = GV_DiffDirAbs(work->vision.facedir, v2) < work->vision.range) != 0))
++            if (v5 <= MgsEnemyRange(2000) && (v3 < 500 || (result = GV_DiffDirAbs(work->vision.facedir, v2) < work->vision.range) != 0))
+             {
+                 map = work->control.map;
+                 result = HZD_OnlineHazardCheck(map->hzd, &GM_PlayerPosition, &work->control.mov, 15, 4);
+@@ -214,7 +220,7 @@ int s19a_800D220C(S19Work *work)
+                     if (result == 0)
+                     {
+                         result = 1;
+-                        if (work->vision.length >= v3)
++                        if (MgsSoldierRange(work->vision.length) >= v3)
+                         {
+                             work->vision.pad = 2;
+                             return 2;
+diff --git a/source/overlays/s19a/guard/strategy.c b/source/overlays/s19a/guard/strategy.c
+--- a/source/overlays/s19a/guard/strategy.c
++++ b/source/overlays/s19a/guard/strategy.c
+@@ -1,4 +1,10 @@
+ #include "native.h"
++#ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers see and shoot farther */
++#else
++#define MgsSoldierRange( dis ) ( dis )
++#define MgsSoldierInRange( dis, range, sees ) ( 0 )
++#endif
+ 
+ int s19a_800D5AB0(S19Work *work)
+ {
+@@ -69,7 +75,8 @@ int s19a_800D5AB0(S19Work *work)
+     }
+     if ((unsigned char)work->param.next == 255)
+     {
+-        if (work->current_addr == S19_PlayerAddress)
++        if (work->current_addr == S19_PlayerAddress ||
++            MgsSoldierInRange(work->sn_dis, 6500, work->vision.pad == 2))
+             goto LABEL_29;
+         chase_dis = work->chase_dis;
+         if (chase_dis >= 4001)
+@@ -132,7 +139,7 @@ int s19a_800D5CB4(S19Work *work)
+     }
+ LABEL_11:
+     chase_dis = work->chase_dis;
+-    if (work->sn_dis < chase_dis)
++    if (work->sn_dis < chase_dis || MgsSoldierInRange(work->sn_dis, 6500, work->vision.pad == 2))
+     {
+         if (chase_dis < 7000 && work->vision.pad != 2)
+             return s19a_800D65D4();
+diff --git a/source/overlays/s19a/guard/think.c b/source/overlays/s19a/guard/think.c
+--- a/source/overlays/s19a/guard/think.c
++++ b/source/overlays/s19a/guard/think.c
+@@ -1,4 +1,9 @@
+ #include "native.h"
++#ifdef MGS_NATIVE
++#include "mgs_enemy_range.h" /* Modern VR: soldiers see and shoot farther */
++#else
++#define MgsSoldierRange( dis ) ( dis )
++#endif
+ 
+ int s19a_800D4B4C(S19Work *work)
+ {
+@@ -198,7 +203,7 @@ int s19a_800D4E04(S19Work *work)
+         if (work->count3 >= 0x21u)
+         {
+             sn_dis = work->sn_dis;
+-            if (sn_dis < 6500 && work->vision.pad == 2)
++            if (sn_dis < MgsSoldierRange(6500) && work->vision.pad == 2)
+             {
+                 if (sn_dis >= 1000)
+                     return 16;
+@@ -213,7 +218,7 @@ int s19a_800D4E04(S19Work *work)
+         return 0;
+     }
+     v7 = work->sn_dis;
+-    if (v7 >= 6500 || work->vision.pad != 2 || (work->count3 & 1) == 0)
++    if (v7 >= MgsSoldierRange(6500) || work->vision.pad != 2 || (work->count3 & 1) == 0)
+         goto LABEL_16;
+     if (v7 >= 1000)
+         return 21;

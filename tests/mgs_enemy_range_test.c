@@ -12,9 +12,9 @@
  * reduced to its distance part: 0 not seen, 1 seen far (the "?"), 2 seen. */
 static int Sight(int eye_length, int vision_length, int dis)
 {
-    if (MgsEnemyRange(eye_length + 2000) < dis)
+    if (MgsSoldierRange(eye_length + 2000) < dis)
         return 0;
-    return MgsEnemyRange(vision_length) < dis ? 1 : 2;
+    return MgsSoldierRange(vision_length) < dis ? 1 : 2;
 }
 
 static void Original(void)
@@ -23,6 +23,8 @@ static void Original(void)
     assert(!MgsEnemyRangeEnabled());
     assert(MgsEnemyRange(6000) == 6000);
     assert(MgsEnemyRange(10000) == 10000);
+    assert(MgsSoldierRange(4000) == 4000 && MgsSoldierRange(-1) == -1);
+    assert(!MgsSoldierInRange(100, 4500, 2) && !MgsSoldierInRange(100, 4500, 0));
     /* Every other Modern feature on, this one off: still the original ranges. */
     MgsVrExperienceConfigure(MGS_MODERN_ALL & ~MGS_MODERN_ENEMY_RANGE);
     assert(!MgsEnemyRangeEnabled());
@@ -36,7 +38,7 @@ static void Modern(void)
     assert(MgsEnemyRangeEnabled());
     assert(MgsEnemyRange(6000) == 6000 * MGS_ENEMY_RANGE_SCALE);
     /* Soldier bullets (0x2710) reach the doubled firing range (COM_SHOOTRANGE = eye + 500). */
-    assert(MgsEnemyRange(0x2710) >= MgsEnemyRange(6000 + 500));
+    assert(MgsSoldierRange(0x2710) >= MgsSoldierRange(6000 + 500));
     /* A guard with vision switched off (length 0, e.g. asleep or stunned) stays blind. */
     assert(MgsEnemyRange(0) == 0);
     assert(MgsEnemyRange(-1) == -1);
@@ -44,10 +46,19 @@ static void Modern(void)
     assert(MgsEnemyRange(0xFFFF) == 0x1FFFE);
     assert(MgsEnemyRange(INT_MAX) == INT_MAX);
     assert(MgsEnemyRange(INT_MAX / MGS_ENEMY_RANGE_SCALE + 1) == INT_MAX);
-    /* Snake 9 m away from a guard with a 6 m eye: unseen in the original, seen now. */
-    assert(Sight(6000, 6000, 9000) == 2);
-    assert(Sight(6000, 6000, 12001) == 1);
-    assert(Sight(6000, 6000, 16001) == 0);
+    /* The guards of the first stages see 4 m (Alisson's log): from across the yard now, not
+     * just 8 m (2026-12-23, "they did not see from afar"). */
+    assert(MgsSoldierRange(4000) >= 20000 && MgsSoldierRange(4000 + 500) >= 20000);
+    assert(Sight(4000, 4000, 9000) == 2);
+    assert(Sight(4000, 4000, 20000) == 2);
+    assert(Sight(4000, 4000, 20001) == 1);
+    assert(Sight(4000, 4000, 30001) == 0);
+    assert(MgsSoldierRange(0) == 0 && MgsSoldierRange(-1) == -1);
+    assert(MgsSoldierRange(INT_MAX) == INT_MAX);
+    assert(MgsSoldierRange(INT_MAX / MGS_SOLDIER_RANGE_SCALE + 1) == INT_MAX);
+    /* He attacks from where he sees Snake, up to his scaled firing range. */
+    assert(MgsSoldierInRange(15000, 4500, 1) && MgsSoldierInRange(22499, 4500, 1));
+    assert(!MgsSoldierInRange(22500, 4500, 1) && !MgsSoldierInRange(15000, 4500, 0));
     MgsVrExperienceConfigure(MGS_MODERN_ALL);
     assert(MgsEnemyRangeEnabled());
 }

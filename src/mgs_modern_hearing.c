@@ -40,11 +40,12 @@ int MgsHearingLevelWide(int power, int x, int y, int z, int tick)
     return age >= 0 && age <= MGS_HEARING_SHOT_FRAMES;
 }
 
-int MgsHearingReactPower(int power, int level_wide)
+int MgsHearingReactPower(int power, int level_wide, int dx, int dy, int dz)
 {
-    if (level_wide && power == MGS_HEARING_GUNSHOT_POWER)
-        return MGS_HEARING_INVESTIGATE_POWER;
-    if (power == MGS_HEARING_EXPLOSION_POWER && MgsModern(MGS_MODERN_HEARING))
+    long long distance2 = (long long)dx * dx + (long long)dy * dy + (long long)dz * dz;
+
+    if (level_wide && power == MGS_HEARING_GUNSHOT_POWER &&
+        distance2 >= (long long)MGS_HEARING_ALARM_DISTANCE * MGS_HEARING_ALARM_DISTANCE)
         return MGS_HEARING_INVESTIGATE_POWER;
     return power;
 }
