@@ -37,8 +37,8 @@ everyone who grew up sneaking through Shadow Moses. I hope you like it!
 
 ### 1. Download the launcher
 
-When the mod is released, download `psxvr_mgs.exe` from
-[Releases](../../releases) and put it in a folder of its own. It is a single file, so there is nothing to install.
+Download `psxvr_mgs.exe` from [Releases](../../releases) and put it in a folder
+of its own. It is a single file, so there is nothing to install.
 
 ### 2. Install SteamVR and connect your headset
 
