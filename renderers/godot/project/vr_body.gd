@@ -4,7 +4,8 @@ extends Node3D
 ## stance and the floor; everything between them is solved here every frame:
 ## - scale: Snake's build at the player's own standing height above the game's floor;
 ## - torso under the neck, leaning as it goes down, flat on the floor when crawling;
-## - elbows by two-bone IK from the shoulder to the glove, following the roll of the hand;
+## - elbows by two-bone IK from the shoulder to the glove, where a real wrist, forearm and shoulder
+##   would have them; the wrist never bends past WRIST_FLEX and WRIST_SIDE, the shoulder gives way;
 ## - feet planted in the world, stepping as the hips move away from them (no clock, so the steps
 ##   always match the real speed: walking, turning, side steps along a wall).
 ## The gloves are never moved: the arm reaches them, and the sleeve's cuff turns with them.
@@ -28,10 +29,21 @@ const GLOVE_WRIST := Vector3(0.0, 0.0, 0.1875)
 const THUMB := Vector3(-0.24, 0.28, -0.31)
 ## Part of the hand's roll the forearm takes (the cuff and the elbow share the rest).
 const FOREARM_ROLL := 0.7
+## How far a wrist bends: towards the palm or the back of the hand, and towards the thumb or the little
+## finger (both at once: an ellipse). FOREARM_TWIST: the palm turned up or down from thumb-up.
+const WRIST_FLEX := deg_to_rad(90.0)
+const WRIST_SIDE := deg_to_rad(35.0)
+const FOREARM_TWIST := deg_to_rad(80.0)
+## How far the supporting glove turns on a gun's handguard towards its forearm: vr_grips.json lays it
+## square across the barrel, which no arm reaches from behind the gun.
+const GRIP_TURN := deg_to_rad(25.0)
+## How far the shoulder moves (metres) to keep the wrist within its limits.
+const SHOULDER_GIVE := 0.07
 ## The arm grows at most this much to stay on the glove (longer arms than Snake's).
 const MAX_ARM_STRETCH := 1.45
-## The bottom of the watch's case from the left wrist (glove's axes): just behind the cuff's strap.
-const WATCH_SPOT := Vector3(0.031, -0.003, 0.091)
+## The bottom of the watch's case from the left wrist (glove's axes): over the cuff, close to the hand
+## (seen past a gun's handguard), just clear of the glove when the hand bends.
+const WATCH_SPOT := Vector3(0.030, 0.0, 0.045)
 const PRONE_SPEED := 3.5
 const FOOT_SPREAD := 0.115
 const ANKLE_HEIGHT := 0.071
@@ -53,6 +65,8 @@ var index := {}
 var standing_eyes := EYE_HEIGHT
 var measured := false
 var low_time := 0.0
+## On the cinema screen (vr_rig.gd): players sit down there, so a known height is not learned again.
+var cinema := false
 ## 0 on the feet .. 1 flat on the floor.
 var prone := 0.0
 ## Last solved pose in body metres (the tests and the vest read it).
@@ -110,8 +124,7 @@ func update(shown: bool, eyes: Transform3D, forward: Vector3, floor_y: float, st
 		gloves: Dictionary, world_scale: float, delta: float) -> void:
 	visible = shown
 	if not shown:
-		feet.clear()
-		last_hips = Vector3.INF
+		restart()
 		return
 	_measure(eyes, floor_y, stance, world_scale, delta)
 	var unit := world_scale * body_scale()
@@ -131,8 +144,13 @@ func update(shown: bool, eyes: Transform3D, forward: Vector3, floor_y: float, st
 		if glove != null: _solve_arm(side, to_body * (glove as Transform3D), delta)
 		else: _rest_arm(side, delta)
 
+## The next frame starts from its own stance and place.
+func restart() -> void:
+	feet.clear()
+	last_hips = Vector3.INF
+
 func _measure(eyes: Transform3D, floor_y: float, stance: int, world_scale: float, delta: float) -> void:
-	if stance != STAND: return
+	if stance != STAND or (cinema and measured): return
 	var height := clampf((eyes.origin.y - floor_y) / maxf(world_scale, 1e-3), MIN_EYES, MAX_EYES)
 	if not measured:
 		measured = true
@@ -351,13 +369,22 @@ func _solve_arm(side: String, glove: Transform3D, delta: float) -> void:
 	lower *= stretch
 	var pole := _elbow_pole(side, sign, shoulder, wrist, hand, upper, lower, delta)
 	var solved := bend(shoulder, wrist, upper, lower, pole)
-	var elbow: Vector3 = solved[0]
+	# The hand is where the player has it: past the wrist's limits the forearm moves, not the hand.
+	var elbow := wrist + hand * wrist_limit(hand.inverse() * (solved[0] as Vector3 - wrist).normalized()) * lower
+	for attempt in 4:
+		var local := torso.affine_inverse() * elbow
+		if local.y > 1.46 or absf(local.z) > 0.13 or local.x * sign > 0.19: break
+		local.x = 0.30 * sign
+		elbow = wrist + hand * wrist_limit(hand.inverse() * (torso * local - wrist).normalized()) * lower
+	var reach := elbow - shoulder
+	shoulder += reach.normalized() * clampf(reach.length() - upper, -SHOULDER_GIVE, SHOULDER_GIVE)
 	var out: Vector3 = solved[2]
 	# The hinge: the elbow pad is always on the outside of the bend.
 	var back := elbow_rest - (shoulder_rest + wrist_rest) * 0.5
 	var size := Vector3.ONE * stretch
+	var arm_size := Vector3.ONE * clampf(elbow.distance_to(shoulder) / shoulder_rest.distance_to(elbow_rest), 0.5, 2.0)
 	var arm_turn := (frame(elbow - shoulder, out) * frame(elbow_rest - shoulder_rest, back).inverse())
-	var fore_turn := (frame(solved[1] - elbow, out) * frame(wrist_rest - elbow_rest, back).inverse())
+	var fore_turn := (frame(wrist - elbow, out) * frame(wrist_rest - elbow_rest, back).inverse())
 	# The hand's roll about the forearm goes to the forearm, the elbow and the cuff.
 	var hand_turn := hand * _hand_rest(side).inverse()
 	var axis := (wrist_rest - elbow_rest).normalized()
@@ -372,42 +399,85 @@ func _solve_arm(side: String, glove: Transform3D, delta: float) -> void:
 	fore_turn = fore_turn * Basis(axis, roll * FOREARM_ROLL)
 	# The glove keeps its own size whatever the body's scale.
 	var hand_size := glove.basis.get_scale().x
-	_put("arm" + side, arm_turn.scaled(size), shoulder)
+	_put("arm" + side, arm_turn.scaled(arm_size), shoulder)
 	_put("fore" + side, fore_turn.scaled(size), elbow)
-	_put("elbow" + side, _between(arm_turn.scaled(size), fore_turn.scaled(size)), elbow)
+	_put("elbow" + side, _between(arm_turn.scaled(arm_size), fore_turn.scaled(size)), elbow)
 	_put("wrist" + side, _between(fore_turn.scaled(size), hand_turn.scaled(Vector3.ONE * hand_size)), wrist)
 	_put("hand" + side, hand_turn.scaled(Vector3.ONE * hand_size), wrist)
 	joints["shoulder" + side] = shoulder
 	joints["elbow" + side] = elbow
-	joints["wrist" + side] = solved[1]
+	joints["wrist" + side] = elbow + fore_turn * axis * lower
 	joints["stretch" + side] = stretch
 
-## Which way the elbow goes: down and a little out, drawn to where the hand points back to, away
-## from the chest and the floor.
+## The turn of a supporting glove (its visible frame in the origin's frame) about the line through its
+## palm, that spares the wrist: 0 while the forearm reaches it at ease.
+func grip_turn(side: String, glove: Transform3D) -> float:
+	if not visible or not joints.has("shoulder" + side): return 0.0
+	# The elbow at ease hangs under the shoulder.
+	var elbow: Vector3 = joints["shoulder" + side] + Vector3.DOWN * 0.25
+	var back := glove.basis.orthonormalized().inverse() * (transform * elbow - glove * GLOVE_WRIST).normalized()
+	var aside := atan2(back.y, back.z)
+	return -signf(aside) * clampf(absf(aside) - WRIST_SIDE * 0.5, 0.0, GRIP_TURN)
+
+## The bend of a wrist, from the direction of its forearm in the glove's axes: x = towards the palm or
+## the back of the hand, y = towards the thumb or the little finger (radians).
+static func wrist_bend(back: Vector3) -> Vector2:
+	return Vector2(atan2(back.x, back.z), asin(clampf(back.y, -1.0, 1.0)))
+
+## The nearest direction (glove's axes) a forearm can have.
+static func wrist_limit(back: Vector3) -> Vector3:
+	var at := wrist_bend(back)
+	var over := Vector2(at.x / WRIST_FLEX, at.y / WRIST_SIDE).length()
+	if over <= 1.0: return back
+	at /= over
+	return Vector3(sin(at.x) * cos(at.y), sin(at.y), cos(at.x) * cos(at.y))
+
+## Which way the elbow goes: of the places it can have between the shoulder and the hand, the one
+## with the least strain. The hand decides most of it, as on a real arm: only a few elbows leave
+## the wrist and the forearm at ease.
 func _elbow_pole(side: String, sign: float, shoulder: Vector3, wrist: Vector3, hand: Basis, upper: float, lower: float, delta: float) -> Vector3:
 	var flat := smooth(prone)
 	var level := torso.basis
 	if flat > 0.0: level = Basis.looking_at(-Vector3(torso.basis.z.x, 0, torso.basis.z.z).normalized() if absf(torso.basis.z.y) < 0.95 else Vector3(torso.basis.y.x, 0, torso.basis.y.z).normalized(), Vector3.UP)
 	var right := level.x * sign
-	var pole := Vector3.DOWN * lerpf(1.0, 0.35, flat) + right * lerpf(0.40, 1.1, flat) + level.z * 0.30
-	# Straight behind the hand is where the forearm is most at ease; the thumb side is never the elbow's.
-	var behind := wrist + hand.z * lower - shoulder
+	# At rest: down and a little out.
+	var ease := (Vector3.DOWN * lerpf(1.0, 0.35, flat) + right * lerpf(0.40, 1.1, flat) + level.z * 0.30).normalized()
+	var last: Vector3 = poles.get(side, Vector3.ZERO)
 	var along := (wrist - shoulder).normalized()
-	behind -= along * behind.dot(along)
-	pole += behind / maxf(upper, 0.01) * 0.9 - hand.y * 0.35
-	for attempt in 8:
+	var first := along.cross(ease if along.cross(ease).length_squared() > 1e-4 else level.z).normalized().cross(along)
+	var into := hand.inverse()
+	var trunk := torso.affine_inverse()
+	var best := INF
+	var angle := 0.0
+	var step := TAU / 16.0
+	for attempt in 22:
+		# Sixteen places around the arm, then closer and closer to the best one.
+		var turn := step * attempt
+		if attempt >= 16:
+			if attempt % 2 == 0: step *= 0.5
+			turn = angle + (step if attempt % 2 == 0 else -step)
+		var pole := first.rotated(along, turn)
 		var elbow: Vector3 = bend(shoulder, wrist, upper, lower, pole)[0]
-		var local := torso.affine_inverse() * elbow
-		var fix := Vector3.ZERO
-		# The trunk, about 19 cm to each side and 13 deep.
-		if local.y < 1.46 and local.x * sign < 0.225 and absf(local.z) < 0.16: fix += right * 0.6
-		if elbow.y < 0.055: fix += Vector3.UP * 0.8 + right * 0.4
-		if fix == Vector3.ZERO: break
-		pole += fix
-	pole = pole.normalized()
+		var back := (elbow - wrist).normalized()
+		var bent := wrist_bend(into * back)
+		var strain := Vector2(bent.x / WRIST_FLEX, bent.y / WRIST_SIDE).length()
+		var cost := strain * strain + 6.0 * maxf(strain - 0.9, 0.0)
+		# Thumb-up is the forearm's middle: the thumb away from the point of the elbow.
+		var thumb := hand.y - back * hand.y.dot(back)
+		var twist := absf((-pole).signed_angle_to(thumb, back)) if thumb.length_squared() > 1e-4 else 0.0
+		cost += 0.25 * twist * twist + 4.0 * maxf(twist - FOREARM_TWIST, 0.0)
+		cost += 0.7 * (1.0 - pole.dot(ease))
+		if last != Vector3.ZERO: cost += 0.35 * (1.0 - pole.dot(last))
+		# The trunk, about 19 cm to each side and 13 deep, and the floor.
+		var local := trunk * elbow
+		if local.y < 1.46 and absf(local.z) < 0.16: cost += 40.0 * maxf(0.225 - local.x * sign, 0.0)
+		cost += 60.0 * maxf(0.055 - elbow.y, 0.0)
+		if cost < best:
+			best = cost
+			angle = turn
+	var pole := first.rotated(along, angle)
 	# No jumps: the elbow swings to its new side.
-	var last: Vector3 = poles.get(side, pole)
-	if last.dot(pole) > -0.99: pole = last.slerp(pole, 1.0 - exp(-40.0 * delta)).normalized()
+	if last != Vector3.ZERO and last.dot(pole) > -0.99: pole = last.slerp(pole, 1.0 - exp(-25.0 * delta)).normalized()
 	poles[side] = pole
 	return pole
 
@@ -428,9 +498,9 @@ func _rest_arm(side: String, delta: float) -> void:
 func vest_frame() -> Transform3D:
 	return transform * torso * Transform3D(Basis.from_scale(Vector3(1.0, 1.0, 1.17)), Vector3(0.0, 0.96, -0.006))
 
-## The watch on the left sleeve (origin's frame), its case on the palm side as on the bare glove:
+## The watch over the left sleeve's cuff (origin's frame), its case on the palm side as on the bare glove:
 ## X towards the fingers, Y out of the arm, Z away from the thumb (vr_watch.gd). It goes with the
-## forearm, not with the cuff, and has the sleeve's size.
+## forearm, as the cuff does under it, and has the sleeve's size.
 func watch_frame() -> Transform3D:
 	var hand := _hand_rest("L")
 	var place := Transform3D(Basis(-hand.z, hand.x, -hand.y), _at("handL") + hand * WATCH_SPOT)

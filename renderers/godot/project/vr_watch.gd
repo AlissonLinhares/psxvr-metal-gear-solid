@@ -16,6 +16,12 @@ extends Node3D
 ## z away from the thumb) and MGS_VR_WATCH_TILT (degrees about the forearm).
 ## MGS_VR_WATCH=0 turns it off.
 
+## While the watch's hand supports a gun (body on only), two adjustments, each with its own switch:
+## the display's content turns towards the player's own up...
+static var turn_content := true
+## ...and with TURNED_GUNS, whose support pose shows the watch edge-on, the watch slides round the wrist.
+static var turn_on_wrist := true
+
 const VrItems = preload("res://vr_items.gd")
 const VrPerf = preload("res://vr_perf.gd")
 const MODEL := "watch"
@@ -34,10 +40,30 @@ const WRIST_HALF := 0.024  # wrist half thickness under the case: the strap's wr
 # Default placement (watch frame): the case's finger-side edge sits a few mm short of the
 # glove cuff (Wrist_L origin, the glove has no forearm), strap centred on the glove's wrist.
 const DEFAULT_OFFSET := Vector3(-0.035, 0.0, 0.0025)
-# The sleeve is thicker than the bare wrist: there the strap goes this much deeper round it. The
-# steel buckle (BUCKLE_DEPTH under the case) only moves with it and keeps its shape.
-const SLEEVE_STRAP := 1.28
-const BUCKLE_DEPTH := 0.053
+# The strap closed round the sleeve's cuff (vr_body.glb), which is thicker than the bare wrist and
+# not round: millimetres that it moves out from its own middle (STRAP_MIDDLE, y and z), every 15
+# degrees round the arm from the case towards 6 o'clock, to lie about 1 mm off the cuff, whose
+# middle is CUFF_MIDDLE. Its ends stay in the case (STRAP_HINGE to STRAP_FREE, degrees); from there it
+# turns in under the case (STRAP_TUCK) and is straight again at 3 and 9 o'clock.
+const STRAP_MIDDLE := Vector2(-0.024, 0.0)
+const CUFF_MIDDLE := Vector2(-0.033, 0.0)
+const CUFF_ROOM: Array[float] = [0.0, 0.0, 0.0, -3.4, -3.6, -0.5, 0.3, 1.1, 3.0, 5.2, 6.3, 7.0,
+	2.2, 2.5, 3.7, 3.3, 2.0, 0.2, -0.7, -1.6, -5.4, -5.4, 0.0, 0.0]
+## The second place round the cuff: degrees about the forearm (negative: towards the thumb), how much
+## further out the case sits there, the strap for it, and how long the slide takes (seconds).
+const TURNED_GUNS := ["weapon/nikita", "weapon/socom"]
+const TURNED_ANGLE := -60.0
+const TURNED_LIFT := 0.0015
+const TURNED_ROOM: Array[float] = [0.0, 0.0, 0.0, -6.9, -7.6, -4.9, -1.5, 0.9, 4.6, 7.6, 9.6, 10.8,
+	5.9, 5.6, 5.4, 2.8, -0.9, -3.7, -4.5, -3.9, -4.4, -3.8, 0.0, 0.0]
+const SLIDE_TIME := 0.25
+## The most that the display's content turns, the change that it ignores (degrees) and its smoothing.
+const CONTENT_TURN := 30.0
+const CONTENT_DEAD_ZONE := 5.0
+const CONTENT_SPEED := 8.0
+const STRAP_HINGE := 50.0
+const STRAP_FREE := 62.0
+const STRAP_TUCK := 12.0
 
 var layer := 1
 var display := Display.new()
@@ -50,7 +76,18 @@ var brightness := 0.0
 var _redraw_wait := 0.0
 ## Its place on the bare glove (no body): the transform setup() gave it.
 var glove_place := Transform3D.IDENTITY
-var strap_depth := 1.0
+## The strap's shape now: OWN (bare glove), CUFF or TURNED (round the cuff, in the second place).
+enum {OWN, CUFF, TURNED}
+var strap_shape := OWN
+## Strap part -> its mesh in each shape; the buckle's place with each.
+var strap_shapes := {}
+var buckle: MeshInstance3D
+var buckle_places: Array[Transform3D] = []
+## The gun that the watch's hand supports (vr_grips.json key), "" when none.
+var supported_gun := ""
+## 0 in the first place on the sleeve, 1 in the second.
+var slide := 0.0
+var _content_goal := 0.0
 
 static func enabled() -> bool:
 	return OS.get_environment("MGS_VR_WATCH") != "0"
@@ -84,25 +121,110 @@ func setup(render_layer: int, hand: Node3D, viewer: Node3D) -> String:
 	_build_model()
 	return ""
 
-## With Snake's body (vr_body.gd) the watch is worn on the sleeve, behind the cuff, which covers the
+## With Snake's body (vr_body.gd) the watch is worn over the left sleeve's cuff, which covers the
 ## glove's wrist. `place`: the case's global transform there; the owner's own offset and tilt still apply.
-func wear_on_sleeve(place: Transform3D) -> void:
+## `gun`: the one that this hand supports (vr_grips.json key).
+func wear_on_sleeve(place: Transform3D, gun := "", delta := 0.0) -> void:
+	supported_gun = gun
+	slide = move_toward(slide, 1.0 if turn_on_wrist and gun in TURNED_GUNS else 0.0, delta / SLIDE_TIME)
+	# The glove's wrist bone moves its attachment later in the frame: the watch must not go with it.
+	top_level = true
 	var tilt := deg_to_rad(OS.get_environment("MGS_VR_WATCH_TILT").to_float())
-	global_transform = place * Transform3D(Basis(Vector3.RIGHT, tilt), offset_from_environment() - DEFAULT_OFFSET)
-	_fit_strap(SLEEVE_STRAP)
+	global_transform = place * round_wrist(smoothstep(0.0, 1.0, slide)) * Transform3D(Basis(Vector3.RIGHT, tilt), offset_from_environment() - DEFAULT_OFFSET)
+	_fit_strap(TURNED if slide > 0.5 else CUFF)
+
+## The way to the second place (watch frame), `part` 0 to 1: about the cuff's middle.
+static func round_wrist(part: float) -> Transform3D:
+	var middle := Vector3(0, CUFF_MIDDLE.x, CUFF_MIDDLE.y)
+	var turn := Basis(Vector3.RIGHT, deg_to_rad(TURNED_ANGLE) * part)
+	return Transform3D(turn, middle + turn * (Vector3(0, TURNED_LIFT * part, 0) - middle))
 
 func wear_on_glove() -> void:
+	supported_gun = ""
+	slide = 0.0
+	top_level = false
 	transform = glove_place
-	_fit_strap(1.0)
+	_fit_strap(OWN)
 
-func _fit_strap(depth: float) -> void:
-	if strap_depth == depth: return
-	strap_depth = depth
+## The strap's shapes are made at load: this only swaps them.
+func _fit_strap(shape: int) -> void:
+	if strap_shape == shape: return
+	strap_shape = shape
+	for part: MeshInstance3D in strap_shapes: part.mesh = strap_shapes[part][shape]
+	if buckle != null: buckle.transform = buckle_places[shape]
+
+## A point of the strap's own shape (model frame), with the strap closed round the cuff, in either place.
+static func on_cuff(point: Vector3, turned := false) -> Vector3:
+	var rooms := TURNED_ROOM if turned else CUFF_ROOM
+	var middle := CUFF_MIDDLE - Vector2(TURNED_LIFT if turned else 0.0, 0.0)
+	var from := Vector2(point.y, point.z) - STRAP_MIDDLE
+	var angle := rad_to_deg(from.angle())
+	var step := fposmod(angle, 360.0) / 15.0
+	var at := floori(step)
+	var room := cubic_interpolate(rooms[at % 24], rooms[(at + 1) % 24], rooms[(at + 23) % 24], rooms[(at + 2) % 24], step - at)
+	var tuck := -signf(angle) * STRAP_TUCK * (1.0 - smoothstep(57.0, 90.0, absf(angle)))
+	var to := middle + from.normalized().rotated(deg_to_rad(tuck)) * (from.length() + room * 0.001)
+	var free := smoothstep(STRAP_HINGE, STRAP_FREE, absf(angle))
+	return point.lerp(Vector3(point.x, to.x, to.y), free)
+
+func _shape_strap(model: Node3D) -> void:
 	for part in ["StrapHoles", "StrapBuckle", "Keepers"]:
-		var strap := find_child(part, true, false) as Node3D
-		if strap != null: strap.scale.y = depth
-	var buckle := find_child("Buckle", true, false) as Node3D
-	if buckle != null: buckle.position.y = -BUCKLE_DEPTH * (depth - 1.0)
+		var view := model.find_child(part, true, false) as MeshInstance3D
+		if view == null: continue
+		strap_shapes[view] = [view.mesh, _shaped(view.mesh, false), _shaped(view.mesh, true)]
+	# The steel buckle keeps its shape and lies on the strap where that went.
+	buckle = model.find_child("Buckle", true, false) as MeshInstance3D
+	if buckle == null: return
+	var middle := buckle.transform * buckle.mesh.get_aabb().get_center()
+	buckle_places = [buckle.transform]
+	for turned in [false, true]:
+		var side := on_cuff(middle + Vector3(0, 0, 0.004), turned) - on_cuff(middle - Vector3(0, 0, 0.004), turned)
+		var turn := Basis(Vector3.RIGHT, Vector3.BACK.signed_angle_to(side, Vector3.RIGHT))
+		buckle_places.append(Transform3D(turn, on_cuff(middle, turned) - turn * middle) * buckle_places[OWN])
+
+## A strap part's mesh closed round the cuff.
+static func _shaped(mesh: Mesh, turned: bool) -> ArrayMesh:
+	var arrays := mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	for i in points.size():
+		var across := normals[i].cross(Vector3.RIGHT if absf(normals[i].x) < 0.9 else Vector3.UP).normalized() * 0.0002
+		var along := normals[i].cross(across)
+		var point := on_cuff(points[i], turned)
+		var normal := (on_cuff(points[i] + across, turned) - point).cross(on_cuff(points[i] + along, turned) - point).normalized()
+		normals[i] = normal if normal.dot(normals[i]) > 0.0 else -normal
+		points[i] = point
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	var shaped := ArrayMesh.new()
+	shaped.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	shaped.surface_set_material(0, mesh.surface_get_material(0))
+	return shaped
+
+## How far (radians, clockwise on the display) the content turns to stand upright for the player.
+## Seen at a slant the display is sheared: halfway between its upright and its level lines.
+func upright_turn() -> float:
+	if head == null: return 0.0
+	var into := global_transform.basis.orthonormalized().inverse()
+	var sight := into * (head.global_position - global_position).normalized()
+	var up := into * head.global_basis.y.normalized()
+	var right := up.cross(sight).normalized()
+	up = sight.cross(right)
+	# On the display: x to 3 o'clock, y (the watch's z) to 6 o'clock.
+	var upright := Vector2(-right.z, right.x)
+	if upright.dot(Vector2(up.x, up.z)) < 0.0: upright = -upright
+	var level := Vector2(-up.z, up.x)
+	if level.dot(Vector2(right.x, right.z)) < 0.0: level = -level
+	return Vector2.UP.angle_to((upright.normalized() + level.normalized().rotated(-PI * 0.5)).normalized())
+
+func _turn_content(delta: float) -> void:
+	if not turn_content or supported_gun.is_empty(): _content_goal = 0.0
+	else:
+		var limit := deg_to_rad(CONTENT_TURN)
+		var turn := clampf(upright_turn(), -limit, limit)
+		if absf(turn - _content_goal) > deg_to_rad(CONTENT_DEAD_ZONE): _content_goal = turn
+	display.turn = lerpf(display.turn, _content_goal, 1.0 - exp(-CONTENT_SPEED * delta))
+	if absf(display.turn - _content_goal) < 0.002: display.turn = _content_goal
 
 func set_refresh_rate(rate: float) -> void:
 	if rate > 1.0: refresh_rate = rate
@@ -129,6 +251,7 @@ func _process_watch(delta: float) -> void:
 	display.fps = Engine.get_frames_per_second()
 	display.target_fps = refresh_rate
 	display.advance(delta)
+	_turn_content(delta)
 	# The panel redraws at 30 Hz while looked at and 4 Hz otherwise.
 	_redraw_wait -= delta
 	if _redraw_wait <= 0.0:
@@ -185,6 +308,7 @@ func _build_model() -> void:
 		model = Node3D.new()
 	model.name = "Model"
 	add_child(model)
+	_shape_strap(model)
 	var screen := model.find_child("Screen", true, false) as MeshInstance3D
 	if screen == null:
 		# Fallback: a bare quad where the model's display would be.
@@ -237,6 +361,8 @@ class Display extends Control:
 	var clock := 0.0
 	var pulse_phase := 0.0
 	var damage_flash := 0.0
+	## The content's turn on the glass (radians, clockwise).
+	var turn := 0.0
 
 	func set_bars(bars: Array, hud_on: bool) -> void:
 		hud = hud_on
@@ -266,11 +392,24 @@ class Display extends Control:
 	# cut by CUT px: nothing is drawn where x + y < CUT from any corner.
 	const CUT := 74.0
 	const MARGIN := 16.0
+	## The outline of everything drawn below, in the same pixels.
+	const CONTENT: Array[Vector2] = [Vector2(58, 20), Vector2(420, 34), Vector2(444, 72), Vector2(444, 246), Vector2(416, 318),
+		Vector2(310, 356), Vector2(150, 356), Vector2(44, 318), Vector2(16, 246), Vector2(16, 104)]
+
+	## The content's size that keeps all of it on the octagonal glass when it is turned.
+	static func fit(angle: float) -> float:
+		var half := Vector2(DISPLAY_SIZE) * 0.5
+		var over := 1.0
+		for corner in CONTENT:
+			var at := (corner - half).rotated(angle).abs()
+			over = maxf(over, maxf(maxf(at.x / half.x, at.y / half.y), (at.x + at.y) / (half.x + half.y - CUT)))
+		return 1.0 / over
 
 	func _draw() -> void:
 		var w := size.x
 		draw_rect(Rect2(Vector2.ZERO, size), BACK)
 		for y in range(0, int(size.y), 3): draw_line(Vector2(0, y), Vector2(w, y), Color(0.035, 0.065, 0.058), 1.0)
+		if turn != 0.0: draw_set_transform_matrix(Transform2D(turn, Vector2.ONE * fit(turn), 0.0, size * 0.5) * Transform2D(0.0, -size * 0.5))
 		var dim := not hud
 		_draw_header(w)
 		var life_color := _life_color(life.get("ratio", 1.0))

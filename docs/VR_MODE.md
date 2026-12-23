@@ -31,10 +31,15 @@ Godot owns the OpenXR session.
 - **Snake's body.** Launcher VR tab, *Snake's body* (`MGS_VR_BODY`, on by default); off leaves only
   the gloves. `vr_body.gd` poses `vr_models/body/vr_body.glb` every frame from the headset, the
   visible gloves, Snake's stance and his floor. It is fitted to the player's own standing eye height
-  (1.42 to 2.05 m above the floor, learned while Snake stands), the arms reach the gloves by IK and
-  never move them, and the feet stay planted and step as the hips leave them. Hidden in menus,
-  scenes and the torture; no legs on the escape jeep or in a cardboard box. The headset alone sees
-  it. Tests: `tests/vr_body_test.gd`, `tests/vr_body_rig_test.gd`.
+  (1.42 to 2.05 m above the floor, learned while Snake stands), the arms reach the gloves by IK,
+  and the feet stay planted and step as the hips leave them. Wrists keep to human angles: the forearm
+  and the shoulder give way, and the glove supporting a two-handed gun turns up to 25 degrees on it.
+  The watch is worn over the left sleeve's cuff. While that hand supports a gun, its display turns
+  towards the player's upright (`turn_content`), and with the Nikita and the SOCOM the watch slides
+  round the wrist to face the eyes (`turn_on_wrist`; both switches in `vr_watch.gd`).
+  On the cinema screen (menus, Codec, cutscenes) the
+  body stands on the player's own floor. Hidden in the torture; no legs on the escape jeep or in a
+  cardboard box. The headset alone sees it. Tests: `tests/vr_body_test.gd`, `tests/vr_body_rig_test.gd`.
 - **Guns.** SOCOM and FA-MAS use the godot-nxr Glock 17 and M4A1 models (`vr_guns.gd`,
   `vr_guns_LICENSE.md`), seated on the grip pose with their own magazine well and slide.
 - **Grenades.** Hold the grenade in the right hand; pinch the ring with the left hand (grip or

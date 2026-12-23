@@ -428,8 +428,7 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 	recorder = VrRecorder.new()
 	add_child(recorder)
 	recorder.setup(viewport.world_3d)
-	theater_environment.background_mode = Environment.BG_COLOR
-	theater_environment.background_color = Color(0.02, 0.02, 0.025)
+	build_theater()
 	scene_view.camera.cull_mask &= ~VR_LAYER
 	scene_view.metadata_camera.cull_mask &= ~VR_LAYER
 	if interface.has_signal("pose_recentered"): interface.pose_recentered.connect(recenter)
@@ -1088,7 +1087,7 @@ func _process_rig(delta: float) -> void:
 	screen.visible = show_screen
 	_place_held(gameplay and not theater)
 	t = Time.get_ticks_usec()
-	_update_body(gameplay and not theater and not torture_active, delta)
+	_update_body(not torture_active, delta, theater)
 	VrPerf.add("body", t)
 	if screen.visible:
 		var facing_basis := Basis(Vector3.UP, screen_yaw)
@@ -1097,6 +1096,15 @@ func _process_rig(delta: float) -> void:
 		t = Time.get_ticks_usec()
 		recorder.update(delta, head, interface, up)
 		VrPerf.add("recorder", t)
+
+## The cinema's dark room. It has no lamps: a soft light like the screen's keeps the gloves and the
+## body from being black shapes (the screen itself is unshaded).
+func build_theater() -> void:
+	theater_environment.background_mode = Environment.BG_COLOR
+	theater_environment.background_color = Color(0.02, 0.02, 0.025)
+	theater_environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	theater_environment.ambient_light_color = Color(0.80, 0.88, 1.0)
+	theater_environment.ambient_light_energy = 1.0
 
 ## Snake's floor in the tracking space (origin's frame): the view is lowered under a standing player
 ## by Snake's stance (as in exchange) and by the launcher's height adjustment.
@@ -1116,25 +1124,42 @@ func build_body() -> void:
 	body.free()
 	body = null
 
-## Snake's body, after the head and both gloves have their place for this frame.
-func _update_body(shown: bool, delta: float) -> void:
+## The gun that the watch's hand supports (vr_grips.json key), "" when none.
+func _watch_gun() -> String:
+	if weapon_handler == null or not weapon_handler.support or weapon_handler.off_side() != "left" or not left_hand.claimed: return ""
+	return weapon_handler.settings.get("grips", "")
+
+## Snake's body, after the head and both gloves have their place for this frame. `cinema`: menus,
+## Codec and cutscenes on the virtual screen. The player stands there on their own floor, whatever
+## Snake does in the scene.
+func _update_body(shown: bool, delta: float, cinema := false) -> void:
 	if body == null: return
+	# A cut, not a movement: the feet and the stance start over.
+	if cinema != body.cinema: body.restart()
+	body.cinema = cinema
 	var gloves := {}
+	var to_origin := origin.global_transform.affine_inverse()
+	# The glove on a gun's handguard turns a little towards its arm.
+	if shown and weapon_handler != null and weapon_handler.support:
+		var helper := left_hand if weapon_handler.off_side() == "left" else right_hand
+		if helper.visible and helper.claimed: helper.turn_on_grip(body.grip_turn("L" if helper == left_hand else "R", to_origin * helper.visible_frame()))
 	for pair in [["left", left_hand], ["right", right_hand]]:
-		var hand: Node3D = pair[1]
-		if hand.visible: gloves[pair[0]] = origin.global_transform.affine_inverse() * hand.global_transform
-	var aboard := (native_flags & VIEW_M60_GUNNER) != 0
-	var stance: int = 0 if aboard else inventory.stance
-	body.update(shown, head.transform, -inventory._yaw_frame().basis.z, body_floor(stance, standing_height, height_offset),
+		var hand: VrHand = pair[1]
+		if hand.visible: gloves[pair[0]] = to_origin * hand.visible_frame()
+	var aboard := not cinema and (native_flags & VIEW_M60_GUNNER) != 0
+	var stance: int = 0 if aboard or cinema else inventory.stance
+	var floor_y := 0.0 if cinema else body_floor(stance, standing_height, height_offset)
+	body.update(shown, head.transform, -inventory._yaw_frame().basis.z, floor_y,
 		stance, gloves, origin.world_scale, delta)
 	if watch != null:
-		if shown and left_hand.visible: watch.wear_on_sleeve(origin.global_transform * body.watch_frame())
+		if shown and left_hand.visible: watch.wear_on_sleeve(origin.global_transform * body.watch_frame(), _watch_gun(), delta)
 		else: watch.wear_on_glove()
 	if not shown: return
 	body.set_cloak(inventory.cloaked(), delta)
 	# The jeep's bed and a cardboard box have no room for the legs.
-	body.show_legs(not aboard and not VrInventory.BOXES.any(inventory.item_on))
-	body.wear_vest(inventory.armor_worn)
+	body.show_legs(cinema or (not aboard and not VrInventory.BOXES.any(inventory.item_on)))
+	# The inventory hides the vest with everything else it shows on the cinema screen.
+	body.wear_vest(inventory.armor_worn and not cinema)
 	if inventory.armor_worn and inventory.armor_view != null:
 		inventory.armor_view.global_transform = origin.global_transform * body.vest_frame()
 

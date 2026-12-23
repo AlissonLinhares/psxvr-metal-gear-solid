@@ -177,6 +177,26 @@ func rest_global() -> Transform3D:
 	var parent := get_parent_node_3d()
 	return parent.global_transform * rest_local() if parent != null else rest_local()
 
+## Where the visible hand points (global): the node's frame turned by the wrist bone. The poses at a
+## rifle's handguard, bolt or magazine turn that bone by up to 90 degrees, and the forearm must follow.
+func visible_frame() -> Transform3D:
+	var wrist := skeleton.find_bone("Wrist_R" if hand_side == "right" else "Wrist_L") if skeleton != null else -1
+	if wrist < 0: return global_transform
+	var model := skeleton.transform
+	var node: Node = skeleton.get_parent()
+	while node != self and node is Node3D:
+		model = (node as Node3D).transform * model
+		node = node.get_parent()
+	return global_transform * (model * skeleton.get_bone_global_pose(wrist) * skeleton.get_bone_global_rest(wrist).affine_inverse() * model.affine_inverse())
+
+## Turns the glove where it holds something, about the line through its palm. hold_fingers() puts it
+## back every frame.
+func turn_on_grip(angle: float) -> void:
+	var at := visible_frame()
+	var axis := at.basis.x.normalized()
+	var palm := at * (rest.affine_inverse() * palm_in_controller)
+	global_transform = Transform3D(Basis.IDENTITY, palm) * Transform3D(Basis(axis, angle), Vector3.ZERO) * Transform3D(Basis.IDENTITY, -palm) * global_transform
+
 func begin_frame() -> void:
 	claimed = false
 

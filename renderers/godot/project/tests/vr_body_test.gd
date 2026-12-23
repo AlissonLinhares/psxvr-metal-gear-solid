@@ -194,6 +194,9 @@ func test_elbows() -> void:
 				inside += 1
 			var wrist: Vector3 = gloves["right" if side == "R" else "left"].transform * VrBody.GLOVE_WRIST
 			if joint("wrist" + side).distance_to(wrist) < 0.005: reaches += 1
+			var back := (gloves["right" if side == "R" else "left"].transform as Transform3D).basis.orthonormalized().inverse() * (joint("elbow" + side) - wrist).normalized()
+			var bent := VrBody.wrist_bend(back)
+			check(Vector2(bent.x / VrBody.WRIST_FLEX, bent.y / VrBody.WRIST_SIDE).length() < 1.01, "Wrist %s bends %.0f and %.0f degrees" % [side, rad_to_deg(bent.x), rad_to_deg(bent.y)])
 			check(joint("elbow" + side).y > 0.03, "Elbow %s in the floor" % side)
 	check(inside == 0, "%d of 800 elbows went into the chest" % inside)
 	check(reaches == 800, "Only %d of 800 arms reached their glove" % reaches)

@@ -74,6 +74,35 @@ func run() -> void:
 	for frame in 30: watch._process(1.0 / 90.0)
 	check(watch.brightness > 0.0, "Watch never lit")
 
+	# The content turned on the glass: all of it stays on the octagon, and it is not shrunk when straight.
+	var glass := Vector2(Watch.DISPLAY_SIZE) * 0.5
+	check(Watch.Display.fit(0.0) == 1.0, "The straight content is shrunk")
+	for degrees in range(-int(Watch.CONTENT_TURN), int(Watch.CONTENT_TURN) + 1, 5):
+		var size: float = Watch.Display.fit(deg_to_rad(degrees))
+		check(size > 0.7, "Content turned %d degrees shrinks to %.2f" % [degrees, size])
+		for corner: Vector2 in Watch.Display.CONTENT:
+			var at := ((corner - glass).rotated(deg_to_rad(degrees)) * size).abs()
+			check(at.x < glass.x + 0.1 and at.y < glass.y + 0.1 and at.x + at.y < glass.x + glass.y - Watch.Display.CUT + 0.1, "Content cut at %s, turned %d degrees" % [corner, degrees])
+	# Only with a gun in that hand and its switch on; upright for the player, never past the limit, and back.
+	var limit := deg_to_rad(Watch.CONTENT_TURN)
+	watch.transform = Transform3D.IDENTITY
+	head.transform = Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3(0, 0.4, 0))
+	var settle := func(roll: float, gun: String) -> float:
+		watch.transform.basis = Basis(Vector3.UP, roll)
+		watch.supported_gun = gun
+		for frame in 180: watch._process(1.0 / 90.0)
+		return watch.display.turn
+	check(absf(settle.call(0.0, "weapon/famas")) < 0.01, "An upright watch turns its content")
+	check(absf(float(settle.call(0.35, "weapon/famas")) - 0.35) < 0.01, "A watch rolled 20 degrees shows its content at %.2f" % display.turn)
+	settle.call(0.35 + deg_to_rad(3.0), "weapon/famas")
+	check(absf(display.turn - 0.35) < 0.01, "The content trembles with the hand")
+	check(is_equal_approx(settle.call(1.2, "weapon/famas"), limit), "The content turned past its limit: %.2f" % display.turn)
+	check(is_equal_approx(settle.call(-1.2, "weapon/famas"), -limit), "The content turned past its limit: %.2f" % display.turn)
+	check(settle.call(-1.2, "") == 0.0, "The content stays turned without a gun")
+	Watch.turn_content = false
+	check(settle.call(1.2, "weapon/famas") == 0.0, "The content turns with its switch off")
+	Watch.turn_content = true
+
 	hand.free()
 	head.free()
 	print("PASS: vr_watch_test" if failures == 0 else "TEST failures=%d" % failures)
