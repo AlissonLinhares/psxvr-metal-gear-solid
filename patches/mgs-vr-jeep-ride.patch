@@ -1,0 +1,91 @@
+diff --git a/source/overlays/s19a/props_snake.c b/source/overlays/s19a/props_snake.c
+--- a/source/overlays/s19a/props_snake.c
++++ b/source/overlays/s19a/props_snake.c
+@@ -2,6 +2,7 @@
+ #ifdef MGS_NATIVE
+ #include "mgs_vr.h"
+ #include "mgs_vr_m60.h"
++#include "mgs_vr_ride.h"
+ 
+ /* chara/snake/vr_m60.c */
+ int  MgsVrM60TakeShots(void);
+@@ -12,6 +13,8 @@
+  * fires the M60 held in the hands. Its rounds leave along the M60's barrel as this gun's own
+  * bullets (same damage: the drums, the gate, the guards). The stick does not swing the
+  * gunner round: the player turns with the headset. Returns 1 in VR.
++ * The headset sits on the jeep itself (mgs_vr_ride.h), not on Snake's body: hits and bumps throw
++ * his aim, and his body with it, about at random.
+  */
+ static int GarageVrM60(GarageSnake *work)
+ {
+@@ -21,6 +24,13 @@
+     if (!MgsVrEnabled())
+         return 0;
+     MgsVrM60MarkGunner(GV_Time, 0);
++    {
++        static const int scroll[3] = {0, 0, 0}; /* the jeep drives through a standing garage */
++
++        MgsVrRideUpdate(GV_Time, work->root_matrix->m, work->root_matrix->t, work->root_control->rot.vy,
++                        MGS_VR_RIDE_KEEP, work->field_928 == 0 && work->field_940 == 0 && work->field_950 == 0,
++                        work->body.objs->objs[6].world.t[1], scroll);
++    }
+     shots = MgsVrM60TakeShots();
+     if (work->field_950 != 0 || GM_GameOverTimer != 0)
+         return 1;
+@@ -199,6 +209,9 @@
+     GM_PlayerBody = &work->body;
+     GM_PlayerControl = control;
+     work->health = GM_Vitality;
++#ifdef MGS_NATIVE
++    MgsVrRideReset();
++#endif
+     return 0;
+ }
+ 
+diff --git a/source/overlays/s19b/takabe/jeep_sne/jeep_sne.c b/source/overlays/s19b/takabe/jeep_sne/jeep_sne.c
+--- a/source/overlays/s19b/takabe/jeep_sne/jeep_sne.c
++++ b/source/overlays/s19b/takabe/jeep_sne/jeep_sne.c
+@@ -94,6 +94,7 @@
+ #ifdef MGS_NATIVE
+ #include "mgs_vr.h"
+ #include "mgs_vr_m60.h"
++#include "mgs_vr_ride.h"
+ 
+ /* chara/snake/vr_m60.c */
+ int  MgsVrM60TakeShots(void);
+@@ -106,6 +107,9 @@
+  * fires the M60 held in the hands. Its rounds leave along the M60's barrel as this gun's own
+  * jeep bullets (same damage: Liquid's jeep, the soldiers, the drums). The stick does not
+  * swing the gunner round: the player turns with the headset. Returns 1 in VR.
++ *
++ * The headset sits on the jeep itself (mgs_vr_ride.h), not on Snake's body: hits and bumps throw
++ * his aim, and his body with it, about at random. The intro places him facing back (0x20000).
+  */
+ static int EscapeVrM60(Work *work)
+ {
+@@ -115,6 +119,17 @@
+     if (!MgsVrEnabled())
+         return 0;
+     MgsVrM60MarkGunner(GV_Time, 1);
++    {
++        /* The road moves past the jeep, this frame's step is already taken (jeep_srl.c). */
++        int scroll[3] = {Takabe_JeepSystem.pos.vx, Takabe_JeepSystem.pos.vy, Takabe_JeepSystem.pos.vz};
++        int turn = Takabe_JeepSystem.field_4C & 0x10000   ? MGS_VR_RIDE_AHEAD
++                   : Takabe_JeepSystem.field_4C & 0x20000 ? MGS_VR_RIDE_BACK
++                                                          : MGS_VR_RIDE_KEEP;
++
++        MgsVrRideUpdate(GV_Time, work->root_mat->m, work->root_mat->t, work->root_ctrl->rot.vy, turn,
++                        work->field_928 == 0 && work->field_940 == 0 && work->field_950 == 0,
++                        work->body.objs->objs[6].world.t[1], scroll);
++    }
+     shots = MgsVrM60TakeShots();
+     if (work->field_950 != 0 || GM_GameOverTimer != 0)
+         return 1;
+@@ -282,6 +297,7 @@
+     Takabe_JeepSystem.snake_body = body;
+ #ifdef MGS_NATIVE
+     work->pos = work->root_ctrl->mov;
++    MgsVrRideReset();
+ #else
+     work->pos = Takabe_JeepSystem.control->mov;
+ #endif

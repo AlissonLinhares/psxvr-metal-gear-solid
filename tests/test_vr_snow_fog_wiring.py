@@ -45,7 +45,7 @@ class WiringTest(unittest.TestCase):
     def test_wire_offset(self):
         source = read(ROOT / "src" / "mgs_godot_vr.c")
         self.assertIn("offsetof(VrState, fog) == 588", source)
-        self.assertIn("sizeof(VrState) == 656", source)
+        self.assertIn("sizeof(VrState) == 688", source)
         self.assertIn("state.fog = MgsVrGetFog();", source)
         rig = read(GODOT / "vr_rig.gd")
         self.assertIn("payload.decode_u32(588) if payload.size() >= 592", rig)

@@ -1,0 +1,67 @@
+diff --git a/source/libdg/shade.c b/source/libdg/shade.c
+index 001944c3..b4df86b3 100644
+--- a/source/libdg/shade.c
++++ b/source/libdg/shade.c
+@@ -5,6 +5,7 @@
+ #include "mgstype.h"
+ #ifdef MGS_GODOT_SCENE
+ #include "mgs_godot_scene.h"
++#include "mgs_vr.h"
+ #endif
+ 
+ void DG_ShadeStart( void )
+@@ -298,6 +299,8 @@ void DG_ShadeChanl( DG_CHANL *chanl, int idx )
+ #ifdef MGS_GODOT_SCENE
+                  || ( MgsGodotRetainObjects( objs ) && obj->packs[ idx ] != NULL &&
+                       ( !(obj->model->flag & DG_MODEL_INDIRECT) ||
++                        /* VR: a root part (parent -1) needs no parent, see DG_TransChanl. */
++                        ( obj->model->parent < 0 && MgsVrEnabled() ) ||
+                         objs->objs[obj->model->parent].packs[idx] != NULL ) )
+ #endif
+                )
+diff --git a/source/libdg/trans.c b/source/libdg/trans.c
+index e24714e1..00855820 100644
+--- a/source/libdg/trans.c
++++ b/source/libdg/trans.c
+@@ -440,6 +440,9 @@ void DG_TransChanl( DG_CHANL *chanl, int idx )
+     int       n_models;
+     DG_MDL   *model;
+     DG_OBJ   *parent;
++#ifdef MGS_NATIVE
++    int       parentless;
++#endif
+ 
+     work = (SCRATCH *)getScratchAddr(0);
+ 
+@@ -475,13 +478,21 @@ void DG_TransChanl( DG_CHANL *chanl, int idx )
+ 
+             model = obj->model;
+             parent = &objs->objs[model->parent];
++#ifdef MGS_NATIVE
++            /*
++             * VR: a root part has parent -1, and objs[-1].packs is waist_rot / movs of the group.
++             * With movs NULL the root counted as missing its parent in one of the two buffers: it
++             * was never lit there and the parts linked to it changed colour every game frame.
++             */
++            parentless = model->parent < 0 && MgsVrEnabled();
++#endif
+ #ifdef MGS_GODOT_SCENE
+             /*
+              * Objects kept only for the Godot scene (not drawn natively, e.g. the weapon held in
+              * VR first person) may lack packets for this buffer or for their parent part; the
+              * native transform would write through a null packet. Godot uses the matrices.
+              */
+-            if (obj->bound_mode == 0 && (!obj->packs[idx] || !parent->packs[GV_Clock]))
++            if (obj->bound_mode == 0 && (!obj->packs[idx] || (!parentless && !parent->packs[GV_Clock])))
+             {
+                 continue;
+             }
+@@ -491,7 +502,7 @@ void DG_TransChanl( DG_CHANL *chanl, int idx )
+              * A part can stay marked visible from an earlier frame while its packets for this
+              * buffer were never made (allocation failed for its group): nothing to write.
+              */
+-            if (!obj->packs[idx] || ((obj->model->flag & DG_MODEL_INDIRECT) && !parent->packs[GV_Clock]))
++            if (!obj->packs[idx] || ((obj->model->flag & DG_MODEL_INDIRECT) && !parentless && !parent->packs[GV_Clock]))
+             {
+                 continue;
+             }

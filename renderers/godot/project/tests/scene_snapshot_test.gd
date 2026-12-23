@@ -110,6 +110,9 @@ func run() -> void:
 			check(is_equal_approx(float(mesh.get_instance_shader_parameter("native_depth_bias")), raise * 0.000002), "Native layer order did not reach metadata mesh")
 	scene.native_ordering = false
 	check_presentation_camera(data)
+	check_jeep_ride(data)
+	check_first_draw(data)
+	await check_waiting_draw(data)
 	var palettes := preload("res://retained_palettes.gd").new()
 	palettes.session_id = "abcdef0123456789abcdef0123456789".hex_decode()
 	for kind in [1, 2]:
@@ -257,6 +260,96 @@ func run() -> void:
 	print("MGS_SCENE_SNAPSHOT_TEST failures=%d" % failures)
 	scene.free()
 	quit(1 if failures else 0)
+
+## Alisson 2026-12-22, docks: a guard flashed for one frame over the water in front of Snake, where
+## there is none. The game had just changed the two guards' model, and the draw waiting in the
+## deferred queue came before the new skeletons' own deferred update: the new models were shown in
+## their rest pose at the world's origin. A model must be posed by the time anything can draw it.
+func check_first_draw(data: PackedByteArray) -> void:
+	var other := ASSET.replace("0001.k", "0005.k")
+	scene.catalog[other] = scene.catalog[ASSET].duplicate()
+	scene.templates[other] = scene.templates[ASSET].duplicate()
+	var changed := data.duplicate()
+	changed.encode_u32(72, 5)
+	var hidden := changed.duplicate()
+	hidden.encode_u32(84, 0x80)
+	var moved := changed.duplicate()
+	moved.encode_float(112, 5000.0)
+	for step in [["a model that was just changed", changed, true], ["a model that stays", changed, false],
+			["a hidden model", hidden, false], ["a model shown again elsewhere", moved, true]]:
+		var poses: Array[Vector3] = []
+		var note := func(skeleton: Skeleton3D) -> void: poses.append(skeleton.get_bone_global_pose(0).origin)
+		var watch := func(skeleton: Node) -> void:
+			if skeleton is Skeleton3D: skeleton.skeleton_updated.connect(note.bind(skeleton))
+		var created := node_added.connect(watch)
+		check(created == OK, "Setup: cannot watch new skeletons")
+		var before: Node3D = scene.instances[1].node
+		for skeleton in before.find_children("*", "Skeleton3D", true, false): watch.call(skeleton)
+		check(scene.update_scene(step[1]).is_empty(), "Snapshot rejected: " + step[0])
+		node_added.disconnect(watch)
+		var expected: Vector3 = scene.instances[1].bones.part_000[0].get_bone_global_pose(0).origin
+		var posed := not poses.is_empty() and poses[-1].is_equal_approx(expected)
+		if step[2]: check(posed and expected.length() > 1.0, "%s can be drawn in its rest pose at the origin (skin updates %s, pose %s)" % [step[0], poses, expected])
+		for skeleton in scene.instances[1].node.find_children("*", "Skeleton3D", true, false):
+			for connection in skeleton.skeleton_updated.get_connections(): skeleton.skeleton_updated.disconnect(connection.callable)
+	check(scene.update_scene(data).is_empty(), "Original model could not be restored after the first draw check")
+
+## The same through the real queue: a draw already waits (render_schedule.gd) when the scene with
+## the changed model arrives, and it comes before the skeletons' own deferred update.
+func check_waiting_draw(data: PackedByteArray) -> void:
+	var schedule := preload("res://render_schedule.gd").new()
+	root.add_child(schedule)
+	schedule.start()
+	await process_frame
+	var changed := data.duplicate()
+	changed.encode_u32(72, 5)
+	var poses: Array[Vector3] = []
+	var watch := func(skeleton: Node) -> void:
+		if skeleton is Skeleton3D: skeleton.skeleton_updated.connect(func() -> void: poses.append(skeleton.get_bone_global_pose(0).origin))
+	var drawn: Array = []
+	var draw := func() -> void: drawn.append(poses[-1] if not poses.is_empty() else null)
+	node_added.connect(watch)
+	RenderingServer.frame_pre_draw.connect(draw)
+	schedule.present()
+	check(scene.update_scene(changed).is_empty(), "Changed model rejected with a draw waiting")
+	var expected: Vector3 = scene.instances[1].bones.part_000[0].get_bone_global_pose(0).origin
+	await process_frame
+	await process_frame
+	RenderingServer.frame_pre_draw.disconnect(draw)
+	node_added.disconnect(watch)
+	schedule.stop()
+	schedule.free()
+	check(not drawn.is_empty(), "Setup: the waiting draw never came")
+	check(not drawn.is_empty() and drawn[0] is Vector3 and drawn[0].is_equal_approx(expected),
+		"The waiting draw showed the changed model at %s instead of %s" % [drawn.slice(0, 1), expected])
+	check(scene.update_scene(data).is_empty(), "Original model could not be restored after the waiting draw check")
+
+## VR on the escape jeep (vr_ride.gd): the models of real snapshots are played out between two game
+## frames, also a sheared one, and stand as before once the ride is over.
+func check_jeep_ride(data: PackedByteArray) -> void:
+	var ride := preload("res://vr_ride.gd").new()
+	var placed := func(shift: float, shear: float) -> Vector3:
+		var moved := data.duplicate()
+		moved.encode_float(112, shift)
+		moved.encode_float(124, shear)
+		ride.seat_received(Vector3.ZERO, 0.0, Vector3.ZERO, false)
+		check(scene.update_scene(moved).is_empty(), "Snapshot rejected on the jeep")
+		ride.advance(1.0 / 60.0, Time.get_ticks_usec() / 1000000.0)
+		var entry: Dictionary = scene.instances[1]
+		return (entry.node.transform * (entry.bones.part_000[0] as Skeleton3D).get_bone_global_pose(0)).origin
+	scene.ride = ride
+	for shear in [0.0, 0.35]:
+		var places: Array[float] = []
+		for tick in 8: places.append((placed.call(tick * 100.0, shear) as Vector3).x)
+		var newest: float = scene.instances[1].root.origin.x
+		var step := newest / 7.0
+		check(absf(step) > 0.01, "Setup: the snapshot's model does not move")
+		check((newest - places[7]) / step > 0.2 and (newest - places[7]) / step <= 2.01, "The model is not played out behind the game: %s, newest %f" % [places, newest])
+		check((scene.shear_of(scene.instances[1].node.transform) != Basis.IDENTITY) == (shear != 0.0), "The ride changed the model's shear")
+		ride.stop()
+		check(scene.update_scene(data).is_empty(), "Snapshot rejected after the ride")
+	check(scene.instances[1].node.transform.is_equal_approx(Transform3D.IDENTITY), "A model stays moved after the ride")
+	scene.ride = null
 
 func check_presentation_camera(data: PackedByteArray) -> void:
 	var rig := Camera3D.new()

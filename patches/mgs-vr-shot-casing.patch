@@ -1,0 +1,131 @@
+diff --git a/source/anime/animconv/anime.h b/source/anime/animconv/anime.h
+--- a/source/anime/animconv/anime.h
++++ b/source/anime/animconv/anime.h
+@@ -42,6 +42,7 @@
+ void AN_SocomFlash(MATRIX *a1, MATRIX *a2, int a3);
+ #ifdef MGS_NATIVE
+ void AN_SetFlashScale(int percent);
++void AN_SetCasing(int on);
+ #endif
+ void NewAnime_8005DDE0(MATRIX *pMtx);
+ void AN_RecoilSmoke(SVECTOR *pos);
+diff --git a/source/anime/effect/bullet.c b/source/anime/effect/bullet.c
+--- a/source/anime/effect/bullet.c
++++ b/source/anime/effect/bullet.c
+@@ -339,8 +339,23 @@
+     return anime;
+ }
+ #define NEW_FLASH_ANIME(anm) NewFlashAnime(anm)
++
++/*
++ * VR: the gun in the player's hand throws its own spent case out of its ejection port
++ * (vr_firearm.gd). Each caller that puts a shot's effects at that gun switches the original
++ * casing sprite off around them (AN_SetCasing), or every shot threw two: the gun's to the
++ * right and this one to the left. Everybody else's shots, and the flat game, keep it.
++ */
++static int an_casing = 1;
++
++void AN_SetCasing(int on)
++{
++    an_casing = on;
++}
++#define NEW_CASING_ANIME(anm) do { if (an_casing) NewAnime(NULL, 0, anm); } while (0)
+ #else
+ #define NEW_FLASH_ANIME(anm) NewAnime(NULL, 0, anm)
++#define NEW_CASING_ANIME(anm) NewAnime(NULL, 0, anm)
+ #endif
+ 
+ void *AN_FamasFlash(MATRIX *pMtx)
+@@ -418,7 +433,7 @@
+         anm = &stru_8009F0D4;
+         anm->pre_script = pPre;
+ 
+-        NewAnime( NULL, 0, anm );
++        NEW_CASING_ANIME( anm );
+     }
+ 
+     rand = GV_RandU(8);
+@@ -512,7 +527,7 @@
+     anm = &stru_8009F0D4;
+     stru_8009F0D4.pre_script = &pre;
+ 
+-    NewAnime(NULL, 0, anm);
++    NEW_CASING_ANIME(anm);
+ 
+     if (mode != 1)
+     {
+diff --git a/source/chara/snake/vr_dual.c b/source/chara/snake/vr_dual.c
+--- a/source/chara/snake/vr_dual.c
++++ b/source/chara/snake/vr_dual.c
+@@ -164,6 +164,8 @@
+     GM_Weapon = id;
+     NewBullet(&world, PLAYER_SIDE, 0, id == WP_Rifle ? 2 : 1);
+     GM_Weapon = weapon;
++    /* The gun in the hand throws its own case (vr_firearm.gd). */
++    AN_SetCasing(0);
+     switch (id)
+     {
+     case WP_Socom:
+@@ -205,6 +207,7 @@
+         GM_SetNoise(MGS_GUNSHOT_NOISE(100, at), 2, at);
+         break;
+     }
++    AN_SetCasing(1);
+     /* The bandana's endless rounds (equip/bandana.c) cover this gun too. */
+     if (!mp5 && !MgsVrItemOn(IT_Bandana))
+         --GM_Weapons[id];
+diff --git a/source/chara/snake/vr_m60.c b/source/chara/snake/vr_m60.c
+--- a/source/chara/snake/vr_m60.c
++++ b/source/chara/snake/vr_m60.c
+@@ -41,7 +41,10 @@
+     AN_SetFlashScale(MgsVrM60FlashScale(GV_Time));
+     AN_FamasFlash(MgsVrMuzzleWorld(&world, &muzzle, PLAYER_SIDE, 0));
+     AN_SetFlashScale(100);
++    /* The M60 throws its own cases (vr_firearm.gd). */
++    AN_SetCasing(0);
+     AN_BulletSmoke(MgsVrMuzzleWorld(&world, &aimed, PLAYER_SIDE, MgsVrM60SmokeAhead(GV_Time)), 0);
++    AN_SetCasing(1);
+ }
+ 
+ /*
+diff --git a/source/weapon/famas.c b/source/weapon/famas.c
+--- a/source/weapon/famas.c
++++ b/source/weapon/famas.c
+@@ -190,7 +190,11 @@
+                 {
+                     MATRIX vr_gun;
+ 
+-                    AN_BulletSmoke(MgsVrMuzzleWorld(&work->obj.objs->world, &vr_gun, work->side, 500), work->time == 0);
++                    MATRIX *at = MgsVrMuzzleWorld(&work->obj.objs->world, &vr_gun, work->side, 500);
++
++                    AN_SetCasing(at != &vr_gun); /* that gun throws its own case */
++                    AN_BulletSmoke(at, work->time == 0);
++                    AN_SetCasing(1);
+                 }
+ #else
+                 AN_BulletSmoke(&work->obj.objs->world, work->time == 0);
+diff --git a/source/weapon/socom.c b/source/weapon/socom.c
+--- a/source/weapon/socom.c
++++ b/source/weapon/socom.c
+@@ -375,8 +375,10 @@
+                 MATRIX *at = MgsVrMuzzleWorld( world, &vr_gun, work->side, 270 );
+ 
+                 AN_SetFlashScale( at == &vr_gun ? MGS_VR_FLASH_SCALE : 100 );
++                AN_SetCasing( at != &vr_gun ); /* that gun throws its own case */
+                 AN_SocomFlash( at, MgsVrMuzzleWorld( &bullet, &vr_bullet, work->side, 0 ), 0 );
+                 AN_SetFlashScale( 100 );
++                AN_SetCasing( 1 );
+             }
+ #else
+             AN_SocomFlash( world, &bullet, 0 );
+@@ -394,8 +396,10 @@
+                 MATRIX *at = MgsVrMuzzleWorld( world, &vr_gun, work->side, 270 );
+ 
+                 AN_SetFlashScale( at == &vr_gun ? MGS_VR_FLASH_SCALE : 100 );
++                AN_SetCasing( at != &vr_gun ); /* that gun throws its own case */
+                 AN_SocomFlash( at, MgsVrMuzzleWorld( &bullet, &vr_bullet, work->side, 0 ), 1 );
+                 AN_SetFlashScale( 100 );
++                AN_SetCasing( 1 );
+             }
+ #else
+             AN_SocomFlash( world, &bullet, 1 );

@@ -3,6 +3,9 @@ uniform sampler2D albedo_texture : filter_nearest, repeat_disable;
 uniform sampler2D mask_texture : filter_nearest, repeat_disable;
 uniform int quad_count = 0;
 uniform bool screen_sized = false;
+// VR on the escape jeep (vr_ride.gd): how far the world (0), the player's jeep (1) and two more
+// movers are from where this game frame has them, in the world. Zero everywhere else.
+global uniform mat4 mgs_ride_shift;
 uniform float beam_width : hint_range(0.0, 16.0) = 1.0;
 varying vec3 shade;
 varying flat int blend_mode;
@@ -16,15 +19,15 @@ vec4 geometry(int index) {
     return texelFetch(geometry_data, ivec2(index % 192, index / 192), 0);
 }
 
-vec3 effect_point(int base, mat4 local_to_view, mat4 projection, mat3 view_to_local) {
-    vec3 point = geometry(base).xyz;
+vec3 effect_point(int base, mat4 local_to_view, mat4 projection, mat3 view_to_local, vec3 ride) {
+    vec3 point = geometry(base).xyz + ride;
     float depth = -(local_to_view * vec4(point, 1.0)).z;
     vec2 pixel_scale = vec2((4.0 / 3.0) / 320.0, 1.0 / 224.0) *
         (2.0 * max(depth, 0.0) / projection[1][1]);
     if ((int(geometry(base + 2).y) & 32) != 0) {
         int quad = base / 12;
-        vec3 a = (local_to_view * vec4(geometry(quad * 12).xyz, 1.0)).xyz;
-        vec3 b = (local_to_view * vec4(geometry(quad * 12 + 3).xyz, 1.0)).xyz;
+        vec3 a = (local_to_view * vec4(geometry(quad * 12).xyz + ride, 1.0)).xyz;
+        vec3 b = (local_to_view * vec4(geometry(quad * 12 + 3).xyz + ride, 1.0)).xyz;
         // Clip only the facing calculation; GPU clipping retains the actual endpoints.
         if (a.z >= -0.001 && b.z >= -0.001) return point;
         if (a.z > -0.001) a = mix(a, b, (-0.001 - a.z) / (b.z - a.z));
@@ -50,10 +53,12 @@ void vertex() {
     vec4 uv_color = geometry(base + 1);
     vec4 color_blend = geometry(base + 2);
     mat3 view_to_local = inverse(mat3(MODELVIEW_MATRIX));
-    VERTEX = quad < quad_count ? effect_point(base, MODELVIEW_MATRIX, PROJECTION_MATRIX, view_to_local) : vec3(0.0);
-    vec3 a = effect_point(quad * 12, MODELVIEW_MATRIX, PROJECTION_MATRIX, view_to_local);
-    vec3 b = effect_point(quad * 12 + 3, MODELVIEW_MATRIX, PROJECTION_MATRIX, view_to_local);
-    vec3 c = effect_point(quad * 12 + 6, MODELVIEW_MATRIX, PROJECTION_MATRIX, view_to_local);
+    int rider = (int(geometry(quad * 12 + 2).y) >> 11) & 3;
+    vec3 ride = inverse(mat3(MODEL_MATRIX)) * mgs_ride_shift[rider].xyz;
+    VERTEX = quad < quad_count ? effect_point(base, MODELVIEW_MATRIX, PROJECTION_MATRIX, view_to_local, ride) : vec3(0.0);
+    vec3 a = effect_point(quad * 12, MODELVIEW_MATRIX, PROJECTION_MATRIX, view_to_local, ride);
+    vec3 b = effect_point(quad * 12 + 3, MODELVIEW_MATRIX, PROJECTION_MATRIX, view_to_local, ride);
+    vec3 c = effect_point(quad * 12 + 6, MODELVIEW_MATRIX, PROJECTION_MATRIX, view_to_local, ride);
     vec3 normal = cross(c - a, b - a);
     NORMAL = dot(normal, normal) > 1e-20 ? normalize(normal) : vec3(0.0, 0.0, 1.0);
     UV = uv_color.xy;

@@ -31,7 +31,7 @@ def shader_row(uv_y: float, rows: int, offset: int) -> float:
 class TexScrollWiring(unittest.TestCase):
     def test_wire_offsets_match(self):
         native = read(ROOT / "src" / "mgs_godot_vr.c")
-        self.assertIn("sizeof(VrState) == 656", native)
+        self.assertIn("sizeof(VrState) == 688", native)
         self.assertIn("offsetof(VrState, tex_scroll) == 592", native)
         self.assertIn("MgsVrGetTexScroll(state.tex_scroll);", native)
         rig = read(GODOT / "vr_rig.gd")

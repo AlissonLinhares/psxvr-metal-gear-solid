@@ -16,6 +16,8 @@ unsigned long psyz_scratchpad[256];
 int GV_Clock, DG_CurrentGroupID = 1;
 static int transforms, enabled = 1;
 static int shadings;
+static int vr;
+int MgsVrEnabled(void) { return vr; }
 SVECTOR DG_Ambient;
 /* libdg2.c VR snowfield pass (mgs-vr-fog-view.patch): these regressions run the flat path. */
 static inline int FogVrRetained(DG_OBJS *objs) { (void)objs; return 0; }
@@ -171,6 +173,34 @@ static void CheckLinks(void (*transform)(DG_CHANL *, int),
     transform(&channel, 0);
     assert(transforms == RETAINED);
 }
+/*
+ * Docks, 2026-12-22: the guards' simple model has a root part (parent -1) marked INDIRECT. The
+ * checks for the parent's packets looked at objs[-1], which is waist_rot / movs of the group: with
+ * movs NULL the root was never lit in buffer 1, and the parts linked to it changed colour every
+ * game frame. In VR a root needs no parent; without VR everything stays as it was.
+ */
+static void CheckRootWithoutParent(void (*transform)(DG_CHANL *, int))
+{
+    for (vr = 0; vr < 2; ++vr)
+        for (int visible = 0; visible <= 2; visible += 2)
+            for (int buffer = 0; buffer < 2; ++buffer) {
+                Reset(visible);
+                models[0].parent = -1;
+                models[0].flag = DG_MODEL_INDIRECT;
+                fixture.group.waist_rot = &vertex; /* objs[-1].packs[0] */
+                fixture.group.movs = NULL;         /* objs[-1].packs[1] */
+                GV_Clock = buffer;
+                packets[0][buffer].tag = 0x3333;
+                transform(&channel, buffer);
+                if (vr && (visible || RETAINED)) assert(transforms == 2);
+                if (!vr && transform == DG_TransChanl && (visible || RETAINED))
+                    assert(transforms == (buffer ? 1 : 2));
+                DG_ShadeChanl(&channel, buffer);
+                if (vr && (visible || RETAINED)) assert(shadings == 2);
+                if (!vr && RETAINED && !visible) assert(shadings == (buffer ? 1 : 2));
+            }
+    vr = 0;
+}
 int main(void)
 {
     _set_error_mode(_OUT_TO_STDERR);
@@ -180,6 +210,8 @@ int main(void)
     CheckMissingParent();
 #ifdef MGS_NATIVE
     CheckStaleLinks();
+    CheckRootWithoutParent(DG_TransChanl);
+    CheckRootWithoutParent(FogTransChanl_800D63B0);
 #endif
     puts("Retained connected meshes refresh temporary color links before each shading pass");
     return 0;

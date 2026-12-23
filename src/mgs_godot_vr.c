@@ -4,6 +4,7 @@
 #include "mgs_vr_record.h"
 #include "mgs_bonus_items.h"
 #include "mgs_vr_m60.h"
+#include "mgs_vr_ride.h"
 #include "mgs_game_options.h"
 #include "transport.h"
 #include "game/game.h"
@@ -30,7 +31,10 @@
  *                   scrolling wall textures: 8 x (texture id | offset << 16 | rows << 24), 0 = empty,
  *                   head against the map (CheckHeadWall): flags (MGS_VR_WALL_*), the head position tested (3),
  *                   from it to the nearest wall at head height (x, z),
- *                   second-hand firearm (MgsVrSecondWeapon): its total ammunition and magazine size
+ *                   second-hand firearm (MgsVrSecondWeapon): its total ammunition and magazine size,
+ *                   escape jeep (mgs_vr_ride.h): 1 = eye, facing and body are the seat's, and how far
+ *                   the world went past the jeep this frame (3),
+ *                   Stinger lock: half the side of the game's square (0 = no lock), target centre (3)
  *   Godot -> native: schema, pose flags, head forward (3), move reference (2), stick (2),
  *                   room-scale body shift (2), right-hand aim (3) and muzzle (3), grab facing (2), punch fist (3),
  *                   requests: weapon, item, use item, magazine count (-2 = none),
@@ -70,6 +74,10 @@ typedef struct {
     int32_t wall_near[2];             /* from wall_head to the nearest wall at head height (x, z) */
     int32_t second_ammo;              /* the second-hand firearm's total rounds (GM_Weapons) */
     int32_t second_max;               /* its magazine with the chambered round; 0 = no second firearm */
+    int32_t ride;                     /* the eye, facing and body are the jeep seat's (mgs_vr_ride.h) */
+    int32_t ride_scroll[3];           /* the world's step past the jeep in this frame (tunnel road) */
+    int32_t lock;                     /* Stinger: half side of the locked target's square; 0 = no lock */
+    int32_t lock_at[3];               /* its centre */
 } VrState;
 
 /* The line from Snake to the headset crosses a wall, a floor or a closed door. */
@@ -102,11 +110,15 @@ typedef struct {
 } VrReply;
 
 /* The reply fills the transport's whole deferred result buffer (MGS_GODOT_REPLY_WORDS). */
-_Static_assert(sizeof(MgsVrLabel) == 44 && sizeof(VrState) == 656 && sizeof(VrReply) == 180 &&
+_Static_assert(sizeof(MgsVrLabel) == 44 && sizeof(VrState) == 688 && sizeof(VrReply) == 180 &&
                    sizeof(VrReply) == MGS_GODOT_REPLY_WORDS * sizeof(uint32_t),
                "VR wire layout");
 /* vr_wall_blackout.gd reads the head-against-map result at bytes 624..647. */
 _Static_assert(offsetof(VrState, wall) == 624 && offsetof(VrState, wall_near) == 640, "VR wall offset");
+/* vr_rig.gd reads the jeep seat at bytes 656..671. */
+_Static_assert(offsetof(VrState, ride) == 656 && offsetof(VrState, ride_scroll) == 660, "VR ride offset");
+/* vr_rig.gd reads the Stinger's locked target at bytes 672..687. */
+_Static_assert(offsetof(VrState, lock) == 672 && offsetof(VrState, lock_at) == 676, "VR lock offset");
 /* vr_rig.gd reads the stage fog at byte 588. */
 _Static_assert(offsetof(VrState, fog) == 588, "VR fog offset");
 /* vr_rig.gd reads the scrolling wall textures at bytes 592..623. */
@@ -247,6 +259,26 @@ static uint32_t CheckHeadWall(unsigned flags, const int32_t eye[3], int32_t test
     return MGS_VR_WALL_NEAR;
 }
 
+/*
+ * The target the Stinger's sight holds (thing/sgtrect3.c), for the display on the VR model. Returns
+ * half the side of the square the game draws around it, 0 without a lock. The pointer outlives the
+ * sight, so it only counts with the Stinger in hand.
+ */
+static int StingerLock(int at[3])
+{
+    extern TARGET *target_800BDF00;
+    const TARGET  *target = target_800BDF00;
+    int            half;
+
+    if (GM_Weapon != WP_Stinger || !target)
+        return 0;
+    at[0] = target->center.vx;
+    at[1] = target->center.vy;
+    at[2] = target->center.vz;
+    half = target->size.vy * 3 / 5;
+    return half < 500 ? 500 : half;
+}
+
 void MgsGodotPublishVr(void)
 {
     VrState state = {.schema = 1};
@@ -271,6 +303,25 @@ void MgsGodotPublishVr(void)
     state.body[0] = body[0];
     state.floor = body[1];
     state.body[1] = body[2];
+    if (flags & MGS_VR_VIEW_GAMEPLAY)
+    {
+        /* On the escape jeep: the seat of the very frame captured below. The camera actor (which
+         * set the view above) runs before the jeep's, so its eye is one frame behind the jeep. */
+        int     eye[3], facing, scroll[3];
+        SVECTOR direction;
+
+        if (MgsVrRideSeat(GV_Time, eye, &facing, scroll))
+        {
+            state.ride = 1;
+            memcpy(state.eye, eye, sizeof(state.eye));
+            state.body[0] = eye[0];
+            state.body[1] = eye[2];
+            GV_DirVec2(facing, 4096, &direction);
+            state.facing[0] = direction.vx;
+            state.facing[1] = direction.vz;
+            memcpy(state.ride_scroll, scroll, sizeof(state.ride_scroll));
+        }
+    }
     state.held_instance = MgsVrTakeHeldInstance();
     state.weapon = GM_Weapon;
     state.magazine = GM_Magazine;
@@ -330,6 +381,8 @@ void MgsGodotPublishVr(void)
         state.second_max = MgsVrSecondMagazine(MgsVrSecondWeapon(), &ammo);
         state.second_ammo = ammo;
     }
+    if (flags & MGS_VR_VIEW_GAMEPLAY)
+        state.lock = StingerLock(state.lock_at);
     state.flags = flags;
     MgsGodotRequest(MGS_GODOT_VR, &state, sizeof(state), sizeof(VrReply), ReceivePose);
 }

@@ -100,6 +100,7 @@ const VrMenuNav = preload("res://vr_menu_nav.gd")
 const VrWallBlackout = preload("res://vr_wall_blackout.gd")
 const VrTrackingWatch = preload("res://vr_tracking_watch.gd")
 const DEAD_ZONE := 0.15
+const VrRide = preload("res://vr_ride.gd")
 # Cinema screen only: how far the head may lean from its centre before the centre follows.
 const MAX_HEAD_OFFSET := 0.45
 # Room-scale: when the player physically steps away from Snake's eye and stops, Snake jumps
@@ -547,6 +548,13 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 			if align_ticks > 0: _align_view()
 			held_id = payload.decode_u32(40) if payload.size() >= 44 else 0
 			if payload.size() >= 60:
+			# On the escape jeep: the seat and the scene that follows are played out together.
+			if payload.size() >= 672 and payload.decode_s32(656) != 0 and native_flags & VIEW_M60_GUNNER:
+				scene_view.ride = ride
+				ride.seat_received(anchor * NATIVE_TO_GODOT, _local_yaw(flip.inverse() * facing),
+					Vector3(payload.decode_s32(660), payload.decode_s32(664), payload.decode_s32(668)) * NATIVE_TO_GODOT,
+					(native_flags & VIEW_M60_HALF) != 0)
+			else: ride.stop()
 				var native_weapon := VrGuns.from_native(payload.decode_s32(44), (native_flags & VIEW_FAMAS) != 0)
 				# A gun the other handler held (dual wield) is drawn as that hand left it.
 				# A gun drawn again (from a slot, the backpack or the other hand) comes as its hand
@@ -571,6 +579,10 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 				# Explosions and bullet hits: the game's own sprites never reach the headset.
 				for index in mini(payload.decode_s32(164), 6):
 					var at := 168 + index * 28
+			if payload.size() >= 688:
+				# The target the Stinger holds, for the display on its sight.
+				weapon_handler.set_lock(payload.decode_s32(672) * absf(NATIVE_TO_GODOT.x),
+					Vector3(payload.decode_s32(676), payload.decode_s32(680), payload.decode_s32(684)) * NATIVE_TO_GODOT)
 					var where := Vector3(payload.decode_s32(at + 4), payload.decode_s32(at + 8), payload.decode_s32(at + 12)) * NATIVE_TO_GODOT
 					var back := Vector3(payload.decode_s32(at + 16), payload.decode_s32(at + 20), payload.decode_s32(at + 24)) * NATIVE_TO_GODOT
 					effects.start(payload.decode_s32(at), where, back, up)
@@ -600,6 +612,7 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 			held_id = 0
 			align_ticks = 0
 			if native_flags & VIEW_CUTSCENE or title_active: scene_shown = true
+			ride.stop()
 	var reply := PackedByteArray()
 	reply.resize(REPLY_BYTES)
 	reply.encode_u32(0, 1)
@@ -926,8 +939,10 @@ var ride_yaw := NAN
 func _ride_turn(gameplay: bool) -> void:
 	if not gameplay or not (native_flags & VIEW_M60_GUNNER) or facing.length_squared() == 0.0 or needs_recenter:
 		ride_yaw = NAN
+## The seat on the jeep between two game frames (vr_ride.gd).
+var ride := VrRide.new()
 		return
-	var yaw := _local_yaw(flip.inverse() * facing)
+	var yaw := ride.yaw if ride.active else _local_yaw(flip.inverse() * facing)
 	turn_yaw += ride_step(ride_yaw, yaw)
 	ride_yaw = yaw
 
@@ -997,6 +1012,7 @@ func _process_rig(delta: float) -> void:
 	# Hands, guns and magazines keep their real size under the XROrigin world scale.
 	var scale_now := origin.world_scale
 	left_hand.set_world_scale(scale_now)
+	ride.advance(delta, Time.get_ticks_usec() / 1000000.0)
 	right_hand.set_world_scale(scale_now)
 	weapon_handler.world_scale = scale_now
 	ordnance.world_scale = scale_now
@@ -1027,7 +1043,7 @@ func _process_rig(delta: float) -> void:
 	var now := Time.get_ticks_usec() / 1000000.0
 	var anchor: Vector3
 	if gameplay:
-		anchor = _smoothed_eye(now)
+		anchor = ride.position if ride.active else _smoothed_eye(now)
 		# The view rides on Snake; a room-scale jump is taken out of it in _push_eye.
 		last_anchor = anchor
 		have_anchor = true

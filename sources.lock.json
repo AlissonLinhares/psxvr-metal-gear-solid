@@ -232,7 +232,10 @@
         "patches/mgs-modern-enemy-range.patch",
         "patches/mgs-vr-headshot.patch",
         "patches/mgs-vr-modern-damage.patch",
-        "patches/mgs-vr-modern-hearing-investigate.patch"
+        "patches/mgs-vr-modern-hearing-investigate.patch",
+        "patches/mgs-vr-shot-casing.patch",
+        "patches/mgs-vr-jeep-ride.patch",
+        "patches/mgs-vr-root-part-light.patch"
       ]
     },
     {

@@ -46,6 +46,8 @@ var horizontal_scale := 1.0
 var visible_mesh_parts := 0
 var world_ready := false
 var native_ordering := false
+## VR on the escape jeep (vr_ride.gd): takes each scene to play it out between game frames.
+var ride: RefCounted
 
 static func configure_rendering(viewport: Viewport, source: Viewport) -> void:
 	configure_shadows(viewport, source)
@@ -328,6 +330,19 @@ func stage_name(payload: PackedByteArray, offset: int) -> String:
 	var end := bytes.find(0)
 	return bytes.slice(0, end if end >= 0 else 8).get_string_from_ascii()
 
+## A model that appears (new, changed for another one, or shown again) takes its pose at once.
+## Visibility changes immediately, but a skeleton hands its bones to the meshes in a deferred
+## update, and in VR the draw is deferred too (render_schedule.gd): one already waiting in the queue
+## came first and showed the model for one frame in its rest pose at the world's origin. In the
+## docks that is over the water, right in front of Snake when he takes control: the game changes
+## both guards' model there (Alisson 2026-12-22, a guard flashing over the water).
+func pose_now(entry: Dictionary) -> void:
+	var done := {}
+	for bone in entry.bones.values():
+		if not done.has(bone[0]):
+			done[bone[0]] = true
+			bone[0].notification(Skeleton3D.NOTIFICATION_UPDATE_SKELETON)
+
 func remove_instance(id: int, preserve_removal: bool = false) -> void:
 	if not preserve_removal: removals.matches.erase(id)
 	instances[id].node.hide()
@@ -469,6 +484,8 @@ func update_scene(payload: PackedByteArray, palettes = null) -> String:
 			instance.node.set_meta("mgs_instance_id", id)
 			instances[id] = instance
 		var entry: Dictionary = instances[id]
+		var appears: bool = not entry.node.visible or not entry.has("shown")
+		entry.shown = true
 		if live_revision and entry.get("live_revision", 0) != live_revision:
 			live_descriptors = live_descriptors.duplicate()
 			live_descriptors.resize(256 * entry.packets.get_height() * 16)
@@ -497,6 +514,9 @@ func update_scene(payload: PackedByteArray, palettes = null) -> String:
 			if shear != Basis.IDENTITY or entry.get("sheared", false):
 				entry.node.transform = Transform3D(shear, Vector3.ZERO)
 				entry.sheared = shear != Basis.IDENTITY
+		if ride != null and ride.active and parts > 0:
+			entry.root = camera.transform * matrix(payload, offset)
+			entry.node_placed = asset & 0x80000000 != 0 or entry.get("sheared", false)
 		var unshear := Transform3D(shear.inverse(), Vector3.ZERO)
 		for part in parts:
 			if payload.decode_u32(offset + part * 52 + 48) & 1: world_ready = true
@@ -509,6 +529,7 @@ func update_scene(payload: PackedByteArray, palettes = null) -> String:
 					bone[0].set_bone_global_pose(bone[1], unshear * transform)
 		var actor_error := mod_api.update_actor_visuals(entry, id, part_poses)
 		if not actor_error.is_empty(): return actor_error
+		if appears and entry.node.visible: pose_now(entry)
 		if deformation_revision:
 			if not entry.has("deformation"): entry.deformation = NativeDeformation.new()
 			var deformation_error: String = entry.deformation.apply(entry, deformation, deformation_revision, not mods.replacements.has(identity) or entry.node.get_meta("mgs_reference_model", false))
@@ -550,7 +571,9 @@ func update_scene(payload: PackedByteArray, palettes = null) -> String:
 		if not seen.has(id):
 			remove_instance(id)
 	current_instances = seen.size()
+	if ride != null: ride.scene_received(instances, Time.get_ticks_usec() / 1000000.0)
 	effects.transform = camera.transform
+	effects.ride = ride
 	var camera_error := cinematic_camera.apply(cinematic_context, camera, horizontal_scale)
 	if not camera_error.is_empty(): return camera_error
 	mod_api.camera_update_requested.emit()

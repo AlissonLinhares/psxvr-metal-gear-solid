@@ -62,7 +62,7 @@ set_source_files_properties("${MGS_NATIVE_ROOT}/libsio/dummy.c" PROPERTIES COMPI
 
 add_executable(mgs-integral-native src/main.c src/mgs_disc.c src/mgs_memory.c src/mgs_stages.c src/mgs_overlay.c src/mgs_log.c
     src/mgs_threads.c src/mgs_gte.c src/mgs_math.c src/mgs_gpu.c src/mgs_mods.c src/mgs_sdk.c src/mgs_rotation.c src/mgs_sight.c src/mgs_capture.c src/mgs_probe.c src/mgs_dock_route.c src/mgs_cadence.c src/mgs_player.c src/mgs_pocket_device.c
-    src/mgs_bonus_items.c src/mgs_vr_m60.c src/mgs_invulnerability.c src/mgs_game_options.c src/mgs_input_movie.c src/mgs_input_log.c src/mgs_controller_ports.c src/mgs_mantis_memory.c src/mgs_checkpoint.c src/mgs_ending_probe.c
+    src/mgs_bonus_items.c src/mgs_vr_m60.c src/mgs_vr_ride.c src/mgs_invulnerability.c src/mgs_game_options.c src/mgs_input_movie.c src/mgs_input_log.c src/mgs_controller_ports.c src/mgs_mantis_memory.c src/mgs_checkpoint.c src/mgs_ending_probe.c
     src/mgs_completed_load_probe.c src/mgs_escape_route.c src/mgs_rex_probe.c src/mgs_liquid_probe.c
     src/mgs_garage_route.c src/mgs_video.c src/mgs_visibility.c src/mgs_frame_timing.c
     src/mgs_texture_correction.c src/mgs_loading.c src/mgs_language.c src/mgs_subtitles.c src/mgs_text_layout.c src/mgs_radar.c src/mgs_save_ui.c src/mgs_save_menu.c)
@@ -688,6 +688,23 @@ if(BUILD_TESTING)
         src/mgs_input_movie.c src/mgs_input_log.c)
     target_include_directories(mgs_input_movie_test PRIVATE include vendor/mgs/source
         vendor/mgs/source/include vendor/psyz/psyz/include)
+    # VR: one spent case per shot, every weapon (AN_SetCasing in anime/effect/bullet.c).
+    add_executable(mgs_vr_shot_casing_test tests/mgs_vr_shot_casing_test.c tests/mgs_vr_shot_casing_stubs.c
+        vendor/mgs/source/anime/effect/bullet.c vendor/mgs/source/okajima/bullet.c
+        vendor/mgs/source/weapon/socom.c vendor/mgs/source/weapon/famas.c vendor/mgs/source/weapon/rifle.c
+        vendor/mgs/source/weapon/rcm.c vendor/mgs/source/weapon/aam.c vendor/mgs/source/weapon/grenade.c
+        vendor/mgs/source/weapon/bomb.c vendor/mgs/source/weapon/mine.c
+        vendor/mgs/source/chara/snake/vr_dual.c vendor/mgs/source/chara/snake/vr_m60.c
+        vendor/mgs/source/libgv/strcode.c src/mgs_vr.c src/mgs_vr_m60.c src/mgs_modern_hearing.c
+        src/mgs_vr_experience.c src/mgs_bonus_items.c)
+    target_include_directories(mgs_vr_shot_casing_test PRIVATE include
+        vendor/mgs/source vendor/mgs/source/include vendor/psyz/psyz/include)
+    target_compile_definitions(mgs_vr_shot_casing_test PRIVATE __psyz MGS_NATIVE INTEGRAL _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(mgs_vr_shot_casing_test PRIVATE -UNDEBUG -w -fno-strict-aliasing -fwrapv -funsigned-char
+        -include "${CMAKE_CURRENT_SOURCE_DIR}/include/mgs_native.h")
+    add_test(NAME mgs_vr_shot_casing_test COMMAND mgs_vr_shot_casing_test)
+    add_test(NAME mgs_vr_shot_casing_wiring_test COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vr_shot_casing_wiring.py")
     target_compile_definitions(mgs_input_movie_test PRIVATE __psyz MGS_NATIVE INTEGRAL)
     add_test(NAME mgs_input_movie_test COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_input_movie.py" $<TARGET_FILE:mgs_input_movie_test>)
@@ -860,7 +877,7 @@ if(BUILD_TESTING)
     target_compile_definitions(mgs_environment_test PRIVATE MGS_NATIVE)
     target_compile_options(mgs_environment_test PRIVATE -fno-strict-aliasing)
 
-    foreach(recovered IN ITEMS countdown rex liquid liquid_dispatch liquid_climb boss_terminal torture tank_completion asiato garage garage_aim jeep_road jeep_driver escape_snake escape_liquid rank_pocket rank_pocket_worker pocket_entry pocket_entry_render pocket_back brf_render camera_card camera_state water)
+    foreach(recovered IN ITEMS countdown rex liquid liquid_dispatch liquid_climb boss_terminal torture tank_completion asiato garage garage_aim jeep_road jeep_driver jeep_ride escape_snake escape_liquid rank_pocket rank_pocket_worker pocket_entry pocket_entry_render pocket_back brf_render camera_card camera_state water)
         execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/prepare_${recovered}_test.py"
             --output "${CMAKE_CURRENT_BINARY_DIR}/${recovered}_helpers.inc" RESULT_VARIABLE recovered_test_result)
         if(NOT recovered_test_result EQUAL 0)
@@ -987,6 +1004,10 @@ if(BUILD_TESTING)
         vendor/mgs/source/overlays/s19b/jeep_vehicles.h)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         vendor/mgs/source/overlays/s19b/takabe/jeep_srl.c
+    # VR: the seat on the escape jeep, driven by the game's own gunner (mgs_vr_ride.h).
+    add_executable(mgs_vr_jeep_ride_test tests/mgs_vr_jeep_ride_test.c src/mgs_vr_ride.c src/mgs_gte.c src/mgs_math.c src/mgs_rotation.c)
+    add_test(NAME mgs_vr_jeep_ride_wiring_test COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vr_jeep_ride_wiring.py")
         vendor/mgs/source/overlays/s19b/takabe/jeep_srl_native.h
         vendor/mgs/source/overlays/s19b/overlay2.c)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -996,7 +1017,7 @@ if(BUILD_TESTING)
         vendor/mgs/source/animal/liquid/liquid_think.c vendor/mgs/source/animal/liquid/liquid_tactics.c
         vendor/mgs/source/animal/liquid/liquid_sequence.c vendor/mgs/source/animal/liquid/liquid_native.h
         vendor/mgs/source/animal/liquid/liquid_action.c vendor/mgs/source/libhzd/near.c)
-    foreach(recovered_target IN ITEMS mgs_water_test mgs_camera_state_test mgs_camera_card_test mgs_camera_capture_test mgs_camera_files_test mgs_camera_controls_test mgs_camera_animation_test mgs_camera_photo_test mgs_countdown_test mgs_rex_helpers_test mgs_liquid_leaf_test mgs_liquid_dispatch_test mgs_liquid_climb_test mgs_boss_terminal_test mgs_torture_test mgs_tank_completion_test mgs_snake18_state_test mgs_snake18_target_test mgs_snake18_wall_test mgs_s19_action_test mgs_s19_commander_test mgs_s19_timer_test mgs_s19_footprint_test mgs_garage_state_test mgs_garage_aim_test mgs_jeep_road_test mgs_jeep_driver_test mgs_rank_stats_test mgs_escape_snake_test mgs_escape_liquid_test mgs_rank_award_test mgs_rank_graphics_test mgs_rank_pocket_test mgs_pocket_entry_test mgs_pocket_entry_render_test mgs_rank_pocket_state_test mgs_pocket_back_test mgs_rank_pocket_worker_test mgs_brf_draw_test mgs_brf_state_test mgs_brf_decode_test mgs_brf_init_test mgs_brf_graph_final_test mgs_brf_graph_early_test mgs_brf_camera_test mgs_brf_late_test mgs_brf_core_test mgs_brf_render_test)
+    foreach(recovered_target IN ITEMS mgs_water_test mgs_camera_state_test mgs_camera_card_test mgs_camera_capture_test mgs_camera_files_test mgs_camera_controls_test mgs_camera_animation_test mgs_camera_photo_test mgs_countdown_test mgs_rex_helpers_test mgs_liquid_leaf_test mgs_liquid_dispatch_test mgs_liquid_climb_test mgs_boss_terminal_test mgs_torture_test mgs_tank_completion_test mgs_snake18_state_test mgs_snake18_target_test mgs_snake18_wall_test mgs_s19_action_test mgs_s19_commander_test mgs_s19_timer_test mgs_s19_footprint_test mgs_garage_state_test mgs_garage_aim_test mgs_jeep_road_test mgs_jeep_driver_test mgs_vr_jeep_ride_test mgs_rank_stats_test mgs_escape_snake_test mgs_escape_liquid_test mgs_rank_award_test mgs_rank_graphics_test mgs_rank_pocket_test mgs_pocket_entry_test mgs_pocket_entry_render_test mgs_rank_pocket_state_test mgs_pocket_back_test mgs_rank_pocket_worker_test mgs_brf_draw_test mgs_brf_state_test mgs_brf_decode_test mgs_brf_init_test mgs_brf_graph_final_test mgs_brf_graph_early_test mgs_brf_camera_test mgs_brf_late_test mgs_brf_core_test mgs_brf_render_test)
         target_include_directories(${recovered_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"
             include vendor/mgs/source vendor/mgs/source/include)
         target_compile_definitions(${recovered_target} PRIVATE MGS_NATIVE INTEGRAL)

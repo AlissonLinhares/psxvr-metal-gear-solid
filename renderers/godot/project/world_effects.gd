@@ -10,6 +10,9 @@ const SNOW_ID = 0x10000
 const SNOW = "mgs/effects/snow"
 const SUBTRACT_SUFFIX = "#subtract"
 const VR_SPRITE = 1024
+# Flag bits 11-12: what the sprite rides with (vr_ride.gd near_rider), for the shader.
+const RIDER_SHIFT = 11
+var ride: RefCounted
 var batches: Dictionary = {}
 var quad_count := 0
 var thermal_active := false
@@ -133,6 +136,9 @@ func update_effects(payload: PackedByteArray, offset: int, stage: String, materi
 		var blend := int(payload.decode_float(start + 40))
 		# Subtractive packets (PSX mode 2) need the subtractive shader, even when the
 		# same texture is also drawn with another mode in this frame.
+		if ride != null and ride.active:
+			var rider: int = ride.near_rider(transform * position)
+			if rider != 0: payload.encode_float(start + 40, blend | rider << RIDER_SHIFT)
 		var identity: String = texture + SUBTRACT_SUFFIX if (blend & 128) != 0 or (blend & 7) == 3 else texture
 		if not groups.has(identity): groups[identity] = PackedByteArray()
 		groups[identity].append_array(payload.slice(start + 4, start + QUAD_BYTES))

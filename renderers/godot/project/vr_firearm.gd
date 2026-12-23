@@ -659,7 +659,8 @@ func _shot() -> void:
 	if both: left.trigger_haptic_pulse(&"haptic", 0.0, SHOT_HAPTIC_SUPPORT, 0.05, 0.0)
 	if not settings.has("rail"): _fire_tracer()
 	cocked = true
-	if settings.has("calibre"): cases_due += 1
+	# Not in the hand (the cinema screen): that shot shows the game's own casing.
+	if settings.has("calibre") and gun != null: cases_due += 1
 	# Automatic fire: a shot during the return goes back from where the action is now.
 	cycle = action * CYCLE_BACK if cycle >= 0.0 else 0.0
 	_play_fire_anim()
