@@ -240,6 +240,10 @@ gameplay. **Modern VR** lets you choose these changes:
 This project is based on the initial decompilation and port work of Drommedhar's
 [MGS RE-INTEGRAL](https://github.com/Drommedhar/mgs-reintegral).
 
+Thanks also to [FoxdieTeam](https://github.com/FoxdieTeam/mgs_reversing), whose
+decompilation of *Metal Gear Solid* recovered the game code that made this
+possible.
+
 ## License
 
 PSXVR is available under the [MIT License](LICENSE), within the scope stated
