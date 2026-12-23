@@ -20,6 +20,7 @@ assets/vr_models/
     items/disc_art/         optical disc prints: disc_print.png atlas (cover, label, back inlay,
                             Meryl's note) and make_disc_art.py, the Pillow script that draws it
     hands/                  glove mesh/texture scripts (see hands/README.md)
+    body/                   Snake's body behind the gloves (see body/README.md)
   build/                    output, ignored by git: .glb, palette .png, .blend, previews, logs
 ```
 

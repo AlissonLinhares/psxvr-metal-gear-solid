@@ -98,9 +98,10 @@ const VrPerf = preload("res://vr_perf.gd")
 const VrTorture = preload("res://vr_torture.gd")
 const VrMenuNav = preload("res://vr_menu_nav.gd")
 const VrWallBlackout = preload("res://vr_wall_blackout.gd")
+const VrBody = preload("res://vr_body.gd")
 const VrTrackingWatch = preload("res://vr_tracking_watch.gd")
-const DEAD_ZONE := 0.15
 const VrRide = preload("res://vr_ride.gd")
+const DEAD_ZONE := 0.15
 # Cinema screen only: how far the head may lean from its centre before the centre follows.
 const MAX_HEAD_OFFSET := 0.45
 # Room-scale: when the player physically steps away from Snake's eye and stops, Snake jumps
@@ -162,6 +163,8 @@ var tracking_watch := VrTrackingWatch.new()
 var overlays := VrOverlays.new()
 ## Black view while the real head is behind or inside a wall or an object (vr_wall_blackout.gd).
 var wall_blackout := VrWallBlackout.new()
+## Snake's body under the head and behind the gloves; null when the launcher turns it off (vr_body.gd).
+var body: VrBody
 
 var move_reference := OS.get_environment("MGS_VR_MOVE").to_lower()
 var snap_turn := OS.get_environment("MGS_VR_TURN").to_lower() == "snap"
@@ -367,6 +370,7 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 		var hand_error: String = pair[1].load_hand(pair[2], VR_LAYER)
 		if not hand_error.is_empty(): return hand_error
 		pair[0].add_child(pair[1])
+	build_body()
 	if VrWatch.enabled():
 		watch = VrWatch.new()
 		var watch_error := watch.setup(VR_LAYER, left_hand, head)
@@ -544,10 +548,6 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 				ground = float(floor) - standing_height * (0.8 if stance == 2 else 0.42 if stance == 1 else 0.0)
 			var anchor := Vector3(payload.decode_s32(32), ground + height_offset, payload.decode_s32(36))
 			_push_eye(anchor * NATIVE_TO_GODOT)
-			if returning: _start_align()
-			if align_ticks > 0: _align_view()
-			held_id = payload.decode_u32(40) if payload.size() >= 44 else 0
-			if payload.size() >= 60:
 			# On the escape jeep: the seat and the scene that follows are played out together.
 			if payload.size() >= 672 and payload.decode_s32(656) != 0 and native_flags & VIEW_M60_GUNNER:
 				scene_view.ride = ride
@@ -555,6 +555,10 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 					Vector3(payload.decode_s32(660), payload.decode_s32(664), payload.decode_s32(668)) * NATIVE_TO_GODOT,
 					(native_flags & VIEW_M60_HALF) != 0)
 			else: ride.stop()
+			if returning: _start_align()
+			if align_ticks > 0: _align_view()
+			held_id = payload.decode_u32(40) if payload.size() >= 44 else 0
+			if payload.size() >= 60:
 				var native_weapon := VrGuns.from_native(payload.decode_s32(44), (native_flags & VIEW_FAMAS) != 0)
 				# A gun the other handler held (dual wield) is drawn as that hand left it.
 				# A gun drawn again (from a slot, the backpack or the other hand) comes as its hand
@@ -575,14 +579,14 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 				weapon_handler.set_missile(payload.decode_s32(136) != 0,
 					Vector3(payload.decode_s32(140), payload.decode_s32(144), payload.decode_s32(148)) * NATIVE_TO_GODOT,
 					Vector3(payload.decode_s32(152), -payload.decode_s32(156), -payload.decode_s32(160)))
-			if payload.size() >= 336:
-				# Explosions and bullet hits: the game's own sprites never reach the headset.
-				for index in mini(payload.decode_s32(164), 6):
-					var at := 168 + index * 28
 			if payload.size() >= 688:
 				# The target the Stinger holds, for the display on its sight.
 				weapon_handler.set_lock(payload.decode_s32(672) * absf(NATIVE_TO_GODOT.x),
 					Vector3(payload.decode_s32(676), payload.decode_s32(680), payload.decode_s32(684)) * NATIVE_TO_GODOT)
+			if payload.size() >= 336:
+				# Explosions and bullet hits: the game's own sprites never reach the headset.
+				for index in mini(payload.decode_s32(164), 6):
+					var at := 168 + index * 28
 					var where := Vector3(payload.decode_s32(at + 4), payload.decode_s32(at + 8), payload.decode_s32(at + 12)) * NATIVE_TO_GODOT
 					var back := Vector3(payload.decode_s32(at + 16), payload.decode_s32(at + 20), payload.decode_s32(at + 24)) * NATIVE_TO_GODOT
 					effects.start(payload.decode_s32(at), where, back, up)
@@ -608,11 +612,11 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 					centres.append(to_local * centre)
 				inventory.targets = centres
 		else:
+			ride.stop()
 			have_eye = false
 			held_id = 0
 			align_ticks = 0
 			if native_flags & VIEW_CUTSCENE or title_active: scene_shown = true
-			ride.stop()
 	var reply := PackedByteArray()
 	reply.resize(REPLY_BYTES)
 	reply.encode_u32(0, 1)
@@ -935,12 +939,12 @@ func _align_view() -> void:
 ## Manning the jeep: its turns turn the view with it (Snake's facing there is the jeep's
 ## heading plus the fixed gun angle, the stick no longer swings it).
 var ride_yaw := NAN
+## The seat on the jeep between two game frames (vr_ride.gd).
+var ride := VrRide.new()
 
 func _ride_turn(gameplay: bool) -> void:
 	if not gameplay or not (native_flags & VIEW_M60_GUNNER) or facing.length_squared() == 0.0 or needs_recenter:
 		ride_yaw = NAN
-## The seat on the jeep between two game frames (vr_ride.gd).
-var ride := VrRide.new()
 		return
 	var yaw := ride.yaw if ride.active else _local_yaw(flip.inverse() * facing)
 	turn_yaw += ride_step(ride_yaw, yaw)
@@ -1008,11 +1012,11 @@ func _process_rig(delta: float) -> void:
 	_update_up()
 	# The torture's eye is fixed: Snake is strapped in and cannot be turned.
 	if not torture_active: _update_turn(delta)
+	ride.advance(delta, Time.get_ticks_usec() / 1000000.0)
 	_ride_turn(gameplay)
 	# Hands, guns and magazines keep their real size under the XROrigin world scale.
 	var scale_now := origin.world_scale
 	left_hand.set_world_scale(scale_now)
-	ride.advance(delta, Time.get_ticks_usec() / 1000000.0)
 	right_hand.set_world_scale(scale_now)
 	weapon_handler.world_scale = scale_now
 	ordnance.world_scale = scale_now
@@ -1083,6 +1087,9 @@ func _process_rig(delta: float) -> void:
 		screen_yaw = _local_yaw(-head.transform.basis.z)
 	screen.visible = show_screen
 	_place_held(gameplay and not theater)
+	t = Time.get_ticks_usec()
+	_update_body(gameplay and not theater and not torture_active, delta)
+	VrPerf.add("body", t)
 	if screen.visible:
 		var facing_basis := Basis(Vector3.UP, screen_yaw)
 		screen.transform = Transform3D(facing_basis, center + Vector3(0, seated_height, 0) + facing_basis * Vector3(0, 0, -2.2))
@@ -1090,6 +1097,46 @@ func _process_rig(delta: float) -> void:
 		t = Time.get_ticks_usec()
 		recorder.update(delta, head, interface, up)
 		VrPerf.add("recorder", t)
+
+## Snake's floor in the tracking space (origin's frame): the view is lowered under a standing player
+## by Snake's stance (as in exchange) and by the launcher's height adjustment.
+static func body_floor(stance: int, standing: float, offset: float) -> float:
+	return (standing * (0.8 if stance == 2 else 0.42 if stance == 1 else 0.0) - offset) / 1000.0
+
+## Snake's body, unless the launcher turned it off. The game plays without it: a model that does not
+## load leaves the gloves alone, as with the option off.
+func build_body() -> void:
+	if not VrBody.enabled(): return
+	body = VrBody.new()
+	var error := body.setup(VR_LAYER)
+	if error.is_empty():
+		origin.add_child(body)
+		return
+	push_warning("MGS_VR " + error)
+	body.free()
+	body = null
+
+## Snake's body, after the head and both gloves have their place for this frame.
+func _update_body(shown: bool, delta: float) -> void:
+	if body == null: return
+	var gloves := {}
+	for pair in [["left", left_hand], ["right", right_hand]]:
+		var hand: Node3D = pair[1]
+		if hand.visible: gloves[pair[0]] = origin.global_transform.affine_inverse() * hand.global_transform
+	var aboard := (native_flags & VIEW_M60_GUNNER) != 0
+	var stance: int = 0 if aboard else inventory.stance
+	body.update(shown, head.transform, -inventory._yaw_frame().basis.z, body_floor(stance, standing_height, height_offset),
+		stance, gloves, origin.world_scale, delta)
+	if watch != null:
+		if shown and left_hand.visible: watch.wear_on_sleeve(origin.global_transform * body.watch_frame())
+		else: watch.wear_on_glove()
+	if not shown: return
+	body.set_cloak(inventory.cloaked(), delta)
+	# The jeep's bed and a cardboard box have no room for the legs.
+	body.show_legs(not aboard and not VrInventory.BOXES.any(inventory.item_on))
+	body.wear_vest(inventory.armor_worn)
+	if inventory.armor_worn and inventory.armor_view != null:
+		inventory.armor_view.global_transform = origin.global_transform * body.vest_frame()
 
 ## Target: put Snake's latest eye under the player's head, in one jump once the player
 ## stops (or has walked well away). One jump at a time: the next is measured only after Snake

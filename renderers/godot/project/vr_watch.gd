@@ -34,6 +34,10 @@ const WRIST_HALF := 0.024  # wrist half thickness under the case: the strap's wr
 # Default placement (watch frame): the case's finger-side edge sits a few mm short of the
 # glove cuff (Wrist_L origin, the glove has no forearm), strap centred on the glove's wrist.
 const DEFAULT_OFFSET := Vector3(-0.035, 0.0, 0.0025)
+# The sleeve is thicker than the bare wrist: there the strap goes this much deeper round it. The
+# steel buckle (BUCKLE_DEPTH under the case) only moves with it and keeps its shape.
+const SLEEVE_STRAP := 1.28
+const BUCKLE_DEPTH := 0.053
 
 var layer := 1
 var display := Display.new()
@@ -44,6 +48,9 @@ var head: Node3D
 var refresh_rate := 90.0
 var brightness := 0.0
 var _redraw_wait := 0.0
+## Its place on the bare glove (no body): the transform setup() gave it.
+var glove_place := Transform3D.IDENTITY
+var strap_depth := 1.0
 
 static func enabled() -> bool:
 	return OS.get_environment("MGS_VR_WATCH") != "0"
@@ -72,9 +79,30 @@ func setup(render_layer: int, hand: Node3D, viewer: Node3D) -> String:
 		# No glove skeleton: sit behind the controller grip instead.
 		hand.add_child(self)
 		transform = Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0.0, -0.02, 0.12))
+	glove_place = transform
 	_build_display()
 	_build_model()
 	return ""
+
+## With Snake's body (vr_body.gd) the watch is worn on the sleeve, behind the cuff, which covers the
+## glove's wrist. `place`: the case's global transform there; the owner's own offset and tilt still apply.
+func wear_on_sleeve(place: Transform3D) -> void:
+	var tilt := deg_to_rad(OS.get_environment("MGS_VR_WATCH_TILT").to_float())
+	global_transform = place * Transform3D(Basis(Vector3.RIGHT, tilt), offset_from_environment() - DEFAULT_OFFSET)
+	_fit_strap(SLEEVE_STRAP)
+
+func wear_on_glove() -> void:
+	transform = glove_place
+	_fit_strap(1.0)
+
+func _fit_strap(depth: float) -> void:
+	if strap_depth == depth: return
+	strap_depth = depth
+	for part in ["StrapHoles", "StrapBuckle", "Keepers"]:
+		var strap := find_child(part, true, false) as Node3D
+		if strap != null: strap.scale.y = depth
+	var buckle := find_child("Buckle", true, false) as Node3D
+	if buckle != null: buckle.position.y = -BUCKLE_DEPTH * (depth - 1.0)
 
 func set_refresh_rate(rate: float) -> void:
 	if rate > 1.0: refresh_rate = rate

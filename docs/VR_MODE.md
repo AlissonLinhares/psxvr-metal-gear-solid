@@ -28,6 +28,13 @@ Godot owns the OpenXR session.
   game units maps to a real 1.70 m eye, independent of the player's height (a shorter player
   sees a bigger world). Crouching/crawling lower the view by stance. Launcher
   height adjustment: positive raises the player (if the feet sink into the floor).
+- **Snake's body.** Launcher VR tab, *Snake's body* (`MGS_VR_BODY`, on by default); off leaves only
+  the gloves. `vr_body.gd` poses `vr_models/body/vr_body.glb` every frame from the headset, the
+  visible gloves, Snake's stance and his floor. It is fitted to the player's own standing eye height
+  (1.42 to 2.05 m above the floor, learned while Snake stands), the arms reach the gloves by IK and
+  never move them, and the feet stay planted and step as the hips leave them. Hidden in menus,
+  scenes and the torture; no legs on the escape jeep or in a cardboard box. The headset alone sees
+  it. Tests: `tests/vr_body_test.gd`, `tests/vr_body_rig_test.gd`.
 - **Guns.** SOCOM and FA-MAS use the godot-nxr Glock 17 and M4A1 models (`vr_guns.gd`,
   `vr_guns_LICENSE.md`), seated on the grip pose with their own magazine well and slide.
 - **Grenades.** Hold the grenade in the right hand; pinch the ring with the left hand (grip or
@@ -147,7 +154,8 @@ Options (launcher VR tab, or environment): `MGS_VR_MOVE=head|controller`,
   applied to the stereo view.
 - The native frame rate depends on Godot's main loop, which OpenXR paces to the headset
   rate. At 72–90 Hz this should keep 30/60 fps gameplay; check the debug overlay if not.
-- Snake's body is hidden; only the hands are shown.
+- The game's own Snake model is hidden; the VR body stands in for it (see *Snake's body*). It does
+  not know when the game presses Snake against a wall: it keeps the player's own posture there.
 
 ## Recording gameplay video
 
