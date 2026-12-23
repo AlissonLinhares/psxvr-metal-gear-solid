@@ -131,6 +131,8 @@ namespace ReIntegral
             int code = game.ExitCode;
             // 75 is the original soft reset (all shoulder buttons with Start and Select): a normal exit.
             bool failed = code != 0 && code != 75;
+            // 1 also ends ordinary sessions, so it only goes to the log, with the renderer's diagnostics.
+            bool showError = failed && code != 1;
             log.WriteLine("Native process exited with code " + code + " (0x" + code.ToString("X8") + ").");
             game.Dispose(); game = null;
             SetBusy(true);
@@ -153,8 +155,8 @@ namespace ReIntegral
                 CloseLog();
                 SetBusy(false);
             }
-            status.Text = failed ? "Game exited with code " + code + "." : "Game closed. Ready to play again.";
-            if (failed) ShowError("The game exited with code " + code + ".\nDetails: " + logPath, MessageBoxIcon.Warning);
+            status.Text = showError ? "Game exited with code " + code + "." : "Game closed. Ready to play again.";
+            if (showError) ShowError("The game exited with code " + code + ".\nDetails: " + logPath, MessageBoxIcon.Warning);
         }
 
         /* Closing the window closes the game and its renderer too. */

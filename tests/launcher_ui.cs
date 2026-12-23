@@ -519,16 +519,16 @@ internal static class LauncherUiTest
         }
     }
 
-    /* Exit code 75 (soft reset) used to restart the game; now it is a normal exit. */
-    private static void CheckSoftReset(string directory)
+    /* Codes 0, 1 and 75 (soft reset) end the game without an error message. */
+    private static void CheckQuietExit(string directory, int code)
     {
         using (var launcher = Open(directory))
-        using (var watch = Self("--exit 75"))
+        using (var watch = Self("--exit " + code))
         {
             Run(launcher, watch, directory);
             var play = Field<Button>(launcher, "play");
             Pump(() => Field<Process>(launcher, "game") == null && play.Enabled, 15, "The launcher did not notice that the game ended");
-            Require(Field<Label>(launcher, "status").Text == "Game closed. Ready to play again.", "A soft reset was not a normal exit");
+            Require(Field<Label>(launcher, "status").Text == "Game closed. Ready to play again.", "Exit code " + code + " was reported as an error");
             launcher.Close();
         }
     }
@@ -583,7 +583,7 @@ internal static class LauncherUiTest
             CheckSave(directory);
             CheckFindDiscs(directory);
             CheckClosing(directory);
-            CheckSoftReset(directory);
+            foreach (int code in new[] { 0, 1, 75 }) CheckQuietExit(directory, code);
             CheckRecordingFinishes(directory);
             CheckRecordFolder(directory);
         }
