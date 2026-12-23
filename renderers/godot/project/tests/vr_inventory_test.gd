@@ -12,6 +12,30 @@ func check(condition: bool, message: String) -> void:
 	push_error(message)
 	failures += 1
 
+## Backpack thumbnails with a front keep it to the player through the whole sway, hovered or not.
+## Fronts in the model's frame: forward (-Z) but for the boxes' letter (+Z) and the manual's cover (+Y).
+func _check_fronts(inventory: Node) -> void:
+	var panel = load("res://vr_backpack_panel.gd").new()
+	root.add_child(panel)
+	panel.setup(1 << 16)
+	var fronts := {[0, 2]: Vector3.BACK, [0, 3]: Vector3.BACK, [0, 4]: Vector3.BACK, [2, 0]: Vector3.UP}
+	for id in [0, 5, 6, 7, 8, 9, 10, 12, 13, 14, 16, 17, 18, 20, 22]: fronts[[0, id]] = Vector3.FORWARD
+	fronts[[1, 5]] = Vector3.FORWARD
+	for entry in fronts:
+		var entries := [{"side": entry[0], "id": entry[1], "quantity": 1}]
+		var least := 1.0
+		var least_up := 1.0
+		for hover in [-1, 0]:
+			for step in 80:
+				panel.show_page(entries, 0, 1, [-1, -1], hover, step * 0.1, 0.1, inventory._make_view, func(_side: int, _id: int) -> String: return "")
+				var turn: Basis = (panel.slots[0].view as Node3D).transform.basis.orthonormalized()
+				least = minf(least, (turn * (fronts[entry] as Vector3)).z)
+				var top := Vector3.FORWARD if entry[0] == 2 else Vector3.UP
+				least_up = minf(least_up, (turn * top).y)
+		check(least > cos(deg_to_rad(30.0)), "%s turns its front away in the backpack" % inventory._name(entry[0], entry[1]))
+		check(least_up > cos(deg_to_rad(15.0)), "%s is not upright in the backpack" % inventory._name(entry[0], entry[1]))
+	panel.free()
+
 func _initialize() -> void:
 	call_deferred("run")
 
@@ -470,6 +494,7 @@ func run() -> void:
 		inventory.hands.left.trigger = false
 		inventory._update_backpack("right", now + turn * 0.02 + 0.015)
 		left.position = Vector3(5, 5, 5)
+	_check_fronts(inventory)
 	check(inventory.page == 0, "Six arrow taps over six pages did not come back to page 1 (page %d)" % inventory.page)
 	# Swipe left with the trigger held: next page.
 	left.position = Vector3(0.05, 0, 0.03)

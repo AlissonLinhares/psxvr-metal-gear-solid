@@ -63,6 +63,8 @@ var turn: Dictionary = {}
 var _items := VrItems.new()
 var _textures: Dictionary = {}
 var _texture_order: Array = []
+# Models (weak) made before the cover images loaded: they get them on arrival (backpack thumbnail).
+var _waiting: Array = []
 var _loading: Dictionary = {}
 var _materials: Dictionary = {}
 var _blank: StandardMaterial3D
@@ -123,6 +125,7 @@ func make_model(view_layer: int = -1) -> Node3D:
 		var node := model.find_child(part, true, false) as Node3D
 		if node != null: node.set_meta("rest", node.transform)
 	apply(model, true)
+	if not (_materials.has(COVER) and _materials.has(BACK)): _waiting.append(weakref(model))
 	return model
 
 ## Puts the current state on a model: hinge angles, the turning page and the page images.
@@ -302,6 +305,7 @@ func _loaded(page: int, image: Image) -> void:
 		_loading.erase(page)
 	if image == null or image.is_empty(): return
 	_materials[page] = _page_material(ImageTexture.create_from_image(image))
+	if page == COVER or page == BACK: _dress_waiting(page)
 	_texture_order.erase(page)
 	_texture_order.append(page)
 	# Keep the pages near the open spread; the oldest others go.
@@ -312,6 +316,17 @@ func _loaded(page: int, image: Image) -> void:
 			_texture_order.append(old)
 			break
 		_materials.erase(old)
+
+## Puts a cover image that just loaded on the models made without it.
+func _dress_waiting(page: int) -> void:
+	var faces := faces_for(0, {})
+	for model_ref in _waiting:
+		var model := (model_ref as WeakRef).get_ref() as Node
+		if model == null: continue
+		for name in SURFACES:
+			var mesh := model.find_child(name, true, false) as MeshInstance3D
+			if mesh != null and int(faces.get(name, -1)) == page and mesh.material_override == _blank: mesh.material_override = _materials[page]
+	if _materials.has(COVER) and _materials.has(BACK): _waiting.clear()
 
 func _wanted() -> Array:
 	var left := 2 * maxi(spread, 1)

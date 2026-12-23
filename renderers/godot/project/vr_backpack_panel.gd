@@ -1,7 +1,7 @@
 extends Node3D
 ## VR backpack screen: a hand-held panel with six item cards per page (3 x 2). Each card shows
 ## the game's own inventory icon (the same sprite the L2 / R1 menus draw), a lit, textured 3D
-## thumbnail of our VR model turning slowly, the name and the count / ammo, and an EQUIP tag
+## thumbnail of our VR model swaying slowly with its front to the player, the name and the count / ammo, and an EQUIP tag
 ## on what is equipped. Header: title and page count; footer: page arrows, page dots and the
 ## controls. Sizes are metres in the panel frame (the owner scales the node by world scale).
 ## vr_inventory.gd owns the logic: which entries, hover, page turns and taking an item.
@@ -42,6 +42,21 @@ const MANUAL_ACCENT := Color("#c084fc")
 const ITEM_ICONS := [14, 30, 17, 17, 17, 15, 16, 19, 18, 25, 32, 31, 12, 22, 21, 21, 23, 27, 26, 20, 28, 24, 29, 13]
 const WEAPON_ICONS := [1, 3, 5, 10, 9, 8, 7, 6, 11, 4]
 const SOCOM_BARE_ICON := 2
+
+## Models with a front (cover, label, screen, lenses...): the rotation, in degrees, that turns it
+## to the player, by "side:id". Most are modelled facing forward (-Z, away from the player).
+## The rest (guns, grenades, rope...) read best from the side and have no back to hide.
+const FRONT := Vector3(0, 180, 0)
+const FRONTS := {
+	"0:0": FRONT, "0:1": Vector3(0, 135, 0), "0:5": FRONT, "0:6": FRONT, "0:7": FRONT, "0:8": FRONT,
+	"0:2": Vector3.ZERO, "0:3": Vector3.ZERO, "0:4": Vector3.ZERO,  # Cardboard boxes: the letter is on the back.
+	"0:9": FRONT, "0:10": FRONT, "0:12": FRONT, "0:13": FRONT, "0:14": FRONT, "0:16": FRONT, "0:17": FRONT,
+	"0:18": FRONT, "0:20": FRONT, "0:22": FRONT,
+	"1:5": FRONT,  # Claymore.
+	"2:0": Vector3(90, 0, 0),  # The field manual lies flat, cover up.
+}
+const SWAY := 25.0
+const TILT := 10.0
 
 var layer := 1
 ## Optional font for the labels (default font when null: crisp at any size).
@@ -213,12 +228,23 @@ func show_page(entries: Array, page: int, pages: int, equipped: Array, hover: in
 			slot.view = view
 		var thumb: Node3D = slot.view
 		thumb.scale = Vector3.ONE * float(thumb.get_meta("base_scale", 1.0)) * (1.0 + 0.18 * glow)
+		var sway := sin(now * 0.9 + float(thumb.get_meta("phase", 0.0))) * deg_to_rad(SWAY)
+		var front := "%d:%d" % [side, id]
+		if FRONTS.has(front):
+			# Front to the player, swaying gently, seen a little from above; hovered: it stops
+			# square to the player, so it can be read. It never shows its back or its edge.
+			thumb.quaternion = front_turn(FRONTS[front], sway * (1.0 - glow))
+			continue
 		# Resting: side view (models are long along z) swaying gently; hovered: it turns round.
 		var spin: float = thumb.get_meta("spin", 0.0)
 		spin = spin + delta * 2.2 if glow > 0.5 else move_toward(spin, roundf(spin / TAU) * TAU, delta * 3.0)
 		thumb.set_meta("spin", spin)
-		var sway := sin(now * 0.9 + float(thumb.get_meta("phase", 0.0))) * deg_to_rad(25.0)
-		thumb.rotation = Vector3(deg_to_rad(-10.0), deg_to_rad(90.0) + sway + spin, 0)
+		thumb.rotation = Vector3(deg_to_rad(-TILT), deg_to_rad(90.0) + sway + spin, 0)
+
+## A thumbnail's rotation: its front turned to the player (FRONTS), then the sway and the tilt.
+static func front_turn(degrees: Vector3, sway: float) -> Quaternion:
+	var facing := Basis.from_euler(degrees * (PI / 180.0))
+	return (Basis(Vector3.RIGHT, deg_to_rad(TILT)) * Basis(Vector3.UP, sway) * facing).get_rotation_quaternion()
 
 ## Takes a card's thumbnail off it; kept for later pages.
 func _park(slot: Dictionary) -> void:
