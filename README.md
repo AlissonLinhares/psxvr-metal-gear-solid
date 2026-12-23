@@ -237,7 +237,7 @@ gameplay. **Modern VR** lets you choose these changes:
 
 ## Special thanks
 
-This mod is built on Drommedhar's
+This project is based on the initial decompilation and port work of Drommedhar's
 [MGS RE-INTEGRAL](https://github.com/Drommedhar/mgs-reintegral).
 
 ## License
