@@ -25,8 +25,7 @@ everyone who grew up sneaking through Shadow Moses. I hope you like it!
   with Konami in any way.
 - You need your own original Japanese discs to play. No game content is
   included: all assets are extracted from your discs.
-- To play, select your two discs in the launcher and press **Play**. See
-  [VR mode](docs/VR_MODE.md).
+- To play, select your two discs in the launcher and press **Play**.
 
 ## How to play
 
