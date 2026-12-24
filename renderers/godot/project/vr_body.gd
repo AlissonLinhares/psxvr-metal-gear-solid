@@ -5,7 +5,8 @@ extends Node3D
 ## - scale: Snake's build at the player's own standing height above the game's floor;
 ## - torso under the neck, leaning as it goes down, flat on the floor when crawling;
 ## - elbows by two-bone IK from the shoulder to the glove, where a real wrist, forearm and shoulder
-##   would have them; the wrist never bends past WRIST_FLEX and WRIST_SIDE, the shoulder gives way;
+##   would have them, below or outside the arm, never above it or towards the chest (elbow_wrong);
+##   the wrist keeps to WRIST_FLEX and WRIST_SIDE as far as such an elbow allows, the shoulder gives way;
 ## - feet planted in the world, stepping as the hips move away from them (no clock, so the steps
 ##   always match the real speed: walking, turning, side steps along a wall).
 ## The gloves are never moved: the arm reaches them, and the sleeve's cuff turns with them.
@@ -39,6 +40,12 @@ const FOREARM_TWIST := deg_to_rad(80.0)
 const GRIP_TURN := deg_to_rad(25.0)
 ## How far the shoulder moves (metres) to keep the wrist within its limits.
 const SHOULDER_GIVE := 0.07
+## How far (metres) an elbow may be on the wrong side of the line from the shoulder to the wrist.
+const ELBOW_SLACK := 0.004
+## The upper arm is never drawn shorter than this part of its length.
+const MIN_UPPER_ARM := 0.66
+## Nor made longer than this part of it to spare the wrist.
+const MAX_UPPER_ARM := 1.05
 ## The arm grows at most this much to stay on the glove (longer arms than Snake's).
 const MAX_ARM_STRETCH := 1.45
 ## The bottom of the watch's case from the left wrist (glove's axes): over the cuff, close to the hand
@@ -376,9 +383,23 @@ func _solve_arm(side: String, glove: Transform3D, delta: float) -> void:
 		if local.y > 1.46 or absf(local.z) > 0.13 or local.x * sign > 0.19: break
 		local.x = 0.30 * sign
 		elbow = wrist + hand * wrist_limit(hand.inverse() * (torso * local - wrist).normalized()) * lower
-	var reach := elbow - shoulder
-	shoulder += reach.normalized() * clampf(reach.length() - upper, -SHOULDER_GIVE, SHOULDER_GIVE)
-	var out: Vector3 = solved[2]
+	# But no wrist turns the elbow up or in, or folds the upper arm into the shoulder: the elbow comes
+	# back towards the arm's own bend as far as it takes, and the wrist bends more.
+	var outward := _outward(sign)
+	if not _elbow_fits(elbow, shoulder, wrist, upper, outward):
+		var wanted := (elbow - wrist).normalized()
+		var sound := (solved[0] as Vector3 - wrist).normalized()
+		var from := 0.0
+		var to := 1.0
+		for attempt in 7:
+			var part := (from + to) * 0.5
+			if _elbow_fits(wrist + wanted.slerp(sound, part) * lower, shoulder, wrist, upper, outward): to = part
+			else: from = part
+		elbow = wrist + _ease_wrist(wanted.slerp(sound, to), hand, shoulder, wrist, upper, lower, outward) * lower
+	shoulder = _shoulder_for(elbow, shoulder, upper)
+	# The side the elbow really is on; a straight arm keeps the one it was given.
+	var line := (wrist - shoulder).normalized()
+	var out: Vector3 = ((solved[2] as Vector3) * 0.03 + (elbow - shoulder) - line * line.dot(elbow - shoulder)).normalized()
 	# The hinge: the elbow pad is always on the outside of the bend.
 	var back := elbow_rest - (shoulder_rest + wrist_rest) * 0.5
 	var size := Vector3.ONE * stretch
@@ -432,6 +453,61 @@ static func wrist_limit(back: Vector3) -> Vector3:
 	at /= over
 	return Vector3(sin(at.x) * cos(at.y), sin(at.y), cos(at.x) * cos(at.y))
 
+## Away from the chest, level (`sign`: 1 right arm, -1 left arm).
+func _outward(sign: float) -> Vector3:
+	return Vector3(torso.basis.x.x, 0, torso.basis.x.z).normalized() * sign
+
+## How far an elbow is where no arm bends to: above the line from the shoulder to the wrist, or on
+## its inner side. Both from the shoulder; `offset` may be a unit direction (a pole).
+## On the floor (`flat` = 1) the elbows rest on it, beside the chest.
+static func elbow_wrong(offset: Vector3, way: Vector3, outward: Vector3, flat: float) -> float:
+	var along := way.normalized()
+	var side := offset - along * along.dot(offset)
+	return maxf(maxf(side.y * (1.0 - flat), -side.dot(outward)), 0.0)
+
+## The shoulder gives way to an elbow the upper arm is too long or too short for.
+static func _shoulder_for(elbow: Vector3, shoulder: Vector3, upper: float) -> Vector3:
+	var reach := elbow - shoulder
+	return shoulder + reach.normalized() * clampf(reach.length() - upper, -SHOULDER_GIVE, SHOULDER_GIVE)
+
+## The length of the upper arm that reaches an elbow, once the shoulder has given way.
+static func _upper_arm(elbow: Vector3, shoulder: Vector3, upper: float) -> float:
+	return elbow.distance_to(_shoulder_for(elbow, shoulder, upper))
+
+## Below or outside the arm, out of the chest, and not too close to the shoulder.
+func _elbow_fits(elbow: Vector3, shoulder: Vector3, wrist: Vector3, upper: float, outward: Vector3) -> bool:
+	var local := torso.affine_inverse() * elbow
+	if local.y < 1.44 and absf(local.z) < 0.12 and local.x * signf(outward.dot(torso.basis.x)) < 0.18: return false
+	var from := _shoulder_for(elbow, shoulder, upper)
+	return elbow.distance_to(from) > upper * MIN_UPPER_ARM and elbow_wrong(elbow - from, wrist - from, outward, smooth(prone)) <= ELBOW_SLACK
+
+## How bent a wrist is, 1 = at its limits. `back`: the forearm's direction in the glove's axes.
+static func wrist_strain(back: Vector3) -> float:
+	var bent := wrist_bend(back)
+	return Vector2(bent.x / WRIST_FLEX, bent.y / WRIST_SIDE).length()
+
+## From a forearm (`back`, from the wrist) whose elbow fits, to the one near it that fits and bends the
+## wrist past its limits the least: a walk in ever smaller steps, over once the wrist is within them.
+## The upper arm does not grow for it: past MAX_UPPER_ARM it only gets shorter.
+func _ease_wrist(back: Vector3, hand: Basis, shoulder: Vector3, wrist: Vector3, upper: float, lower: float, outward: Vector3) -> Vector3:
+	var into := hand.inverse()
+	var least := wrist_strain(into * back)
+	var longest := maxf(_upper_arm(wrist + back * lower, shoulder, upper), upper * MAX_UPPER_ARM)
+	var step := 0.32
+	for attempt in 14:
+		if least <= 1.0 or step < 0.008: break
+		var across := back.cross(hand.y if absf(back.dot(hand.y)) < 0.9 else hand.x).normalized()
+		var best := back
+		for spoke in 8:
+			var way := back.rotated(back.cross(across.rotated(back, TAU * spoke / 8.0)).normalized(), step)
+			var strain := wrist_strain(into * way)
+			if strain < least and _upper_arm(wrist + way * lower, shoulder, upper) <= longest and _elbow_fits(wrist + way * lower, shoulder, wrist, upper, outward):
+				least = strain
+				best = way
+		if best == back: step *= 0.5
+		back = best
+	return back
+
 ## Which way the elbow goes: of the places it can have between the shoulder and the hand, the one
 ## with the least strain. The hand decides most of it, as on a real arm: only a few elbows leave
 ## the wrist and the forearm at ease.
@@ -439,7 +515,7 @@ func _elbow_pole(side: String, sign: float, shoulder: Vector3, wrist: Vector3, h
 	var flat := smooth(prone)
 	var level := torso.basis
 	if flat > 0.0: level = Basis.looking_at(-Vector3(torso.basis.z.x, 0, torso.basis.z.z).normalized() if absf(torso.basis.z.y) < 0.95 else Vector3(torso.basis.y.x, 0, torso.basis.y.z).normalized(), Vector3.UP)
-	var right := level.x * sign
+	var right := _outward(sign)
 	# At rest: down and a little out.
 	var ease := (Vector3.DOWN * lerpf(1.0, 0.35, flat) + right * lerpf(0.40, 1.1, flat) + level.z * 0.30).normalized()
 	var last: Vector3 = poles.get(side, Vector3.ZERO)
@@ -468,6 +544,11 @@ func _elbow_pole(side: String, sign: float, shoulder: Vector3, wrist: Vector3, h
 		cost += 0.25 * twist * twist + 4.0 * maxf(twist - FOREARM_TWIST, 0.0)
 		cost += 0.7 * (1.0 - pole.dot(ease))
 		if last != Vector3.ZERO: cost += 0.35 * (1.0 - pole.dot(last))
+		# Down or out, whatever the hand does.
+		var wrong := elbow_wrong(pole, along, right, flat)
+		if wrong > 0.0: cost += 4.0 + 60.0 * wrong
+		# A low hand has its elbow behind the arm, not in front.
+		cost += 12.0 * maxf(-pole.dot(level.z) - 0.10, 0.0) * smooth(-along.y * 2.0) * (1.0 - flat)
 		# The trunk, about 19 cm to each side and 13 deep, and the floor.
 		var local := trunk * elbow
 		if local.y < 1.46 and absf(local.z) < 0.16: cost += 40.0 * maxf(0.225 - local.x * sign, 0.0)
@@ -477,7 +558,13 @@ func _elbow_pole(side: String, sign: float, shoulder: Vector3, wrist: Vector3, h
 			angle = turn
 	var pole := first.rotated(along, angle)
 	# No jumps: the elbow swings to its new side.
-	if last != Vector3.ZERO and last.dot(pole) > -0.99: pole = last.slerp(pole, 1.0 - exp(-25.0 * delta)).normalized()
+	if last != Vector3.ZERO and last.dot(pole) > -0.99:
+		var slow := last.slerp(pole, 1.0 - exp(-25.0 * delta)).normalized()
+		# Nor a swing through a wrong side.
+		for attempt in 6:
+			if elbow_wrong(slow, along, right, flat) <= 0.02: break
+			slow = slow.slerp(pole, 0.5).normalized()
+		pole = slow
 	poles[side] = pole
 	return pole
 

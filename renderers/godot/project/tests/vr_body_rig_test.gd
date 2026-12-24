@@ -11,10 +11,22 @@ const VrWatch = preload("res://vr_watch.gd")
 const VrWeapon = preload("res://vr_firearm.gd")
 const VrGrips = preload("res://vr_grips.gd")
 const STEP := 1.0 / 90.0
+## How far (metres) an elbow may be up or in, and how much more than the least a wrist may bend.
+const ELBOW_TOLERANCE := 0.006
+const STRAIN_MARGIN := 0.10
+## The longest an upper arm may be drawn, of its length in an arm that reaches this far.
+const LONGEST_UPPER_ARM := 1.25
 
 var failures := 0
 ## Tests that ran to their last line: a script error ends one early without a failure.
 var finished := 0
+## The two-handed guns' poses: hands seen, those with the wrist past its limits, and the worst.
+var poses_held := 0
+var past_limit := 0
+var worst_strain := 0.0
+var worst_gap := 0.0
+var longest_arm := 0.0
+var worst_pose := ""
 
 func check(condition: bool, message: String) -> void:
 	if condition: return
@@ -170,7 +182,57 @@ func hold(rig: VrRig, key: String, gun: Transform3D) -> void:
 		check(not grip.is_empty(), "%s has no %s pose" % [key, pair[1]])
 		(pair[0] as VrHand).hold_fingers(rig.origin.global_transform * gun * VrGrips.hand(grip), VrGrips.fingers(grip, pair[2]))
 
-## A gun's poses turn the glove's wrist bone: the wrist that is seen keeps to a hand's limits.
+## How far (metres) the drawn elbow is above the arm's line, or on its inner side.
+func elbow_off(body: VrBody, side: String) -> float:
+	return off_line(body.joints["elbow" + side], body.joints["shoulder" + side], body.joints["wrist" + side], outward(body, side))
+
+## The drawn upper arm, of its own length in this reach.
+func upper_arm(body: VrBody, side: String) -> float:
+	return (body.joints["elbow" + side] as Vector3).distance_to(body.joints["shoulder" + side]) / (body._at("arm" + side).distance_to(body._at("fore" + side)) * float(body.joints["stretch" + side]))
+
+func outward(body: VrBody, side: String) -> Vector3:
+	return Vector3(body.torso.basis.x.x, 0, body.torso.basis.x.z).normalized() * (1.0 if side == "R" else -1.0)
+
+func off_line(elbow: Vector3, shoulder: Vector3, wrist: Vector3, out: Vector3) -> float:
+	var along := (wrist - shoulder).normalized()
+	var aside := (elbow - shoulder).slide(along)
+	return maxf(maxf(aside.y, -aside.dot(out)), 0.0)
+
+## The least a wrist can bend (1 = its limits) with an elbow below or outside the arm, clear of the
+## chest, and an upper arm no longer than the drawn one: every forearm direction, 2 degrees apart. Nothing of the body's own search is used.
+func least_strain(body: VrBody, side: String, glove: Transform3D) -> float:
+	var hand := glove.basis.orthonormalized()
+	var wrist := glove * VrBody.GLOVE_WRIST
+	var out := outward(body, side)
+	var sign := 1.0 if side == "R" else -1.0
+	var stretch: float = body.joints["stretch" + side]
+	var upper := body._at("arm" + side).distance_to(body._at("fore" + side))
+	var lower := body._at("fore" + side).distance_to(body._at("hand" + side))
+	# The shoulder before it gives way to the elbow.
+	var shoulder := body.torso * body._at("arm" + side)
+	var way := wrist - shoulder
+	shoulder += way.normalized() * 0.045 * smoothstep(0.80, 1.05, way.length() / (upper + lower)) + body.torso.basis.y * 0.035 * smoothstep(0.0, 0.35, wrist.y - shoulder.y)
+	upper *= stretch
+	lower *= stretch
+	var chest := body.torso.affine_inverse()
+	var longest := upper * maxf(upper_arm(body, side), VrBody.MAX_UPPER_ARM) + 0.0005
+	var least := INF
+	for i in range(-90, 90):
+		for k in range(-44, 45):
+			var flex := deg_to_rad(i * 2.0)
+			var aside := deg_to_rad(k * 2.0)
+			var strain := Vector2(flex / VrBody.WRIST_FLEX, aside / VrBody.WRIST_SIDE).length()
+			if strain >= least: continue
+			var elbow := wrist + hand * Vector3(sin(flex) * cos(aside), sin(aside), cos(flex) * cos(aside)) * lower
+			var local := chest * elbow
+			if local.y < 1.44 and absf(local.z) < 0.12 and local.x * sign < 0.18: continue
+			var from := shoulder.move_toward(elbow, clampf(shoulder.distance_to(elbow) - upper, -VrBody.SHOULDER_GIVE, VrBody.SHOULDER_GIVE))
+			if from.distance_to(elbow) <= upper * VrBody.MIN_UPPER_ARM or from.distance_to(elbow) > longest or off_line(elbow, from, wrist, out) > VrBody.ELBOW_SLACK: continue
+			least = strain
+	return least
+
+## A gun's poses turn the glove's wrist bone. The elbow is never up or in; the wrist that is seen keeps
+## to a hand's limits, and passes them only where no such elbow would let it, by about the least there is.
 func rifles(rig: VrRig, scale: float) -> void:
 	pose(rig, 1.70, scale)
 	for key in ["famas", "mp5sd", "psg1", "m60", "nikita", "stinger"]:
@@ -184,8 +246,22 @@ func rifles(rig: VrRig, scale: float) -> void:
 					var wrist := space * rig.body.skeleton.get_bone_global_pose(rig.body.index["hand" + side]).origin
 					var elbow := space * rig.body.skeleton.get_bone_global_pose(rig.body.index["fore" + side]).origin
 					var bent := VrBody.wrist_bend(glove.visible_frame().basis.orthonormalized().inverse() * (elbow - wrist).normalized())
-					check(Vector2(bent.x / VrBody.WRIST_FLEX, bent.y / VrBody.WRIST_SIDE).length() < 1.01,
-						"%s aim %s: wrist %s bends %.0f and %.0f degrees" % [key, aim, side, rad_to_deg(bent.x), rad_to_deg(bent.y)])
+					var where := "%s aim %s low %.2f: %s" % [key, aim, low, side]
+					var strain := Vector2(bent.x / VrBody.WRIST_FLEX, bent.y / VrBody.WRIST_SIDE).length()
+					var wrong := elbow_off(rig.body, side)
+					check(wrong < ELBOW_TOLERANCE, "%s elbow is %.3f m up or in" % [where, wrong])
+					poses_held += 1
+					var long := upper_arm(rig.body, side)
+					longest_arm = maxf(longest_arm, long)
+					check(long < LONGEST_UPPER_ARM, "%s upper arm is drawn %.2f times its length" % [where, long])
+					if strain < 1.01: continue
+					var least := least_strain(rig.body, side, rig.body.global_transform.affine_inverse() * glove.visible_frame())
+					past_limit += 1
+					if strain > worst_strain:
+						worst_strain = strain
+						worst_pose = "%s wrist %.0f and %.0f degrees" % [where, rad_to_deg(bent.x), rad_to_deg(bent.y)]
+					worst_gap = maxf(worst_gap, strain - maxf(least, 1.0))
+					check(strain - maxf(least, 1.0) < STRAIN_MARGIN, "%s wrist bends %.0f and %.0f degrees (%.2f of its limits), an elbow that fits needs only %.2f" % [where, rad_to_deg(bent.x), rad_to_deg(bent.y), strain, least])
 	# The supporting glove turns about its palm, towards its arm.
 	hold(rig, "famas", Transform3D(Basis.IDENTITY, Vector3(0.10, 1.50, -0.28) * scale).scaled_local(Vector3.ONE * scale))
 	run(rig, true, 1)
@@ -378,5 +454,6 @@ func _initialize() -> void:
 		(test as Callable).call()
 		check(finished == done + 1, "%s stopped at a script error" % (test as Callable).get_method())
 		print("  %s: %s" % [(test as Callable).get_method(), "ok" if failures == before else "%d failures" % (failures - before)])
+	print("wrists past their limits: %d of %d, worst %.2f (%s), at most %.2f over the least possible; upper arm at most %.2f of its length" % [past_limit, poses_held, worst_strain, worst_pose, worst_gap, longest_arm])
 	if failures == 0: print("PASS: vr_body_rig_test")
 	quit(1 if failures > 0 else 0)

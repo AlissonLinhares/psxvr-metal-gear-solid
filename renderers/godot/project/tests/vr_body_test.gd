@@ -169,12 +169,56 @@ func test_gloves() -> void:
 	print("sleeve past the cuff's lip: %.1f mm" % (worst * 1000.0))
 	finished += 1
 
+## The side the solved elbow is on (metres above the arm or towards the chest; 0 = below or outside).
+func elbow_wrong(side: String) -> float:
+	var shoulder: Vector3 = body.joints["shoulder" + side]
+	return VrBody.elbow_wrong((body.joints["elbow" + side] as Vector3) - shoulder, (body.joints["wrist" + side] as Vector3) - shoulder, Vector3.RIGHT if side == "R" else Vector3.LEFT, 0.0)
+
+## Hands as real arms hold them (elbow down or out, wrist and forearm within their reach): the elbow is
+## never above the arm or on its inner side, and the wrist keeps its limits.
+func test_natural_arms() -> void:
+	check(VrBody.elbow_wrong(Vector3.DOWN, Vector3.FORWARD, Vector3.RIGHT, 0.0) == 0.0 and VrBody.elbow_wrong(Vector3.RIGHT, Vector3.FORWARD, Vector3.RIGHT, 0.0) == 0.0, "Down and out must be free for the elbow")
+	check(VrBody.elbow_wrong(Vector3.UP, Vector3.FORWARD, Vector3.RIGHT, 0.0) > 0.9 and VrBody.elbow_wrong(Vector3.LEFT, Vector3.FORWARD, Vector3.RIGHT, 0.0) > 0.9, "Up and in must be closed to the elbow")
+	var random := RandomNumberGenerator.new()
+	random.seed = 5
+	var over := 0
+	fresh()
+	for i in 400:
+		for side in gloves:
+			var sign := 1.0 if side == "right" else -1.0
+			var shoulder := Vector3(sign * 0.20, 1.47, 0.06)
+			var at := shoulder
+			var pole := Vector3.ZERO
+			for attempt in 200:
+				at = shoulder + (Vector3(sign * random.randf_range(-0.10, 0.65), random.randf_range(0.9, 1.95), random.randf_range(-0.6, 0.1)) - shoulder).limit_length(0.56)
+				var along := (at - shoulder).normalized()
+				pole = Vector3(sign * random.randf_range(0.1, 0.8), -random.randf_range(0.3, 1.0), 0.3)
+				pole = (pole - along * along.dot(pole)).normalized()
+				if pole.y <= 0.0 and pole.x * sign >= 0.0 and (pole.z > -0.1 or along.y > 0.0): break
+			var elbow: Vector3 = VrBody.bend(shoulder, at, 0.29, 0.28, pole)[0]
+			var back := (elbow - at).normalized()
+			var thumb := (-pole + back * pole.dot(back)).normalized().rotated(back, deg_to_rad(random.randf_range(-65, 65)))
+			var turn := Basis(thumb.cross(back), thumb, back) * Basis(Vector3.UP, deg_to_rad(random.randf_range(-40, 40))) * Basis(Vector3.RIGHT, deg_to_rad(random.randf_range(-18, 18)))
+			gloves[side].transform = Transform3D(turn, at - turn * VrBody.GLOVE_WRIST)
+		hold(Transform3D(Basis.IDENTITY, Vector3(0, 1.7, 0)), 0.0, 0, 1.0, 30)
+		for side in ["R", "L"]:
+			check(elbow_wrong(side) < 0.025, "Elbow %s is %.3f m up or in" % [side, elbow_wrong(side)])
+			var wrist: Vector3 = gloves["right" if side == "R" else "left"].transform * VrBody.GLOVE_WRIST
+			var into := (gloves["right" if side == "R" else "left"].transform as Transform3D).basis.orthonormalized().inverse()
+			var bent := VrBody.wrist_bend(into * (joint("elbow" + side) - wrist).normalized())
+			if Vector2(bent.x / VrBody.WRIST_FLEX, bent.y / VrBody.WRIST_SIDE).length() > 1.01: over += 1
+	check(over <= 8, "%d of 800 natural hands bend the wrist past its limits" % over)
+	print("natural hands past the wrist's limits: %d of 800" % over)
+	finished += 1
+
 ## Any reach: the elbow keeps out of the chest and the floor, and the arm still ends in the glove.
+## Many of these hands are impossible: there the elbow stays right and the wrist takes the rest.
 func test_elbows() -> void:
 	var random := RandomNumberGenerator.new()
 	random.seed = 7
 	var inside := 0
 	var reaches := 0
+	var over := 0
 	fresh()
 	for i in 400:
 		var eyes := 1.70
@@ -196,9 +240,11 @@ func test_elbows() -> void:
 			if joint("wrist" + side).distance_to(wrist) < 0.005: reaches += 1
 			var back := (gloves["right" if side == "R" else "left"].transform as Transform3D).basis.orthonormalized().inverse() * (joint("elbow" + side) - wrist).normalized()
 			var bent := VrBody.wrist_bend(back)
-			check(Vector2(bent.x / VrBody.WRIST_FLEX, bent.y / VrBody.WRIST_SIDE).length() < 1.01, "Wrist %s bends %.0f and %.0f degrees" % [side, rad_to_deg(bent.x), rad_to_deg(bent.y)])
+			if Vector2(bent.x / VrBody.WRIST_FLEX, bent.y / VrBody.WRIST_SIDE).length() > 1.01: over += 1
+			check(elbow_wrong(side) < 0.045, "Elbow %s is %.3f m up or in" % [side, elbow_wrong(side)])
 			check(joint("elbow" + side).y > 0.03, "Elbow %s in the floor" % side)
 	check(inside == 0, "%d of 800 elbows went into the chest" % inside)
+	check(over < 200, "%d of 800 wrists bend past their limits" % over)
 	check(reaches == 800, "Only %d of 800 arms reached their glove" % reaches)
 	finished += 1
 
@@ -307,7 +353,7 @@ func _initialize() -> void:
 		check(hand.load_hand(side, LAYER).is_empty(), "%s glove did not load" % side)
 		gloves[side] = hand
 	if error.is_empty():
-		for test in [test_model, test_height_and_scale, test_height_learning, test_gloves, test_elbows, test_stances, test_walk, test_states]:
+		for test in [test_model, test_height_and_scale, test_height_learning, test_gloves, test_natural_arms, test_elbows, test_stances, test_walk, test_states]:
 			var before := failures
 			var done := finished
 			var started := Time.get_ticks_msec()
