@@ -35,4 +35,31 @@ int MgsSoldierRange(int original);
  * soldier's chase distance (2.5 to 8 m) and makes him run up to it; that test stays. */
 int MgsSoldierInRange(int distance, int shoot_range, int sees);
 
+/*
+ * The cinema screen: script cameras and scenes during play, where the pad is taken from the
+ * player but the guards go on. With their long sight they found Snake standing there and killed
+ * him before the player had him back (heliport s01a, seen from 24.8 m; Alisson 2026-12-24). So
+ * with the option on, soldiers and cameras do not see Snake while that screen is on, however
+ * near. With it off the original scenes are untouched.
+ */
+
+/* Is this the cinema screen? `gameplay`: VR's first-person view is on; `flat`: play itself is on
+ * the flat screen (a native view of Snake's own eyes, or first person switched off), so only
+ * `scripted` (a demo or a script has the pad) makes it a scene. */
+int MgsEnemyCinema(int vr, int gameplay, int flat, int scripted);
+
+/* game/camera.c, every frame. */
+void MgsEnemySetCinema(int on);
+
+/* Non-zero while no soldier or camera may see Snake. */
+int MgsEnemyBlind(void);
+
+/* The same for the stage's own surveillance camera (enemy/camera2.c). The one of the
+ * communication tower (s11a) must see Snake in its scene: that raises the alarm the chase up
+ * the stairs waits for. `stage`: GM_GetArea(0). */
+int MgsStageCameraBlind(const char *stage);
+
+/* Snake's distance for a blind soldier: some attack a near Snake without looking. */
+#define MGS_ENEMY_BLIND_DISTANCE 30000
+
 #endif

@@ -132,6 +132,25 @@ for rel in ["okajima/valcan", "chara/hind", "chara/hind2", "takabe/rex", "okajim
         for source in folder.rglob("*.c"):
             check(not re.search(r"Mgs(Enemy|Soldier)(In)?Range", read(source)), "%s: a boss or vehicle uses MgsEnemyRange" % source.name)
 
+# Nobody sees Snake while the cinema screen is on (Alisson 2026-12-24), tests/mgs_modern_cinema_sight_test.c.
+BLIND_PATCH = ROOT / "patches" / "mgs-vr-cinema-blind.patch"
+blind = read(BLIND_PATCH) if BLIND_PATCH.exists() else ""
+check('"patches/mgs-vr-cinema-blind.patch"' in read(ROOT / "sources.lock.json"), "sources.lock.json does not apply mgs-vr-cinema-blind.patch")
+for rel in ["enemy/enemy.c", "animal/zako11a/zk11aact.c", "animal/zako11e/zk11eenemy.c", "animal/zako11f/zk11fact.c",
+            "overlays/s10a/animal/zako10/zk10act.c", "overlays/s14e/animal/zako14/zk11aact.c",
+            "overlays/s19a/guard/sensing.c", "enemy/camera.c", "enemy/camera2.c", "okajima/guncame.c"]:
+    call = "MgsStageCameraBlind( GM_GetArea( 0 ) )" if rel == "enemy/camera2.c" else "MgsEnemyBlind()"
+    check(read(VENDOR / rel).count(call) == 1, "%s: sight is not off on the cinema screen" % rel)
+    check("diff --git a/source/%s b/source/%s" % (rel, rel) in blind, "the cinema patch does not touch %s" % rel)
+camera = read(VENDOR / "game" / "camera.c")
+check(re.search(r"FirstPersonUpdate\(shake\);\s*FirstPersonNoteCinema\(\);", camera) and
+      re.search(r"MGS_VR_VIEW_CUTSCENE : 0, NULL\);\s*FirstPersonNoteCinema\(\);", camera),
+      "game/camera.c does not tell the enemies about the cinema screen after both views are published")
+check("diff --git a/source/game/camera.c" in blind, "the cinema patch does not touch game/camera.c")
+# Nostalgic: the patch only adds native lines, all behind that one test.
+check(not [line for line in blind.splitlines() if line[:1] == "-" and not line.startswith("---")], "the cinema patch removes original lines")
+check("return cinema && MgsEnemyRangeEnabled();" in read(ROOT / "src" / "mgs_enemy_range.c"), "the cinema blindness is not gated on the option")
+
 # Build and launcher wiring.
 cmake = read(ROOT / "CMakeLists.txt")
 check(re.search(r"add_library\(mgs_game STATIC[^)]*src/mgs_enemy_range\.c", cmake), "mgs_game does not build src/mgs_enemy_range.c")

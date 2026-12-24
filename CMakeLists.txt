@@ -522,7 +522,7 @@ if(BUILD_TESTING)
     endif()
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         tests/prepare_vr_cinema_test.py tests/prepare_mantis_test.py vendor/mgs/source/game/camera.c)
-    add_executable(mgs_vr_cinema_test tests/mgs_vr_cinema_test.c)
+    add_executable(mgs_vr_cinema_test tests/mgs_vr_cinema_test.c src/mgs_enemy_range.c src/mgs_vr_experience.c)
     target_include_directories(mgs_vr_cinema_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"
         include vendor/mgs/source vendor/mgs/source/include vendor/psyz/psyz/include)
     target_compile_definitions(mgs_vr_cinema_test PRIVATE __psyz MGS_NATIVE INTEGRAL)
@@ -666,6 +666,17 @@ if(BUILD_TESTING)
     target_compile_definitions(mgs_modern_guard_think_test PRIVATE __psyz MGS_NATIVE INTEGRAL _CRT_SECURE_NO_WARNINGS)
     target_compile_options(mgs_modern_guard_think_test PRIVATE -UNDEBUG -w -fno-strict-aliasing -fwrapv -funsigned-char)
     add_test(NAME mgs_modern_guard_think_test COMMAND mgs_modern_guard_think_test)
+    # That long sight is off on the cinema screen: every guard and camera with its own eyes.
+    foreach(eyes IN ITEMS ENEMY ZAKO11A ZAKO11E ZAKO11F S10 S14 S19 CAMERA CAMERA2 GUNCAME)
+        string(TOLOWER "mgs_modern_cinema_sight_${eyes}_test" sight_target)
+        add_executable(${sight_target} tests/mgs_modern_cinema_sight_test.c
+            tests/mgs_modern_cinema_sight_stubs.c src/mgs_enemy_range.c src/mgs_vr_experience.c)
+        target_include_directories(${sight_target} PRIVATE
+            include vendor/mgs/source vendor/mgs/source/include vendor/psyz/psyz/include)
+        target_compile_definitions(${sight_target} PRIVATE __psyz MGS_NATIVE INTEGRAL _CRT_SECURE_NO_WARNINGS SIGHT_${eyes})
+        target_compile_options(${sight_target} PRIVATE -UNDEBUG -w -fno-strict-aliasing -fwrapv -funsigned-char)
+        add_test(NAME ${sight_target} COMMAND ${sight_target})
+    endforeach()
     # VR: a dead guard comes back out of the headset's view (include/mgs_vr_guard_return.h).
     add_executable(mgs_vr_guard_return_test tests/mgs_vr_guard_return_test.c src/mgs_vr_guard_return.c
         vendor/mgs/source/libhzd/navigate.c vendor/mgs/source/libhzd/route.c)

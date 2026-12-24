@@ -1,0 +1,238 @@
+diff --git a/source/animal/zako11a/zk11aact.c b/source/animal/zako11a/zk11aact.c
+--- a/source/animal/zako11a/zk11aact.c
++++ b/source/animal/zako11a/zk11aact.c
+@@ -211,6 +211,16 @@ static void CheckVision( Work *work )
+         return;
+     }
+ #endif
++#ifdef MGS_NATIVE
++    /* Modern VR, long sight: nobody sees Snake while the cinema screen is on. */
++    if ( MgsEnemyBlind() )
++    {
++        work->vision.pad = 0;
++        work->field_B90 = 0;
++        work->sn_dis = MGS_ENEMY_BLIND_DISTANCE;
++        return;
++    }
++#endif
+ 
+     height = ABS( pos->vy - work->control.mov.vy );
+ 
+diff --git a/source/animal/zako11e/zk11eenemy.c b/source/animal/zako11e/zk11eenemy.c
+--- a/source/animal/zako11e/zk11eenemy.c
++++ b/source/animal/zako11e/zk11eenemy.c
+@@ -284,6 +284,16 @@ void s11e_zk11ecom_800D8668( ZakoWork* work )
+         return;
+     }
+ #endif
++#ifdef MGS_NATIVE
++    /* Modern VR, long sight: nobody sees Snake while the cinema screen is on. */
++    if ( MgsEnemyBlind() )
++    {
++        work->vision.field_B92 = 0;
++        work->field_B94 = 0;
++        work->sn_dis = MGS_ENEMY_BLIND_DISTANCE;
++        return;
++    }
++#endif
+ 
+     diff = pos->vy - work->control.mov.vy;
+     if ( diff < 0 )
+diff --git a/source/animal/zako11f/zk11fact.c b/source/animal/zako11f/zk11fact.c
+--- a/source/animal/zako11f/zk11fact.c
++++ b/source/animal/zako11f/zk11fact.c
+@@ -284,6 +284,16 @@ void s11i_asiato_800CDD64( Zako11FWork *work )
+         return;
+     }
+ #endif
++#ifdef MGS_NATIVE
++    /* Modern VR, long sight: nobody sees Snake while the cinema screen is on. */
++    if ( MgsEnemyBlind() )
++    {
++        work->vision.field_B92 = 0;
++        work->field_B94 = 0;
++        work->sn_dis = MGS_ENEMY_BLIND_DISTANCE;
++        return;
++    }
++#endif
+ 
+     height = pos->vy - work->control.mov.vy;
+     if ( height < 0 )
+diff --git a/source/enemy/camera.c b/source/enemy/camera.c
+--- a/source/enemy/camera.c
++++ b/source/enemy/camera.c
+@@ -169,6 +169,14 @@ int s01a_camera_800D4E08(Work *work)
+         return 0;
+     }
+ 
++#ifdef MGS_NATIVE
++    /* Modern VR, long sight: nobody sees Snake while the cinema screen is on. */
++    if (MgsEnemyBlind())
++    {
++        work->field_1DC = 0;
++        return 0;
++    }
++#endif
+     ctrl = &work->control;
+     if (!(ctrl->map->index & GM_PlayerMap))
+     {
+diff --git a/source/enemy/camera2.c b/source/enemy/camera2.c
+--- a/source/enemy/camera2.c
++++ b/source/enemy/camera2.c
+@@ -144,6 +144,11 @@ static int CheckVisible( Work *work )
+     SVECTOR *mov;
+     int dy, dx;
+ 
++#ifdef MGS_NATIVE
++    /* Modern VR, long sight: nobody sees Snake while the cinema screen is on, except the
++     * tower's camera (s11a), whose alarm its scene waits for. */
++    if ( MgsStageCameraBlind( GM_GetArea( 0 ) ) ) return 0;
++#endif
+     if ( !( work->control.map->index & GM_PlayerMap ) ) return 0;
+ 
+     mov = &work->control.mov;
+diff --git a/source/enemy/enemy.c b/source/enemy/enemy.c
+--- a/source/enemy/enemy.c
++++ b/source/enemy/enemy.c
+@@ -306,6 +306,16 @@ void s00a_command_800C9E68( WatcherWork* work )
+         work->alert_level = 0;
+         return;
+     }
++#endif
++#ifdef MGS_NATIVE
++    /* Modern VR, long sight: nobody sees Snake while the cinema screen is on. */
++    if ( MgsEnemyBlind() )
++    {
++        work->vision.field_B92 = 0;
++        work->field_B94 = 0;
++        work->sn_dis = MGS_ENEMY_BLIND_DISTANCE;
++        return;
++    }
+ #endif
+     if ( dis == 0 )
+     {
+diff --git a/source/game/camera.c b/source/game/camera.c
+--- a/source/game/camera.c
++++ b/source/game/camera.c
+@@ -925,6 +925,7 @@ void GM_PanCamera(SVECTOR *pan)
+ #include "mgs_first_person.h"
+ #include "mgs_vr.h"
+ #include "mgs_vr_m60.h"
++#include "mgs_enemy_range.h"
+ #include <math.h>
+ #include <string.h>
+ #include "sound/g_sound.h"
+@@ -1683,6 +1684,20 @@ static void FirstPersonUpdate(int shake)
+ }
+ #endif
+ 
++#ifdef MGS_NATIVE
++/* The enemies' long sight (mgs_enemy_range.h) is off while VR shows the cinema screen. */
++static void FirstPersonNoteCinema(void)
++{
++    unsigned view = 0;
++
++    if (MgsVrEnabled())
++        MgsVrGetView(&view, NULL, NULL);
++    MgsEnemySetCinema(MgsEnemyCinema(MgsVrEnabled(), (view & MGS_VR_VIEW_GAMEPLAY) != 0,
++        GM_Camera.first_person != 0 || !MgsFirstPersonEnabled(),
++        (GM_GameStatus & (STATE_DEMO | STATE_PADDEMO | STATE_PADRELEASE)) != 0));
++}
++#endif
++
+ static void Act(GV_ACT *work)
+ {
+     int changed;
+@@ -1728,6 +1743,7 @@ static void Act(GV_ACT *work)
+ 
+                 camera_act_helper4_8002F78C();
+                 FirstPersonUpdate(shake);
++                FirstPersonNoteCinema();
+             }
+ #else
+             camera_act_helper4_8002F78C();
+@@ -1745,6 +1761,7 @@ static void Act(GV_ACT *work)
+         /* Cutscenes own the camera and every actor they draw. */
+         MgsFirstPersonSetHiddenObjects(NULL);
+         FirstPersonPublishVrView((GM_GameStatus & STATE_DEMO) ? MGS_VR_VIEW_CUTSCENE : 0, NULL);
++        FirstPersonNoteCinema();
+     }
+ #endif
+ }
+diff --git a/source/okajima/guncame.c b/source/okajima/guncame.c
+--- a/source/okajima/guncame.c
++++ b/source/okajima/guncame.c
+@@ -248,6 +248,13 @@ int GunCame_800C7224(Work *work)
+         return 0;
+     }
+ 
++#ifdef MGS_NATIVE
++    /* Modern VR, long sight: nobody sees Snake while the cinema screen is on. */
++    if (MgsEnemyBlind())
++    {
++        return 0;
++    }
++#endif
+     if (GM_PlayerStatus & PLAYER_INTRUDE)
+     {
+         return 0;
+diff --git a/source/overlays/s10a/animal/zako10/zk10act.c b/source/overlays/s10a/animal/zako10/zk10act.c
+--- a/source/overlays/s10a/animal/zako10/zk10act.c
++++ b/source/overlays/s10a/animal/zako10/zk10act.c
+@@ -200,6 +200,16 @@ static void CheckVision(Work *work)
+ 
+     dis = GV_VecLen3(&tmp);
+     work->sn_dis = dis;
++#ifdef MGS_NATIVE
++    /* Modern VR, long sight: nobody sees Snake while the cinema screen is on. */
++    if ( MgsEnemyBlind() )
++    {
++        work->vision.pad = 0;
++        work->field_B90 = 0;
++        work->sn_dis = MGS_ENEMY_BLIND_DISTANCE;
++        return;
++    }
++#endif
+ 
+     height = ABS(pos->vy - work->control.mov.vy);
+ 
+diff --git a/source/overlays/s14e/animal/zako14/zk11aact.c b/source/overlays/s14e/animal/zako14/zk11aact.c
+--- a/source/overlays/s14e/animal/zako14/zk11aact.c
++++ b/source/overlays/s14e/animal/zako14/zk11aact.c
+@@ -212,6 +212,16 @@ static void Z14_CheckVision(Work *work)
+         return;
+     }
+ #endif
++#ifdef MGS_NATIVE
++    /* Modern VR, long sight: nobody sees Snake while the cinema screen is on. */
++    if ( MgsEnemyBlind() )
++    {
++        work->vision.pad = 0;
++        work->field_B9C = 0;
++        work->sn_dis = MGS_ENEMY_BLIND_DISTANCE;
++        return;
++    }
++#endif
+ 
+     height = ABS(pos->vy - work->control.mov.vy);
+ 
+diff --git a/source/overlays/s19a/guard/sensing.c b/source/overlays/s19a/guard/sensing.c
+--- a/source/overlays/s19a/guard/sensing.c
++++ b/source/overlays/s19a/guard/sensing.c
+@@ -195,6 +195,16 @@ int s19a_800D220C(S19Work *work)
+         work->alert_level = 0;
+         return 0;
+     }
++#endif
++#ifdef MGS_NATIVE
++    /* Modern VR, long sight: nobody sees Snake while the cinema screen is on. */
++    if ( MgsEnemyBlind() )
++    {
++        work->vision.pad = 0;
++        work->field_B90 = 0;
++        work->sn_dis = MGS_ENEMY_BLIND_DISTANCE;
++        return 0;
++    }
+ #endif
+     vy = work->control.mov.vy;
+     v5 = GM_PlayerPosition.vy - vy;

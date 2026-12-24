@@ -9,6 +9,8 @@
 #include "libgv/libgv.h"
 #include "libdg/libdg.h"
 #include "game/game.h"
+#include "mgs_enemy_range.h"
+#include "mgs_vr_experience.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -42,6 +44,16 @@ int GV_Time;
 static int m60_gunner;
 static int MgsVrM60Gunner(int tick) { (void)tick; return m60_gunner; }
 
+/* FirstPersonUpdate publishes the view it chose; FirstPersonNoteCinema reads it back. */
+#define MGS_VR_VIEW_GAMEPLAY 1
+static int FirstPersonGameplayActive(void);
+static void MgsVrGetView(unsigned *flags, int eye[3], int facing[2])
+{
+    (void)eye;
+    (void)facing;
+    *flags = FirstPersonGameplayActive() ? MGS_VR_VIEW_GAMEPLAY : 0;
+}
+
 #include "vr_cinema_helpers.inc"
 
 static void Reset(void)
@@ -67,6 +79,54 @@ static void ExpectCinema(int status, const char *what)
         fprintf(stderr, "first person stayed active during %s\n", what);
         assert(0);
     }
+}
+
+/* Do the guards see Snake in this frame? */
+static int GuardsBlind(void)
+{
+    FirstPersonNoteCinema();
+    return MgsEnemyBlind();
+}
+
+/* The guards' long sight is off exactly while the cinema screen is on (Alisson 2026-12-24:
+ * they killed Snake during a scene; heliport s01a, status and flag from his log). */
+static void GuardsAreBlindInScenes(void)
+{
+    MgsVrExperienceConfigure(MGS_MODERN_ENEMY_RANGE);
+    Reset();
+    assert(!GuardsBlind());
+    GM_GameStatus = 0x10000020;
+    assert((GM_GameStatus & STATE_PADRELEASE) && GuardsBlind());
+    GM_GameStatus = STATE_CUT_IN;
+    assert(GuardsBlind());
+    GM_GameStatus = STATE_DEMO;
+    assert(GuardsBlind());
+    GM_GameStatus = 0;
+    GM_Camera.flag = 0x200;
+    assert(GuardsBlind());
+    /* Played on the flat screen, not watched: binoculars and scopes, first person off. */
+    Reset();
+    GM_Camera.first_person = 1;
+    assert(!FirstPersonGameplayActive() && !GuardsBlind());
+    GM_GameStatus = STATE_PADRELEASE;
+    assert(GuardsBlind());
+    Reset();
+    first_person = 0;
+    assert(!GuardsBlind());
+    GM_GameStatus = STATE_PADRELEASE;
+    assert(GuardsBlind());
+    /* The option off, or no VR: the original scenes. */
+    Reset();
+    GM_GameStatus = STATE_PADRELEASE;
+    MgsVrExperienceConfigure(0);
+    assert(!GuardsBlind());
+    MgsVrExperienceConfigure(MGS_MODERN_ALL & ~MGS_MODERN_ENEMY_RANGE);
+    assert(!GuardsBlind());
+    MgsVrExperienceConfigure(MGS_MODERN_ALL);
+    vr = 0;
+    assert(!GuardsBlind());
+    Reset();
+    assert(!GuardsBlind());
 }
 
 int main(void)
@@ -278,6 +338,7 @@ int main(void)
     vr = 1;
     m60_gunner = 0;
     assert(!FirstPersonGameplayActive());
+    GuardsAreBlindInScenes();
     puts("VR first person gives way to the cinema screen in every cinematic");
     return 0;
 }
