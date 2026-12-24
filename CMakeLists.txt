@@ -564,6 +564,8 @@ if(BUILD_TESTING)
     add_test(NAME mgs_vr_gas_test COMMAND mgs_vr_gas_test)
     add_test(NAME vr_gas_wiring COMMAND "${Python3_EXECUTABLE}" -m unittest tests.test_vr_gas_wiring)
     set_tests_properties(vr_gas_wiring PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_test(NAME vr_ammo_count_wiring COMMAND "${Python3_EXECUTABLE}" -m unittest tests.test_vr_ammo_count_wiring)
+    set_tests_properties(vr_ammo_count_wiring PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     foreach(fork_fixture IN ITEMS smoke_script xa_decoder)
         execute_process(COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/prepare_${fork_fixture}_test.py"

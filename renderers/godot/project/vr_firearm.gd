@@ -166,6 +166,12 @@ var recoil := VrRecoil.new()
 var request := KEEP
 var awaiting := KEEP
 var awaiting_frames := 0
+## The native count last reported while the request was on its way.
+var awaiting_seen := 0
+## The gun is as the game loaded it: no shot, no hand on its magazine or action yet.
+var fresh := false
+## The MP5 SD's total (chara/snake/vr_dual.c): its rounds are not counted down.
+const UNCOUNTED := 999
 ## The game puts the drawn gun away by itself while the hand still holds it (Snake knocked
 ## down, sna_init.c keeps it in field_A3A and draws it again when he stands up): the gun's
 ## chamber and magazine are kept here and given back when the same gun returns, instead of
@@ -175,10 +181,6 @@ var kept_seated := false
 ## The gun was drawn as a hand left it: its magazine is there only if it was (a chambered round
 ## alone, magazine dropped, stays without one).
 var kept_restored := false
-## Frames after such a return in which the game's own re-created magazine count (the weapon
-## actor's init fills it) is overridden by the one the hand left.
-var restored_frames := 0
-const RESTORE_FRAMES := 90
 var world_parent: Node3D
 var world_scale := 1.0
 var left_grip_was := false
@@ -326,7 +328,6 @@ func set_native(next_weapon: int, next_magazine: int, next_max: int, next_ammo: 
 		if next_weapon >= 0: kept = {}
 		kept_seated = false
 		kept_restored = false
-		restored_frames = 0
 		_drop_gun()
 		# A magazine count still on its way belonged to the old gun: the new one starts clean
 		# (otherwise its first shots were read as that reply and never counted).
@@ -343,6 +344,7 @@ func set_native(next_weapon: int, next_magazine: int, next_max: int, next_ammo: 
 		slide_locked = false
 		cocked = true
 		_reset_action()
+		fresh = not back and next_max > 0
 		if back:
 			# The same gun back in the hand after the game put it away: as the hand left it.
 			chambered = bool(saved.chambered) and next_ammo > 0
@@ -351,7 +353,6 @@ func set_native(next_weapon: int, next_magazine: int, next_max: int, next_ammo: 
 			kept_restored = true
 			slide_locked = bool(saved.slide_locked)
 			cocked = bool(saved.cocked)
-			restored_frames = RESTORE_FRAMES
 			return
 		# Launchers have no native magazine: a fresh draw has an empty tube until the hand
 		# loads one, and the native side is told so.
@@ -368,35 +369,61 @@ func set_native(next_weapon: int, next_magazine: int, next_max: int, next_ammo: 
 		magazine_max = next_max
 		ammo = next_ammo
 		return
-	# While a magazine-count request is on its way, the native side still reports the old
-	# count: never read that difference as shots (it fired phantom rounds on every reload).
+	# While a magazine-count request is on its way, the native side still reports the old count:
+	# that difference is never read as shots (it fired phantom rounds on every reload). Rounds
+	# fired meanwhile are told by the total.
 	if awaiting != KEEP:
 		awaiting_frames += 1
-		if next_magazine == awaiting or awaiting_frames > 20:
-			awaiting = KEEP
+		for shot in _fired_meanwhile(next_magazine, next_ammo): _shot()
 		magazine_max = next_max
 		ammo = next_ammo
-		native_magazine = next_magazine if awaiting == KEEP else native_magazine
-		return
-	# The gun just came back: the game's weapon actor filled its own magazine when it was
-	# re-created; the hand's count wins (a rise is never a shot).
-	if restored_frames > 0:
-		restored_frames -= 1
-		if gun != null and VrGuns.has_model(weapon) and next_magazine > _desired():
-			magazine_max = next_max
-			ammo = next_ammo
+		awaiting_seen = next_magazine
+		if next_magazine == awaiting or next_magazine == _desired() or awaiting_frames > 20:
+			awaiting = KEEP
 			native_magazine = next_magazine
-			_sync()
-			return
-	# Rounds that left the native magazine are shots: take them from the chamber, then let
-	# the action cycle the next round from the magazine.
-	if next_magazine < native_magazine and VrGuns.has_model(weapon):
-		for shot in native_magazine - next_magazine:
-			_shot()
+			_match_native()
+		return
+	# Rounds that left the native magazine and the total are shots: take them from the chamber,
+	# then let the action cycle the next round from the magazine.
+	if VrGuns.has_model(weapon):
+		var fired := maxi(native_magazine - next_magazine, 0)
+		if next_ammo < UNCOUNTED: fired = mini(fired, maxi(ammo - next_ammo, 0))
+		for shot in fired: _shot()
 	weapon = next_weapon
 	magazine_max = next_max
 	ammo = next_ammo
 	native_magazine = next_magazine
+	_match_native()
+
+## Rounds fired while a magazine-count request was on its way. The total tells them; the MP5 SD's
+## never falls, so there the count does, against the old one or the one asked for.
+func _fired_meanwhile(next_magazine: int, next_ammo: int) -> int:
+	if not VrGuns.has_model(weapon): return 0
+	if next_ammo < UNCOUNTED: return clampi(ammo - next_ammo, 0, _loaded())
+	if next_magazine == awaiting: return 0
+	var short := awaiting - next_magazine
+	var fell := awaiting_seen - next_magazine
+	if fell > 0: return mini(fell, short) if short > 0 else fell
+	return short if fell < 0 and short in [1, 2] else 0
+
+## The game loads its gun by itself when it builds it, and builds it again under the hand (the
+## PSG1 when a scripted scene begins or ends: 5 rounds the first time, 6 the next). The rounds of
+## a gun just drawn follow it; once the hand has fired or handled it, the hand's count goes back
+## to the game. Left apart, the gun fired more rounds than the hand (and the watch) counted.
+func _match_native() -> void:
+	if not VrGuns.has_model(weapon) or magazine_max <= 0 or native_magazine == _desired(): return
+	if fresh:
+		chambered = native_magazine > 0
+		seated_rounds = maxi(native_magazine - 1, 0)
+		if gun != null and seated == null and chambered:
+			seated = guns.magazine(parts, layer)
+			gun.add_child(seated)
+		return
+	# Never more in the gun than there is in all.
+	if _loaded() > ammo:
+		chambered = chambered and ammo > 0
+		seated_rounds = maxi(ammo - (1 if chambered else 0), 0)
+	if gun != null: _sync()
 
 func uses_vr_model() -> bool:
 	return VrGuns.has_model(weapon)
@@ -617,9 +644,13 @@ func _action_held() -> bool:
 func _capacity() -> int:
 	return maxi(magazine_max - 1, 1)
 
+## Rounds in the gun: the chambered one and the seated magazine's (a gun not drawn yet has it too).
+func _loaded() -> int:
+	return (1 if chambered else 0) + (seated_rounds if seated != null or gun == null else 0)
+
 ## Rounds not in the gun or the hand: a dropped magazine's are back here (_to_floor).
 func _reserve() -> int:
-	return maxi(ammo - (1 if chambered else 0) - (seated_rounds if seated != null else 0) - hand_rounds, 0)
+	return maxi(ammo - _loaded() - hand_rounds, 0)
 
 ## What the native gun may fire: nothing until a round is chambered (rack the slide), then
 ## the chambered round plus the seated magazine.
@@ -627,9 +658,10 @@ func _desired() -> int:
 	# Endless belt (M60): always one round ready.
 	if settings.get("endless", false): return 0 if out_of_battery else 1
 	if not chambered or out_of_battery: return 0
-	return 1 + (seated_rounds if seated != null else 0)
+	return _loaded()
 
 func _sync() -> void:
+	fresh = false
 	var wanted := _desired()
 	if self_fed:
 		# Nothing to ask the game: this script fires the gun (second_shots).
@@ -637,6 +669,7 @@ func _sync() -> void:
 		return
 	if wanted != native_magazine:
 		request = wanted
+		awaiting_seen = native_magazine
 		native_magazine = wanted
 		awaiting = wanted
 		awaiting_frames = 0
@@ -645,11 +678,18 @@ func _sync() -> void:
 func _both_hands() -> bool:
 	return support or (taking and not settings.get("two_handed", false))
 
+## The gun in the hand for the wrist watch, {} without one: the "rounds" in it (magazine and
+## chamber), its full load ("capacity", chamber included) and "endless" (M60).
+func ammo_status() -> Dictionary:
+	if not held or gun == null: return {}
+	return {"rounds": _loaded(), "capacity": maxi(magazine_max, 1), "endless": bool(settings.get("endless", false))}
+
 func _shot() -> void:
 	var now := Time.get_ticks_usec() / 1000000.0
 	if last_shot_at < 0.0 or now - last_shot_at > SHOT_BURST_GAP: burst_shots = 0
 	burst_shots += 1
 	last_shot_at = now
+	fresh = false
 	var both := _both_hands()
 	recoil.shot(both)
 	# One hand takes the whole shot; two share it. Kept at half strength: a full-strength pulse
@@ -896,8 +936,8 @@ func _build_gun() -> void:
 	if settings.has("calibre"):
 		round_view = VrRounds.view(settings.calibre, false, layer)
 		gun.add_child(round_view)
-	# The native magazine starts as the game loaded it; mirror it.
-	_sync()
+	# The native magazine starts as the game loaded it; a gun back in the hand gives it its own.
+	if not fresh: _sync()
 	_build_suppressor()
 
 ## The model's own Suppressor part (hidden by vr_guns.gd) and its green fitting guide.
@@ -1613,7 +1653,6 @@ func set_second(next_weapon: int, next_ammo: int, next_max: int, state: Dictiona
 		if next_weapon >= 0 and not state.is_empty() and int(state.get("weapon", -1)) == next_weapon: kept = state.duplicate()
 		elif next_weapon >= 0: kept = {}
 		set_native(next_weapon, mini(next_max, next_ammo) if next_weapon >= 0 else 0, next_max, next_ammo)
-		restored_frames = 0
 		request = KEEP
 		awaiting = KEEP
 		native_magazine = _desired()

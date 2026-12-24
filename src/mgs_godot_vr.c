@@ -331,6 +331,18 @@ void MgsGodotPublishVr(void)
     state.magazine = GM_Magazine;
     state.magazine_max = GM_MagazineMax;
     state.ammo = GM_Weapon >= 0 ? GM_Weapons[GM_Weapon] : 0;
+    {
+        extern int MgsVrMainMagazine(int *ammo, int *loaded);
+        int ammo, loaded, full = MgsVrMainMagazine(&ammo, &loaded);
+
+        /* A firearm: its full load with the chambered round, whatever GM_MagazineMax says now. */
+        if (full)
+        {
+            state.magazine = loaded;
+            state.magazine_max = full;
+            state.ammo = ammo;
+        }
+    }
     state.target_count = MgsVrGetTargets(state.targets);
     state.stance = (GM_PlayerStatus & (PLAYER_GROUND | PLAYER_INTRUDE)) ? 2 : (GM_PlayerStatus & PLAYER_SQUAT) ? 1 : 0;
     state.item = GM_Item;

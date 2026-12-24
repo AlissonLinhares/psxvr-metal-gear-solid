@@ -1,0 +1,49 @@
+diff --git a/source/chara/snake/vr_dual.c b/source/chara/snake/vr_dual.c
+--- a/source/chara/snake/vr_dual.c
++++ b/source/chara/snake/vr_dual.c
+@@ -142,6 +142,26 @@ int MgsVrSecondMagazine(int raw, int *ammo)
+     return 0;
+ }
+ 
++/* The same for the native firearm (GM_Weapon), and the rounds loaded in it. The full load stays
++ * the same: GM_MagazineMax loses the chambered round with the first shot and in a gun drawn
++ * after an empty one. Until Snake has drawn the weapon just asked for, GM_Magazine is still the
++ * old gun's: what NewSOCOM, NewFAMAS and NewRifle will load is given instead. */
++int MgsVrMainMagazine(int *ammo, int *loaded)
++{
++    extern short snake_weapon_idx_800BDCBA;
++    const int raw = GM_Weapon == WP_Famas && !MgsFamasIsMp5(GM_GameLevel) ? WP_Famas | MGS_FAMAS_REQUEST : GM_Weapon;
++    const int full = MgsVrSecondMagazine(raw, ammo);
++
++    *loaded = GM_Magazine;
++    if (full && snake_weapon_idx_800BDCBA != GM_Weapon)
++    {
++        *loaded = GM_Magazine ? full : full - 1;
++        if (*loaded > *ammo)
++            *loaded = *ammo > 0 ? *ammo : 0;
++    }
++    return full;
++}
++
+ static void SecondShot(int raw, SVECTOR *at)
+ {
+     const int id = raw & ~MGS_FAMAS_REQUEST;
+diff --git a/source/game/camera.c b/source/game/camera.c
+--- a/source/game/camera.c
++++ b/source/game/camera.c
+@@ -1279,9 +1279,14 @@ static void FirstPersonApplyHandRequests(void)
+         MENU_VrUseItem(requests[MGS_VR_REQ_USE]);
+     if (requests[MGS_VR_REQ_MAGAZINE] != MGS_VR_KEEP && GM_Weapon != WP_None && GM_MagazineMax > 0)
+     {
++        extern int MgsVrMainMagazine(int *ammo, int *loaded);
+         int count = requests[MGS_VR_REQ_MAGAZINE];
+-        int total = GM_Weapons[GM_Weapon];
++        int total, loaded;
++        int full = MgsVrMainMagazine(&total, &loaded);
+ 
++        /* A new magazine under a chambered round: the gun takes both (a shot lowered the maximum). */
++        if (!full) total = GM_Weapons[GM_Weapon];
++        if (count > GM_MagazineMax && full > GM_MagazineMax) GM_MagazineMax = full;
+         if (count > GM_MagazineMax) count = GM_MagazineMax;
+         if (count > total) count = total;
+         GM_Magazine = count < 0 ? 0 : count;

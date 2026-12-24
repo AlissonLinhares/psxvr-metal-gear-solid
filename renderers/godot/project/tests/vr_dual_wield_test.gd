@@ -418,7 +418,7 @@ func _second_gun(origin: XROrigin3D, head: XRCamera3D, left: XRController3D, rig
 	var state: Dictionary = gun.snapshot()
 	main.kept = state.duplicate()
 	main.set_native(0, 13, 13, 57)
-	check(main.seated_rounds == 9 and main.chambered and main.restored_frames > 0, "The main handler did not take the second gun's magazine (%d)" % main.seated_rounds)
+	check(main.seated_rounds == 9 and main.chambered, "The main handler did not take the second gun's magazine (%d)" % main.seated_rounds)
 	var back = VrWeapon.new()
 	origin.add_child(back)
 	back.setup(1, head, left, right, null, null, false)
@@ -584,6 +584,10 @@ func _game_frame(rig, inventory, now: float, label: String) -> Dictionary:
 	rig._set_weapon_hand()
 	rig.weapon_handler.update(inventory.holding_weapon(), now, 1.0 / 90.0, false)
 	rig._update_second(true, now, 1.0 / 90.0, false)
+	# A gun in each hand: the watch has both, the left hand's first.
+	if rig.weapon_handler.held and rig.weapon_second.held:
+		var shown: Array = rig._guns_in_hands()
+		check(shown.size() == 2 and shown[0].side == "left" and shown[1].side == "right", label + ": two guns on the watch as %s" % [shown])
 	return {"named": named, "id": id, "shots": shots}
 
 func _handshake_case(rig, inventory, left: XRController3D, right: XRController3D, first: int, later: int, first_side: String) -> void:

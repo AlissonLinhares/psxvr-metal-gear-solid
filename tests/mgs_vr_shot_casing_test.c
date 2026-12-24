@@ -31,7 +31,7 @@ void MgsVrM60Act(CONTROL *control);
 void MgsVrM60ShotEffects(SVECTOR *at);
 
 short    linkvarbuf[96];
-short    GM_Magazine, GM_MagazineMax;
+short    GM_Magazine, GM_MagazineMax, snake_weapon_idx_800BDCBA;
 CONTROL *GM_PlayerControl;
 SVECTOR  DG_ZeroVector;
 MATRIX   DG_ZeroMatrix;

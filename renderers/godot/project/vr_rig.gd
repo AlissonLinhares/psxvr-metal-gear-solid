@@ -818,6 +818,17 @@ func _update_second(hands: bool, now: float, delta: float, b_right: bool) -> voi
 			var state: Dictionary = (handler as VrWeapon).snapshot()
 			if not state.is_empty(): inventory.gun_memory[int(state.weapon)] = state
 
+## The guns in the hands for the watch (vr_firearm.gd ammo_status), each with its hand, left first.
+func _guns_in_hands() -> Array:
+	var shown: Array = []
+	for handler in [weapon_handler, weapon_second]:
+		var status: Dictionary = handler.ammo_status()
+		if status.is_empty(): continue
+		status["side"] = handler.main_side
+		if handler.main_side == "left": shown.push_front(status)
+		else: shown.append(status)
+	return shown
+
 ## The M60's endless belt as the second gun's "total rounds" (never counted down).
 const M60_ROUNDS := 999
 
@@ -1375,6 +1386,7 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 	var dual := hands and not inventory.second_hand().is_empty()
 	weapon_handler.update(hands and inventory.holding_weapon(), now, delta, b and hands and (not dual or weapon_handler.main_side == "right"))
 	_update_second(hands, now, delta, b and hands)
+	if watch != null: watch.set_guns(_guns_in_hands())
 	# The free hand took the grip of a gun held only at its support: it is the gun hand again.
 	for handler in [weapon_handler, weapon_second]:
 		if handler.take_regrip(): inventory.pass_weapon(handler.main_side)

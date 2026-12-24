@@ -66,6 +66,28 @@ func run() -> void:
 	check(not display.oxygen.is_empty() and display.bosses.size() == 1, "O2 or boss bar missing")
 	check(display.bosses[0].name == "REVOLVER OCELOT", "Boss name lost")
 	await _frame(watch, "boss")
+	# The rounds in the place of the time while a gun is in a hand (vr_firearm.gd ammo_status).
+	check(not display.shows_guns(), "Rounds shown with no gun")
+	var gun := func(rounds: int, capacity: int, side: String = "right", endless: bool = false) -> Dictionary:
+		return {"rounds": rounds, "capacity": capacity, "endless": endless, "side": side}
+	for entry in [[gun.call(6, 6), "6/6", display.GREEN], [gun.call(26, 26), "26/26", display.GREEN], [gun.call(6, 26), "6/26", display.YELLOW],
+			[gun.call(1, 6), "1/6", display.YELLOW], [gun.call(0, 6), "0/6", display.RED], [gun.call(1, 1), "1/1", display.GREEN], [gun.call(1, 1, "left", true), "\u221e", display.GREEN]]:
+		watch.set_guns([entry[0]])
+		check(display.shows_guns() and display.gun_text(entry[0]) == entry[1] and display.gun_color(entry[0]) == entry[2], "%s shown as %s" % [entry[1], display.gun_text(entry[0])])
+		# From x = 58, clear of the date and the status (from about 308 px).
+		var wide: float = display.font.get_string_size(entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, display.GUN_SIZE).x
+		check(wide <= 245.0, "%s is %.0f px wide" % [entry[1], wide])
+	check(42.0 + display.font.get_string_size("26/26", HORIZONTAL_ALIGNMENT_LEFT, -1, display.TWO_GUNS_SIZE).x <= 245.0, "Two guns reach the date")
+	check(display.font.has_char(0x221e), "The font has no infinity sign")
+	for shown in [["6_6", [gun.call(6, 6)]], ["26_26", [gun.call(26, 26)]], ["0_6", [gun.call(0, 6)]], ["endless", [gun.call(1, 1, "right", true)]],
+			["two_guns", [gun.call(13, 13, "left"), gun.call(26, 26)]]]:
+		watch.set_guns(shown[1])
+		await _frame(watch, shown[0])
+	watch.set_status({"active": false, "bars": []}, false)
+	check(not display.shows_guns(), "The rounds stay under menus")
+	watch.set_guns([])
+	watch.set_status({"active": true, "bars": []}, true)
+	check(not display.shows_guns(), "The time did not come back")
 	watch.set_status({"active": true, "bars": [bar(1, 1024, 1024), bar(0, 1, 2, -1, "A"), bar(0, 1, 2, -1, "B"), bar(0, 1, 2, -1, "C")]}, true)
 	check(display.bosses.size() == 2 and display.oxygen.is_empty(), "Boss bars not limited to two or O2 kept")
 	watch.set_status({"active": false, "bars": []}, false)

@@ -126,9 +126,41 @@ func run() -> void:
 	_two_hands(gun)
 	_weapon_switch(gun)
 	_knocked_down(gun)
+	_ammo_status(gun)
 	origin.free()
 	print("MGS_VR_FIREARM_TEST failures=%d" % failures)
 	quit(1 if failures else 0)
+
+## The rounds for the watch: whatever is in the gun, with one hand on it or two.
+func _ammo_status(gun) -> void:
+	gun.set_native(-1, 0, 0, 0)
+	gun.set_native(1, 26, 26, 120)
+	gun._build_gun()
+	check(gun.ammo_status().is_empty(), "A gun not in the hand is on the watch")
+	gun.held = true
+	for support in [false, true]:
+		gun.support = support
+		check(gun.ammo_status().rounds == 26 and gun.ammo_status().capacity == 26 and not gun.ammo_status().endless, "Full gun: %s" % gun.ammo_status())
+	gun.set_native(1, 23, 26, 117)
+	check(gun.ammo_status().rounds == 23, "Shots not taken off the watch: %s" % gun.ammo_status())
+	gun._eject(0.0)
+	check(gun.ammo_status().rounds == 1, "Magazine dropped, one chambered: %s" % gun.ammo_status())
+	gun.held = false
+	gun._drop_gun()
+	# A launcher's tube: one missile or none.
+	gun.set_native(3, 0, 0, 5)
+	gun._build_gun()
+	gun.held = true
+	check(gun.ammo_status().rounds == 0 and gun.ammo_status().capacity == 1, "Empty tube: %s" % gun.ammo_status())
+	gun.seated = gun.guns.magazine(gun.parts, 1)
+	gun.gun.add_child(gun.seated)
+	gun.seated_rounds = 1
+	check(gun.ammo_status().rounds == 1, "Missile running home: %s" % gun.ammo_status())
+	gun.seated_rounds = 0
+	gun.chambered = true
+	check(gun.ammo_status().rounds == 1, "Loaded tube: %s" % gun.ammo_status())
+	gun.held = false
+	gun._drop_gun()
 
 ## The handguard and the charging handle never fight for the hand.
 func _grabs(gun) -> void:

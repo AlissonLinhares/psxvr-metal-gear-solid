@@ -240,7 +240,8 @@
         "patches/mgs-vr-headshot-box.patch",
         "patches/mgs-vr-modern-hearing-stages.patch",
         "patches/mgs-vr-gas.patch",
-        "patches/mgs-vr-guard-return.patch"
+        "patches/mgs-vr-guard-return.patch",
+        "patches/mgs-vr-ammo-count.patch"
       ]
     },
     {

@@ -1,7 +1,8 @@
 extends Node3D
 ## Tactical wrist watch on the left glove (original octagonal design, no brand; Blender model
 ## vr_models/items/vr_item_watch.glb from assets/vr_models/blender/items/items.py).
-## The display shows Snake's LIFE, O2, boss/other bars, the headset FPS and the local time.
+## The display shows Snake's LIFE, O2, boss/other bars, the headset FPS and the local time. With a
+## gun in a hand its rounds (6/6) take the place of the time; with two, one line for each.
 ##
 ## Growing life: the bar never grows on the watch. It is drawn at a fixed width as a fraction
 ## of the *current* maximum, split in cells of a fixed amount of life (CELL_LIFE): each boss
@@ -233,6 +234,12 @@ func set_refresh_rate(rate: float) -> void:
 func set_status(state: Dictionary, hud: bool) -> void:
 	display.set_bars(state.get("bars", []) if hud and state.get("active", false) else [], hud)
 
+## The guns in the hands (vr_rig.gd _guns_in_hands()), [] to show the time.
+func set_guns(guns: Array) -> void:
+	if display.guns == guns: return
+	display.guns = guns
+	_redraw_wait = 0.0
+
 func _process(delta: float) -> void:
 	var started := Time.get_ticks_usec()
 	_process_watch(delta)
@@ -358,6 +365,8 @@ class Display extends Control:
 	var hud := false
 	var fps := 0.0
 	var target_fps := 90.0
+	## Shown instead of the time when not empty (set_guns).
+	var guns: Array = []
 	var clock := 0.0
 	var pulse_phase := 0.0
 	var damage_flash := 0.0
@@ -445,12 +454,37 @@ class Display extends Control:
 	func _draw_header(w: float) -> void:
 		var now := Time.get_datetime_dict_from_system()
 		var colon := ":" if int(clock * 2.0) % 2 == 0 else " "
-		draw_string(font, Vector2(58, 86), "%02d%s%02d" % [now.hour, colon, now.minute], HORIZONTAL_ALIGNMENT_LEFT, -1, 84, TEXT if hud else TEXT.darkened(0.35))
+		if shows_guns(): _draw_guns()
+		else: draw_string(font, Vector2(58, 86), "%02d%s%02d" % [now.hour, colon, now.minute], HORIZONTAL_ALIGNMENT_LEFT, -1, 84, TEXT if hud else TEXT.darkened(0.35))
 		draw_string(font, Vector2(0, 60), "%02d %s" % [now.day, MONTHS[now.month - 1]], HORIZONTAL_ALIGNMENT_RIGHT, w - 40, 30, DIM.lightened(0.25))
 		var ratio: float = life.get("ratio", 1.0)
 		var status := "STANDBY" if not hud else "STABLE" if ratio > 0.5 else "CAUTION" if ratio > 0.25 else "DANGER"
 		var status_color := DIM if not hud else _life_color(ratio)
 		draw_string(font, Vector2(0, 96), status, HORIZONTAL_ALIGNMENT_RIGHT, w - MARGIN, 30, status_color)
+
+	## The rounds are on the display, in the place of the time (never under menus).
+	func shows_guns() -> bool:
+		return hud and not guns.is_empty()
+
+	static func gun_text(gun: Dictionary) -> String:
+		return "\u221e" if gun.endless else "%d/%d" % [gun.rounds, gun.capacity]
+
+	static func gun_color(gun: Dictionary) -> Color:
+		if gun.endless: return GREEN
+		if gun.rounds <= 0: return RED
+		return YELLOW if gun.rounds * 4 <= gun.capacity else GREEN
+
+	## One gun at the size of the time; two in a line each, with the letter of the hand.
+	const GUN_SIZE := 84
+	const TWO_GUNS_SIZE := 42
+	func _draw_guns() -> void:
+		if guns.size() == 1:
+			draw_string(font, Vector2(58, 86), gun_text(guns[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, GUN_SIZE, gun_color(guns[0]))
+			return
+		for index in guns.size():
+			var at := Vector2(58, 52 + index * 42)
+			draw_string(font, at, "L" if guns[index].side == "left" else "R", HORIZONTAL_ALIGNMENT_LEFT, -1, TWO_GUNS_SIZE, TEXT)
+			draw_string(font, at + Vector2(42, 0), gun_text(guns[index]), HORIZONTAL_ALIGNMENT_LEFT, -1, TWO_GUNS_SIZE, gun_color(guns[index]))
 
 	## Headset frame rate, large at the bottom edge (between the cut corners).
 	func _draw_fps(w: float) -> void:

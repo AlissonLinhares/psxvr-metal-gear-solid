@@ -603,10 +603,14 @@ func _support_hand(origin: XROrigin3D, head: XRCamera3D, left: XRController3D, r
 				rig._update_second(true, now, 1.0 / 90.0, false)
 				now += 1.0 / 90.0
 			check(gun.support == (beside < 0), label + ": support %s" % gun.support)
+			# The watch: the M60's endless belt, with one hand or two on it.
+			var shown: Array = rig._guns_in_hands()
+			check(shown.size() == 1 and shown[0].endless and shown[0].side == side, label + ": on the watch as %s" % [shown])
 			# Let go of the handguard.
 			_press(other, 0.0, 0.0)
 			rig._update_second(true, now, 1.0 / 90.0, false)
 			check(not gun.support, label + ": still supported after letting go")
+			check(rig._guns_in_hands().size() == 1, label + ": off the watch with one hand on it")
 			_press(side, 0.0, 0.0)
 	for node in [rig.weapon_handler, rig.weapon_second, rig.ordnance]: node.queue_free()
 	rig.free()
