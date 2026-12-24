@@ -1,0 +1,23 @@
+diff --git a/source/enemy/check.c b/source/enemy/check.c
+--- a/source/enemy/check.c
++++ b/source/enemy/check.c
+@@ -10,6 +10,7 @@
+ #include "libdg/libdg.h"
+ #ifdef MGS_NATIVE
+ #include "mgs_modern_damage.h"
++#include "mgs_vr_guard_return.h"
+ #endif
+ 
+ 
+@@ -214,6 +215,11 @@
+     InitTarget_800C5484( work );
+ 
+     warp = HZD_BoundOutZone( EnemyCommand.map->hzd, (char)COM_PlayerAddressOne[ work->field_B78 ], EnemyCommand.field_0x58 [ EnemyCommand.c_reset_pos ], 200 );
++#ifdef MGS_NATIVE
++    /* VR: out of the headset's view and not next to Snake (include/mgs_vr_guard_return.h). */
++    warp = MgsVrGuardReturnZone( EnemyCommand.map->hzd, (char)COM_PlayerAddressOne[ work->field_B78 ], EnemyCommand.field_0x58 [ EnemyCommand.c_reset_pos ],
++                                 &GM_PlayerPosition, warp );
++#endif
+ 
+     printf( (char *)aPlayxresetdwarpd_800DFD1C, (char)COM_PlayerAddressOne[ work->field_B78 ], EnemyCommand.field_0x58 [ EnemyCommand.c_reset_pos ], warp );
+ 

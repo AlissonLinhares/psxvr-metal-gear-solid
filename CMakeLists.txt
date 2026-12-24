@@ -59,7 +59,7 @@ target_compile_definitions(mgs-chd-reader PRIVATE _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(mgs-chd-reader PRIVATE mgs_chdr)
 target_link_options(mgs-chd-reader PRIVATE "-Wl,/manifest:embed" "-Wl,/manifestuac:no"
     "-Wl,/manifestinput:${CMAKE_CURRENT_SOURCE_DIR}/launcher/app.manifest")
-add_library(mgs_game STATIC ${MGS_SOURCES} src/mgs_first_person.c src/mgs_vr.c src/mgs_vr_experience.c src/mgs_modern_hearing.c src/mgs_camera_damage.c src/mgs_camera_alert.c src/mgs_enemy_range.c src/mgs_vr_headshot.c src/mgs_modern_damage.c)
+add_library(mgs_game STATIC ${MGS_SOURCES} src/mgs_first_person.c src/mgs_vr.c src/mgs_vr_experience.c src/mgs_modern_hearing.c src/mgs_camera_damage.c src/mgs_camera_alert.c src/mgs_enemy_range.c src/mgs_vr_headshot.c src/mgs_modern_damage.c src/mgs_vr_guard_return.c)
 target_include_directories(mgs_game BEFORE PRIVATE include "${MGS_NATIVE_ROOT}" "${MGS_NATIVE_ROOT}/include")
 target_link_libraries(mgs_game PUBLIC psyz mgs_chdr)
 target_compile_definitions(mgs_game PRIVATE INTEGRAL MGS_NATIVE _CRT_SECURE_NO_WARNINGS)
@@ -664,6 +664,17 @@ if(BUILD_TESTING)
     target_compile_definitions(mgs_modern_guard_think_test PRIVATE __psyz MGS_NATIVE INTEGRAL _CRT_SECURE_NO_WARNINGS)
     target_compile_options(mgs_modern_guard_think_test PRIVATE -UNDEBUG -w -fno-strict-aliasing -fwrapv -funsigned-char)
     add_test(NAME mgs_modern_guard_think_test COMMAND mgs_modern_guard_think_test)
+    # VR: a dead guard comes back out of the headset's view (include/mgs_vr_guard_return.h).
+    add_executable(mgs_vr_guard_return_test tests/mgs_vr_guard_return_test.c src/mgs_vr_guard_return.c
+        vendor/mgs/source/libhzd/navigate.c vendor/mgs/source/libhzd/route.c)
+    target_include_directories(mgs_vr_guard_return_test PRIVATE
+        include vendor/mgs/source vendor/mgs/source/include vendor/psyz/psyz/include)
+    target_compile_definitions(mgs_vr_guard_return_test PRIVATE __psyz MGS_NATIVE INTEGRAL _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(mgs_vr_guard_return_test PRIVATE -UNDEBUG -w -fno-strict-aliasing -fwrapv -funsigned-char
+        -include "${CMAKE_CURRENT_SOURCE_DIR}/include/mgs_native.h")
+    add_test(NAME mgs_vr_guard_return_test COMMAND mgs_vr_guard_return_test)
+    add_test(NAME mgs_vr_guard_return_wiring_test COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vr_guard_return_wiring.py")
     # Modern VR "Destroyed cameras trigger alerts" (include/mgs_camera_alert.h).
     add_executable(mgs_camera_alert_test tests/mgs_camera_alert_test.c src/mgs_camera_alert.c src/mgs_vr_experience.c)
     target_include_directories(mgs_camera_alert_test PRIVATE include)
