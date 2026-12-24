@@ -22,6 +22,11 @@ const PAGE_SLIDE := 0.06
 const REACH_FRONT := 0.2
 const REACH_BACK := 0.08
 const CARD_MARGIN := 0.025
+# The fingertips point at the cards, ahead of the palm: a hand pushed into the screen puts them
+# this far behind it and still counts.
+const TIP_REACH_BACK := 0.2
+# The lit card stays lit until the fingertips are this far into its neighbour's half of the gap.
+const CARD_HOLD := 0.01
 # Trigger tap on the outer thirds of the screen turns the page (left = back, right = next).
 const SIDE_ZONE := 0.1
 
@@ -286,9 +291,13 @@ func _set_icon(icon: Sprite3D, side: int, id: int, _equipped: Array) -> void:
 	icon.position = corner + Vector3(texture.get_width(), -texture.get_height(), 0) * (icon.pixel_size / 2.0)
 	icon.visible = true
 
-## Card under a point in the panel frame (metres), or -1.
-func card_at(local: Vector3) -> int:
-	if not near(local): return -1
+## Card under the fingertips (panel frame, metres), or -1. `lit`: the card lit now, which keeps the
+## hand a little past the line between two cards, so the choice does not flicker there.
+func card_at(local: Vector3, lit := -1) -> int:
+	if not near(local, TIP_REACH_BACK): return -1
+	if lit >= 0:
+		var from: Vector3 = local - (slots[lit].node as Node3D).position
+		if absf(from.x) < (COLUMNS[1] - COLUMNS[0]) / 2 + CARD_HOLD and absf(from.y) < (ROWS[0] - ROWS[1]) / 2 + CARD_HOLD: return lit
 	var best := -1
 	var best_distance := INF
 	for index in PAGE_SIZE:
@@ -301,21 +310,21 @@ func card_at(local: Vector3) -> int:
 	return best
 
 ## The free hand is at the screen (panel frame, metres).
-static func near(local: Vector3) -> bool:
-	return local.z < REACH_FRONT and local.z > -REACH_BACK and absf(local.x) < WIDTH / 2 + 0.06 and absf(local.y) < HEIGHT / 2 + 0.06
+static func near(local: Vector3, back := REACH_BACK) -> bool:
+	return local.z < REACH_FRONT and local.z > -back and absf(local.x) < WIDTH / 2 + 0.06 and absf(local.y) < HEIGHT / 2 + 0.06
 
 ## Page side under a point in the panel frame: -1 previous (left third, left arrow), 1 next
 ## (right third, right arrow), 0 the middle column or away from the screen.
 func arrow_at(local: Vector3) -> int:
-	if not near(local): return 0
+	if not near(local, TIP_REACH_BACK): return 0
 	if local.x > SIDE_ZONE: return 1
 	if local.x < -SIDE_ZONE: return -1
 	return 0
 
-## A ring where the free hand points on the screen (hidden away from it); the page arrow on
+## A ring where the free hand's fingertips point on the screen (hidden away from it); the page arrow on
 ## that side lights up, so it is clear what a trigger tap will do.
 func set_cursor(local: Vector3, active: bool) -> void:
-	var shown := active and near(local)
+	var shown := active and near(local, TIP_REACH_BACK)
 	cursor.visible = shown
 	var side := arrow_at(local) if shown else 0
 	for index in 2:

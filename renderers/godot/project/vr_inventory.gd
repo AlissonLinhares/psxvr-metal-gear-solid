@@ -742,7 +742,7 @@ func _zone(position: Vector3, held: String = "") -> String:
 
 ## A grip on the open backpack that took nothing: why, in the log (for reports from the headset).
 func _log_missed_card(side: String, position: Vector3) -> void:
-	var card := backpack.card_at(_on_backpack(position))
+	var card := backpack.card_at(_on_backpack(_fingertips(side, position)), hover_card)
 	var entry: Dictionary = backpack.slots[card].entry if card >= 0 else {}
 	var why := "between cards" if card < 0 else "empty card" if entry.is_empty() else "not allowed now (prone/water)" if not _allowed(int(entry.side), int(entry.id)) else "already on / stowed"
 	print("MGS_VR backpack grip by %s hand took nothing: %s %s" % [side, why, _name(int(entry.side), int(entry.id)) if not entry.is_empty() else ""])
@@ -750,7 +750,8 @@ func _log_missed_card(side: String, position: Vector3) -> void:
 ## The hand is at the backpack screen the other hand holds open: the screen wins over the
 ## face (it is held in front of it), so a grip there takes the card, never the worn item.
 func _on_open_backpack(side: String, position: Vector3, backpack_hand: String) -> bool:
-	return not backpack_hand.is_empty() and backpack_hand != side and VrBackpackPanel.near(_on_backpack(position))
+	if backpack_hand.is_empty() or backpack_hand == side: return false
+	return VrBackpackPanel.near(_on_backpack(position)) or VrBackpackPanel.near(_on_backpack(_fingertips(side, position)), VrBackpackPanel.TIP_REACH_BACK)
 
 ## A hand in front of the face (mouth, eyes, forehead and a little ahead): where worn items are
 ## taken off. Not the crown, the sides or the back of the head.
@@ -796,6 +797,15 @@ func set_palms(left_palm: Vector3, right_palm: Vector3) -> void:
 func _hand_position(side: String) -> Vector3:
 	var scale := maxf(world_scale, 1e-3)
 	return (controllers[side] as XRController3D).transform * (VrGrips.hand_touch(side, (palms[side] as Vector3) / scale) * scale)
+
+## The fingertips of the empty hand whose touch point is at `position` (origin-local): what picks a
+## card on the open backpack screen. `position` itself without the gloves.
+func _fingertips(side: String, position: Vector3) -> Vector3:
+	var glove: Node3D = gloves.get(side)
+	if not (glove is VrHand): return position
+	var scale := maxf(world_scale, 1e-3)
+	var ahead: Vector3 = glove.fingertips_in_controller - VrGrips.hand_touch(side, (palms[side] as Vector3) / scale)
+	return position + (controllers[side] as XRController3D).transform.basis * (ahead * scale)
 
 ## Where the hand touches items on the ground (origin-local), null while it is not tracked:
 ## vr_rig.gd sends it to the game, which picks up what it touches (game/item.c).
@@ -1551,7 +1561,8 @@ func _grab(side: String, position: Vector3, backpack_hand: String, now: float) -
 		return
 	# Entry on the open backpack screen.
 	if not backpack_hand.is_empty() and backpack_hand != side:
-		var card := backpack.card_at(_on_backpack(position))
+		var at := _on_backpack(_fingertips(side, position))
+		var card := backpack.card_at(at, hover_card)
 		var entry: Dictionary = backpack.slots[card].entry if card >= 0 else {}
 		if not entry.is_empty() and int(entry.side) == MANUAL:
 			# The field manual: into the hand (one hand at a time).
@@ -1578,7 +1589,7 @@ func _grab(side: String, position: Vector3, backpack_hand: String, now: float) -
 				(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.3, 0.05, 0.0)
 			return
 		# Grip on the panel but not on a card: nothing (no guard grab through the screen).
-		if card < 0 and absf(_on_backpack(position).x) < VrBackpackPanel.WIDTH / 2 and absf(_on_backpack(position).y) < VrBackpackPanel.HEIGHT / 2 and absf(_on_backpack(position).z) < 0.12:
+		if card < 0 and absf(at.x) < VrBackpackPanel.WIDTH / 2 and absf(at.y) < VrBackpackPanel.HEIGHT / 2 and at.z < 0.12 and at.z > -VrBackpackPanel.TIP_REACH_BACK:
 			return
 	# Grabbing a guard is unarmed only: with a weapon drawn Square fires it.
 	if native_weapon < 0: _reach_grab(side, position, now)
@@ -2177,7 +2188,7 @@ func _local_of(node: Node3D) -> Vector3:
 func _on_backpack(position: Vector3) -> Vector3:
 	return backpack.transform.affine_inverse() * position
 
-## Backpack held in one hand; the other hand points at it. Trigger: a tap on an arrow turns
+## Backpack held in one hand; the other hand's fingertips point at it. Trigger: a tap on an arrow turns
 ## the page, or hold it and swipe sideways (left = next page). Grip on a card takes the item.
 func _update_backpack(side: String, now: float) -> void:
 	var other := "left" if side == "right" else "right"
@@ -2185,7 +2196,7 @@ func _update_backpack(side: String, now: float) -> void:
 	var controller: XRController3D = controllers[other]
 	var pages := maxi(1, ceili(float(entries.size()) / PAGE_SIZE))
 	page = clampi(page, 0, pages - 1)
-	var at := _on_backpack(_hand_position(other))
+	var at := _on_backpack(_fingertips(other, _hand_position(other)))
 	var trigger_was: bool = other_hand.get("page_trigger", false)
 	other_hand["page_trigger"] = other_hand.trigger
 	var free: bool = other_hand.state == "empty"
@@ -2205,7 +2216,7 @@ func _update_backpack(side: String, now: float) -> void:
 	elif not other_hand.trigger:
 		other_hand.erase("drag_x")
 	# Hover: the card under the free hand lights up, with a light tick on entering it.
-	var card := backpack.card_at(at) if free else -1
+	var card := backpack.card_at(at, hover_card) if free else -1
 	if card >= 0 and (backpack.slots[card].entry as Dictionary).is_empty(): card = -1
 	if card != hover_card and card >= 0: controller.trigger_haptic_pulse(&"haptic", 0.0, 0.12, 0.02, 0.0)
 	hover_card = card

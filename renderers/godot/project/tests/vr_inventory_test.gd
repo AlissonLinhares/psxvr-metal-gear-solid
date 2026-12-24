@@ -36,6 +36,55 @@ func _check_fronts(inventory: Node) -> void:
 		check(least_up > cos(deg_to_rad(15.0)), "%s is not upright in the backpack" % inventory._name(entry[0], entry[1]))
 	panel.free()
 
+## The fingertips pick the card, not the palm: a hand reaching across with its palm over another
+## card takes the one its fingers are on, closing the grip does not move the choice, and the lit
+## card holds a little past the line to its neighbour.
+func _check_fingertips(inventory: Node3D, left: XRController3D, now: float) -> void:
+	var glove = load("res://vr_hand.gd").new()
+	left.add_child(glove)
+	check(glove.load_hand("left", 1).is_empty(), "Left glove did not load")
+	inventory.gloves = {"left": glove}
+	inventory.palms.left = glove.palm_in_controller
+	var before := left.transform
+	var tips: Vector3 = glove.fingertips_in_controller
+	var card: Vector3 = (inventory.backpack.slots[1].node as Node3D).position
+	# The fingers turned to the right by 50 degrees: the palm stays behind, over another card.
+	left.basis = Basis(Vector3.UP, deg_to_rad(-50.0))
+	var point_at := func(spot: Vector3) -> void: left.position = spot - left.basis * tips
+	inventory.hover_card = -1
+	point_at.call(card + Vector3(-0.03, 0, 0.01))
+	var palm: Vector3 = inventory._on_backpack(inventory._hand_position("left"))
+	check(inventory.backpack.card_at(palm) not in [-1, 1], "The test's palm is not over another card")
+	inventory._update_backpack("right", now)
+	check(inventory.hover_card == 1, "The palm picked the card, not the fingertips (card %d)" % inventory.hover_card)
+	var cursor: Vector3 = inventory.backpack.cursor.position
+	check(Vector2(cursor.x, cursor.y).distance_to(Vector2(card.x - 0.03, card.y)) < 0.001, "The ring is not at the fingertips")
+	# Closing the grip curls the fingers; the point stays.
+	glove.set_curl(1.0, 1.0)
+	inventory._update_backpack("right", now + 0.01)
+	check(inventory.hover_card == 1 and inventory.backpack.cursor.position.is_equal_approx(cursor), "Closing the grip moved the choice")
+	inventory._grab("left", inventory._hand_position("left"), "right", now + 0.02)
+	var entry: Dictionary = inventory.backpack.slots[1].entry
+	check(inventory.hands.left.state == "object" and inventory.hands.left.id == entry.id and inventory.hands.left.side == entry.side, "The grip did not take the card under the fingertips")
+	inventory.hands.left.state = "empty"
+	# Fingers pushed 15 cm through the screen still count.
+	point_at.call(card + Vector3(0, 0, -0.15))
+	inventory._update_backpack("right", now + 0.03)
+	check(inventory.hover_card == 1, "Fingers through the screen lost the card")
+	# Between two cards the lit one holds for CARD_HOLD past the line, then the neighbour lights.
+	var line := card.x + 0.079
+	point_at.call(Vector3(line + 0.006, card.y, 0.01))
+	inventory._update_backpack("right", now + 0.04)
+	check(inventory.hover_card == 1, "The choice flickers on the line between two cards")
+	point_at.call(Vector3(line + 0.014, card.y, 0.01))
+	inventory._update_backpack("right", now + 0.05)
+	check(inventory.hover_card == 2, "The neighbour card did not light past the line")
+	left.transform = before
+	inventory.gloves = {}
+	inventory.palms.left = Vector3.ZERO
+	inventory.hover_card = -1
+	glove.free()
+
 func _initialize() -> void:
 	call_deferred("run")
 
@@ -514,6 +563,7 @@ func run() -> void:
 	left.position = (inventory.backpack.slots[0].node as Node3D).position + Vector3(-0.085, 0.07, 0.15)
 	inventory._update_backpack("right", now + 1.15)
 	check(inventory.hover_card == 0, "Card not hovered from 15 cm / just outside its edge")
+	_check_fingertips(inventory, left, now + 1.16)
 	# Trigger tap anywhere on the left third: previous page.
 	var before: int = inventory.page
 	left.position = Vector3(-0.15, 0.05, 0.1)

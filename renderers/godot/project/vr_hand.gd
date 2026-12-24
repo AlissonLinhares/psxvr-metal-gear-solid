@@ -45,6 +45,9 @@ var world_scale := 1.0
 # Palm centre in the controller frame: interactions (grabs, holsters, magazines) use the
 # visible palm, not the controller's aim-pose origin in front of the fingers.
 var palm_in_controller := Vector3.ZERO
+# Between the index and middle fingertips of the empty hand resting on the controller (controller
+# frame, metres): what points at the backpack's cards. Fixed, so closing the grip never moves it.
+var fingertips_in_controller := Vector3.ZERO
 var holding := false
 # Grip poses from vr_grips.json (hold_fingers): the finger set on the glove now.
 var posed_fingers: Dictionary = {}
@@ -127,8 +130,20 @@ func load_hand(side: String, layer: int) -> String:
 		var finger := FINGER_INDEX if bone_name.begins_with("Index") else FINGER_THUMB if bone_name.begins_with("Thumb") else FINGER_OTHER
 		bones[bone] = [open.rotation_track_interpolate(track, 0.0),
 			closed.rotation_track_interpolate(closed_track, 0.0), finger]
+	trigger = INDEX_ON_TRIGGER
+	_apply()
+	fingertips_in_controller = _fingertips(model)
+	trigger = 0.0
 	_apply()
 	return ""
+
+## Between the index and middle fingertips as posed now, for a hand resting on the controller.
+func _fingertips(model: Node3D) -> Vector3:
+	var suffix := "_R" if hand_side == "right" else "_L"
+	var index := skeleton.find_bone("Index_Tip" + suffix)
+	var middle := skeleton.find_bone("Middle_Tip" + suffix)
+	if index < 0 or middle < 0: return palm_in_controller
+	return rest * (model.transform * ((skeleton.get_bone_global_pose(index).origin + skeleton.get_bone_global_pose(middle).origin) / 2.0))
 
 ## Snap the hand onto an object's hand pose (global transform of nxr's HandPose node) with a
 ## finger pose animation (nxr poses library). Call every frame while held.
