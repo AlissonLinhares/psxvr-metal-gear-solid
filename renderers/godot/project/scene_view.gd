@@ -343,6 +343,15 @@ func pose_now(entry: Dictionary) -> void:
 			done[bone[0]] = true
 			bone[0].notification(Skeleton3D.NOTIFICATION_UPDATE_SKELETON)
 
+## A model whose node moved (the shear split) is drawn with its node and its bones from the same
+## scene. The skeleton can reach the renderer in the message queue, where VR draws too
+## (render_schedule.gd), while node transforms wait for the end of the frame: a draw in between
+## paired the new bones with the old node. Meryl's pistol trembled in her hand (Alisson
+## 2026-12-24): the fixed-point rounding along her arm passes for a small shear on some frames.
+func place_now(entry: Dictionary) -> void:
+	pose_now(entry)
+	for mesh: Node3D in entry.meshes + entry.metadata_meshes: mesh.force_update_transform()
+
 func remove_instance(id: int, preserve_removal: bool = false) -> void:
 	if not preserve_removal: removals.matches.erase(id)
 	instances[id].node.hide()
@@ -509,11 +518,13 @@ func update_scene(payload: PackedByteArray, palettes = null) -> String:
 		# EscapeRoadScale) cannot be posed through bones (position, rotation and scale only):
 		# its shear goes on the model's node and the bones take the rest.
 		var shear := Basis.IDENTITY
+		var split := false
 		if not (asset & 0x80000000) and parts > 0:
 			shear = shear_of(camera.transform * matrix(payload, offset))
 			if shear != Basis.IDENTITY or entry.get("sheared", false):
 				entry.node.transform = Transform3D(shear, Vector3.ZERO)
 				entry.sheared = shear != Basis.IDENTITY
+				split = true
 		if ride != null and ride.active and parts > 0:
 			entry.root = camera.transform * matrix(payload, offset)
 			entry.node_placed = asset & 0x80000000 != 0 or entry.get("sheared", false)
@@ -529,7 +540,9 @@ func update_scene(payload: PackedByteArray, palettes = null) -> String:
 					bone[0].set_bone_global_pose(bone[1], unshear * transform)
 		var actor_error := mod_api.update_actor_visuals(entry, id, part_poses)
 		if not actor_error.is_empty(): return actor_error
-		if appears and entry.node.visible: pose_now(entry)
+		# On the jeep vr_ride.gd moves the nodes itself.
+		if split and entry.node.visible and (ride == null or not ride.active): place_now(entry)
+		elif appears and entry.node.visible: pose_now(entry)
 		if deformation_revision:
 			if not entry.has("deformation"): entry.deformation = NativeDeformation.new()
 			var deformation_error: String = entry.deformation.apply(entry, deformation, deformation_revision, not mods.replacements.has(identity) or entry.node.get_meta("mgs_reference_model", false))

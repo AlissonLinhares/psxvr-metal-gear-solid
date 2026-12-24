@@ -59,8 +59,41 @@ func _initialize() -> void:
 	var text := FileAccess.get_file_as_string("res://scene_view.gd")
 	check(text.contains("bone[0].set_bone_global_pose(bone[1], unshear * transform)"), "Bones still take the sheared transform")
 	node.free()
+	await process_frame  # the root is inside the tree from here on
+	check_place_now()
 	print("SCENE_SHEAR_TEST checks=%d failures=%d" % [checks, failures])
 	quit(1 if failures else 0)
+
+## Regression (Alisson 2026-12-24: Meryl's pistol trembling in her hand): the node and the bones
+## of a split model reach the renderer together, before a draw waiting in the message queue.
+func check_place_now() -> void:
+	var view := SceneView.new()
+	var model := Node3D.new()
+	var skeleton := Skeleton3D.new()
+	var probe := Probe.new()
+	root.add_child(model)
+	model.add_child(skeleton)
+	skeleton.add_child(probe)
+	skeleton.add_bone("part_000")
+	var updates := [0]
+	skeleton.skeleton_updated.connect(func(): updates[0] += 1)
+	model.transform = Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0.003, 1)), Vector3.ZERO)
+	skeleton.set_bone_global_pose(0, Transform3D(Basis.IDENTITY, Vector3(9, 1, -7)))
+	probe.placed = 0
+	updates[0] = 0
+	view.place_now({"bones": {"part_000": [skeleton, 0]}, "meshes": [probe], "metadata_meshes": []})
+	check(probe.placed > 0, "The split node's transform waits for the end of the frame")
+	check(updates[0] > 0, "The split model's bones wait in the message queue")
+	model.free()
+	# These never entered the tree, so the view does not free them.
+	for part: Node in [view.effects, view.event_lights, view.mod_api, view.camera, view.metadata_camera]: part.free()
+	view.free()
+
+class Probe extends MeshInstance3D:
+	var placed := 0
+	func _init() -> void: set_notify_transform(true)
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_TRANSFORM_CHANGED: placed += 1
 
 ## The largest corner error of a unit cube placed by `a` against `b`.
 func _error(a: Transform3D, b: Transform3D) -> float:
