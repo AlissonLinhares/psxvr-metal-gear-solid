@@ -814,6 +814,28 @@ int MgsVrGetTint(unsigned *rgb_mode, int time)
     return 1;
 }
 
+/* Gas over the view noted by takabe/gas_efct.c. */
+static int gas_time = -1000;
+static unsigned gas_middle, gas_rim;
+
+void MgsVrNoteGas(unsigned middle, unsigned rim, int time)
+{
+    if (!enabled)
+        return;
+    gas_middle = (middle & 0xffffffu) | 1u << 24;
+    gas_rim = rim & 0xffffffu;
+    gas_time = time;
+}
+
+int MgsVrGetGas(unsigned gas[2], int time)
+{
+    if (time - gas_time > 1 || time < gas_time)
+        return 0;
+    gas[0] = gas_middle;
+    gas[1] = gas_rim;
+    return 1;
+}
+
 static unsigned fog_value;
 
 void MgsVrSetFog(int start, int width)

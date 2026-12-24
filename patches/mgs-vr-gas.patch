@@ -1,0 +1,51 @@
+diff --git a/source/takabe/gas_efct.c b/source/takabe/gas_efct.c
+--- a/source/takabe/gas_efct.c
++++ b/source/takabe/gas_efct.c
+@@ -13,6 +13,7 @@
+ #include "strcode.h"
+ #ifdef MGS_NATIVE
+ #include "mgs_video.h"
++#include "mgs_vr.h"
+ #endif
+ 
+ typedef struct _GasEfctPrims
+@@ -50,6 +51,9 @@
+ 
+ void d11c_800C4FFC(Work *work);
+ void d11c_800C5094(Work *work, int arg1);
++#ifdef MGS_NATIVE
++static void NoteGas(const Work *work);
++#endif
+ 
+ void d11c_800C49A4(Work *work, POLY_G4 *packs)
+ {
+@@ -192,6 +196,9 @@
+     if (work->f40 != 0)
+     {
+         d11c_800C5094(work, work->f4C);
++#ifdef MGS_NATIVE
++        NoteGas(work);
++#endif
+     }
+ 
+     work->f44++;
+@@ -311,6 +318,19 @@
+         addPrim(ot, border);
+     }
+ }
++
++/* VR: the ring is drawn on the flat picture only, so the headset gets this tick's ring colours.
++   Gas is the additive ring that is lit up to its middle; the rings with a black middle are the
++   stages' dark or glowing picture edges. Thermal goggles hide it, as on the flat picture. */
++static void NoteGas(const Work *work)
++{
++    const POLY_G4 *ring = work->prims->poly[GV_Clock];
++
++    if (work->f58 != 1 || (work->f2C.vx <= 0 && work->f2C.vy <= 0 && work->f2C.vz <= 0) ||
++        (GM_GameStatus & STATE_THERMG))
++        return;
++    MgsVrNoteGas(LLOAD(&ring->r0) & 0xffffff, LLOAD(&ring->r2) & 0xffffff, GV_Time);
++}
+ #endif
+ 
+ void d11c_800C5094(Work *work, int arg1)

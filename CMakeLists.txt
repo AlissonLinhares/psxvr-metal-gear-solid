@@ -555,6 +555,15 @@ if(BUILD_TESTING)
     set_tests_properties(vr_fist_hits_wiring PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME vr_pal_terminal_wiring COMMAND "${Python3_EXECUTABLE}" -m unittest tests.test_vr_pal_terminal_wiring)
     set_tests_properties(vr_pal_terminal_wiring PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    # Poison gas (s16d PAL terminal trap): the real actor must report it to the headset.
+    add_executable(mgs_vr_gas_test tests/mgs_vr_gas_test.c src/mgs_vr.c)
+    target_include_directories(mgs_vr_gas_test PRIVATE
+        include vendor/mgs/source vendor/mgs/source/include vendor/psyz/psyz/include)
+    target_compile_definitions(mgs_vr_gas_test PRIVATE __psyz MGS_NATIVE INTEGRAL)
+    target_compile_options(mgs_vr_gas_test PRIVATE -UNDEBUG)
+    add_test(NAME mgs_vr_gas_test COMMAND mgs_vr_gas_test)
+    add_test(NAME vr_gas_wiring COMMAND "${Python3_EXECUTABLE}" -m unittest tests.test_vr_gas_wiring)
+    set_tests_properties(vr_gas_wiring PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     foreach(fork_fixture IN ITEMS smoke_script xa_decoder)
         execute_process(COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/prepare_${fork_fixture}_test.py"

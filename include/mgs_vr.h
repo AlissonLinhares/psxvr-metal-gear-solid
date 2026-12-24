@@ -301,6 +301,14 @@ int MgsVrTakeUse(void);
 void MgsVrNoteTint(int r, int g, int b, int mode, int time);
 int MgsVrGetTint(unsigned *rgb_mode, int time);
 /*
+ * Poison gas over the view this tick (takabe/gas_efct.c, e.g. the PAL terminal trap in s16d): an
+ * additive colour, from its value at the middle of the view to its value at the rim. Colours are
+ * r | g << 8 | b << 16. MgsVrGetGas returns 0 when nothing was noted in the last ticks; else
+ * gas[0] is the middle with bit 24 set and gas[1] the rim.
+ */
+void MgsVrNoteGas(unsigned middle, unsigned rim, int time);
+int MgsVrGetGas(unsigned gas[2], int time);
+/*
  * Snowfield fog in VR (s12a-s12c, takabe/fog.c): the original fog is switched off and the
  * headset draws its own light black fog (reference.gdshader). start and width are the stage's
  * fog settings (steps of 256 depth units), sent for reference; width 0 = no fog.

@@ -2,12 +2,21 @@ extends Node3D
 ## What the game draws only on the flat window, redrawn for the headset:
 ##  - whole-screen flashes (okajima/stgfd_io.c, the stun grenade): a quad over the eyes with the
 ##    same colour and the same PSX blending (additive);
+##  - poison gas (takabe/gas_efct.c, e.g. the trap after the last PAL key in s16d): the same
+##    additive colour over each eye, from its middle value to its rim value;
 ##  - texts printed beside objects (game/item.c: an item's name, "FULL", "GET WEAPON FIRST"):
 ##    a billboard text at the object, always on top like the original, with its black shadow.
 ## The native side reports both each game tick (mgs_godot_vr.c VrState: tint, labels).
 
 const NATIVE_TO_GODOT := Vector3(0.001, -0.001, -0.001)
 const LABELS := 4
+## Byte offset of the gas in the VR state (mgs_godot_vr.c VrState.gas).
+const GAS_OFFSET := 688
+## Where the game's ring reaches its rim colour: 230 pixels from the middle, seen from 320.
+const GAS_RIM := 230.0 / 320.0
+const GAS_SHADER := "shader_type spatial; render_mode unshaded, blend_add, depth_test_disabled, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled; " + \
+	"uniform vec3 middle : source_color = vec3(0.0); uniform vec3 rim : source_color = vec3(0.0); uniform float rim_at = 0.71875; " + \
+	"void fragment() { ALBEDO = mix(middle, rim, clamp(length(VERTEX.xy / -VERTEX.z) / rim_at, 0.0, 1.0)); }"
 ## Native style: 0 = message rising after a pick-up, 1 = name tag shown near the item.
 const RISE := 0.32
 const TAG_HEIGHT := 0.42
@@ -16,6 +25,10 @@ var layer := 1
 var head: Node3D
 var flash: MeshInstance3D
 var flash_material: StandardMaterial3D
+var gas: MeshInstance3D
+var gas_material: ShaderMaterial
+var gas_middle := 0
+var gas_rim := 0
 var labels: Array[Label3D] = []
 var tint := 0
 var label_data: Array = []
@@ -42,6 +55,21 @@ func setup(visual_layer: int, eye: Node3D) -> void:
 	flash.position = Vector3(0, 0, -0.2)
 	flash.visible = false
 	eye.add_child(flash)
+	gas_material = ShaderMaterial.new()
+	gas_material.shader = Shader.new()
+	gas_material.shader.code = GAS_SHADER
+	gas_material.set_shader_parameter("rim_at", GAS_RIM)
+	# Before the gas mask's black rim (vr_vision.gd, 90): the gas must not light it.
+	gas_material.render_priority = 80
+	gas = MeshInstance3D.new()
+	gas.name = "Gas"
+	gas.mesh = quad
+	gas.material_override = gas_material
+	gas.layers = layer
+	gas.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	gas.position = Vector3(0, 0, -0.2)
+	gas.visible = false
+	eye.add_child(gas)
 	for index in LABELS:
 		var label := Label3D.new()
 		label.name = "ObjectLabel%d" % index
@@ -65,6 +93,11 @@ func setup(visual_layer: int, eye: Node3D) -> void:
 func read_state(payload: PackedByteArray, offset: int) -> void:
 	tint = 0
 	label_data = []
+	gas_middle = 0
+	gas_rim = 0
+	if payload.size() >= GAS_OFFSET + 8:
+		gas_middle = payload.decode_u32(GAS_OFFSET)
+		gas_rim = payload.decode_u32(GAS_OFFSET + 4)
 	if payload.size() < offset + 8: return
 	tint = payload.decode_u32(offset)
 	var count := mini(payload.decode_s32(offset + 4), LABELS)
@@ -76,8 +109,15 @@ func read_state(payload: PackedByteArray, offset: int) -> void:
 			"position": Vector3(payload.decode_s32(at), payload.decode_s32(at + 4), payload.decode_s32(at + 8)) * NATIVE_TO_GODOT,
 			"color": payload.decode_u32(at + 12), "style": payload.decode_u32(at + 16), "text": text})
 
+static func native_color(rgb: int) -> Color:
+	return Color((rgb & 255) / 255.0, ((rgb >> 8) & 255) / 255.0, ((rgb >> 16) & 255) / 255.0)
+
 func update(visible_world: bool, up: Vector3) -> void:
-	var rgb := Color((tint & 255) / 255.0, ((tint >> 8) & 255) / 255.0, ((tint >> 16) & 255) / 255.0)
+	gas.visible = visible_world and (gas_middle >> 24) != 0
+	if gas.visible:
+		gas_material.set_shader_parameter("middle", native_color(gas_middle))
+		gas_material.set_shader_parameter("rim", native_color(gas_rim))
+	var rgb := native_color(tint)
 	flash.visible = visible_world and tint != 0 and (rgb.r + rgb.g + rgb.b) > 0.0
 	if flash.visible:
 		var mode := (tint >> 24) & 255

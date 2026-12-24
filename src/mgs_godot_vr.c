@@ -34,7 +34,8 @@
  *                   second-hand firearm (MgsVrSecondWeapon): its total ammunition and magazine size,
  *                   escape jeep (mgs_vr_ride.h): 1 = eye, facing and body are the seat's, and how far
  *                   the world went past the jeep this frame (3),
- *                   Stinger lock: half the side of the game's square (0 = no lock), target centre (3)
+ *                   Stinger lock: half the side of the game's square (0 = no lock), target centre (3),
+ *                   gas over the view: colour at the middle (rgb | 1 << 24, 0 = none) and at the rim
  *   Godot -> native: schema, pose flags, head forward (3), move reference (2), stick (2),
  *                   room-scale body shift (2), right-hand aim (3) and muzzle (3), grab facing (2), punch fist (3),
  *                   requests: weapon, item, use item, magazine count (-2 = none),
@@ -78,6 +79,7 @@ typedef struct {
     int32_t ride_scroll[3];           /* the world's step past the jeep in this frame (tunnel road) */
     int32_t lock;                     /* Stinger: half side of the locked target's square; 0 = no lock */
     int32_t lock_at[3];               /* its centre */
+    uint32_t gas[2];                  /* MgsVrGetGas: middle colour | 1 << 24, rim colour; 0 = none */
 } VrState;
 
 /* The line from Snake to the headset crosses a wall, a floor or a closed door. */
@@ -110,7 +112,7 @@ typedef struct {
 } VrReply;
 
 /* The reply fills the transport's whole deferred result buffer (MGS_GODOT_REPLY_WORDS). */
-_Static_assert(sizeof(MgsVrLabel) == 44 && sizeof(VrState) == 688 && sizeof(VrReply) == 180 &&
+_Static_assert(sizeof(MgsVrLabel) == 44 && sizeof(VrState) == 696 && sizeof(VrReply) == 180 &&
                    sizeof(VrReply) == MGS_GODOT_REPLY_WORDS * sizeof(uint32_t),
                "VR wire layout");
 /* vr_wall_blackout.gd reads the head-against-map result at bytes 624..647. */
@@ -119,6 +121,8 @@ _Static_assert(offsetof(VrState, wall) == 624 && offsetof(VrState, wall_near) ==
 _Static_assert(offsetof(VrState, ride) == 656 && offsetof(VrState, ride_scroll) == 660, "VR ride offset");
 /* vr_rig.gd reads the Stinger's locked target at bytes 672..687. */
 _Static_assert(offsetof(VrState, lock) == 672 && offsetof(VrState, lock_at) == 676, "VR lock offset");
+/* vr_overlays.gd reads the gas at bytes 688..695. */
+_Static_assert(offsetof(VrState, gas) == 688, "VR gas offset");
 /* vr_rig.gd reads the stage fog at byte 588. */
 _Static_assert(offsetof(VrState, fog) == 588, "VR fog offset");
 /* vr_rig.gd reads the scrolling wall textures at bytes 592..623. */
@@ -360,6 +364,8 @@ void MgsGodotPublishVr(void)
         MgsVrGetTortureHud(state.torture);
     if (!MgsVrGetTint(&state.tint, GV_Time))
         state.tint = 0;
+    if (!MgsVrGetGas(state.gas, GV_Time))
+        state.gas[0] = state.gas[1] = 0;
     state.label_count = MgsVrGetLabels(state.labels, GV_Time);
     state.fog = MgsVrGetFog();
     MgsVrGetTexScroll(state.tex_scroll);
