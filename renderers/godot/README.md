@@ -56,7 +56,6 @@ mod ZIP for editing…** resumes a workspace and restores local disc references.
 Choose its active mod before editing models/textures, then export using the Save
 dialog. Character material edits store changes against original asset IDs;
 custom rigged models and texture replacements can be assigned from the dock.
-See the [editor workflow](../../docs/GODOT_MODDING.md#editor-workflow).
 
 Native muzzle/impact temporary lights now drive shadow-casting Godot omni lights.
 Soldier gun-light primitives provide position, aim and visibility for attached
@@ -69,7 +68,7 @@ SSIL remains an independent authoring choice, not a renderer requirement.
 Dock/helipad cutscenes inherit their gameplay map overrides unless a cutscene
 override is explicitly supplied. Transparent model surfaces, native water/ripples,
 bubbles and breath/smoke effects receive the selected Godot lighting while retaining live
-geometry, UVs and blending. See [the modding guide](../../docs/GODOT_MODDING.md).
+geometry, UVs and blending.
 
 ```powershell
 & "$p\tools\run-godot.ps1" -Scene3D -Stage s00a
@@ -162,7 +161,3 @@ For visual diagnostics, `MGS_GODOT_CAPTURE_EVERY=120` together with
 `MGS_GODOT_CAPTURE_FILE=<absolute-path>/frame.png` saves numbered presentation
 captures every 120 frames. `MGS_GODOT_CAPTURE_WORLD=1` also saves the raw scene
 viewport. Captures wait for presentation and can affect timing measurements.
-
-See [the migration plan](../../docs/GODOT_RENDERER_PLAN.md),
-[the modding/editor guide](../../docs/GODOT_MODDING.md) and
-[the transport specification](../../docs/GODOT_PROTOCOL.md).

@@ -49,7 +49,6 @@ To resume human testing instead, use `-LoadCheckpoint` with an extracted
 checkpoint, such as `.local/checkpoints/pal-hot-20261010/room-entry.mgssave`.
 The correct cargo-encounter retry is `cargo-20261010/ambush-entry.mgssave`; its
 older `recorded-restart.mgssave` is retained for provenance and skips the fight.
-See [recording and checkpoint instructions](../../docs/INPUT_RECORDING.md).
 
 ## Source and build state
 

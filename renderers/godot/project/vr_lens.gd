@@ -1,5 +1,5 @@
 extends Node3D
-## Physical lens of a VR optic (binoculars first; see docs/VR_LENS_TODO.md): a camera in the
+## Physical lens of a VR optic (binoculars first): a camera in the
 ## shared game world draws the magnified view into the optic's own eyepieces. Purely Godot side:
 ## the native subjective view (cinema screen) is never entered. On with MGS_VR_LENS=1 (launcher option).
 ##

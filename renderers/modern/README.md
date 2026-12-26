@@ -105,7 +105,7 @@ are original RE:INTEGRAL contributions. See [third-party scopes](../../docs/THIR
 
 SDL hosting, input, audio and the original VRAM compatibility operations remain
 shared with PsyZ. The module is selected at build time through the existing
-[renderer contract](../../docs/RENDERER_MODULES.md). It is currently tested on
+renderer contract. It is currently tested on
 Windows x86/D3D12. Its projected-geometry contract must also be carried through
 PsyZ's packet repacking when the game is ported to x64.
 

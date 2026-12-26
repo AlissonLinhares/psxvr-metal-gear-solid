@@ -1,10 +1,10 @@
 # Project instructions
 
-Direction approved on 2026-10-12: deliver the complete Godot presentation renderer and modding SDK described in `docs/GODOT_SDK_MASTER_PLAN.html`. Keep the recovered C runtime authoritative for gameplay, collision, animation, audio, saves and timing. Godot must own all visuals, including editable original-layout UI, effects, cinematic-only maps and camera tracks. Dynamic native actors expose independently moving anchors and state/events for ordinary Godot parenting and scripting. The launcher selects Legacy 0.2, Godot or compatible community renderers. Preserve Remix Plus as a separate experiment, with further integration work deferred.
+Direction approved on 2026-10-12: deliver the complete Godot presentation renderer and modding SDK. Keep the recovered C runtime authoritative for gameplay, collision, animation, audio, saves and timing. Godot must own all visuals, including editable original-layout UI, effects, cinematic-only maps and camera tracks. Dynamic native actors expose independently moving anchors and state/events for ordinary Godot parenting and scripting. The launcher selects Legacy 0.2, Godot or compatible community renderers. Preserve Remix Plus as a separate experiment, with further integration work deferred.
 
-The user explicitly authorized an active goal and persistent session handoff. Read `docs/GODOT_SDK_PROGRESS.md` before continuing; it is the granular execution ledger. After the initial actor bridge, the user rejected spending further sessions on elevator events. Prioritize the usable M2/M3 editor, native-run and ZIP workflow now. Ordered events and generalized lifecycle/resync remain required later work, but must not gate this workflow. Do not repeat native elevator timer probes unless a new implementation change requires them. Update task IDs, validation evidence, blockers and the exact next action there before ending a session or compacting context. `PROGRESS.md` and `docs/GODOT_RENDERER_PLAN.md` retain historical evidence; their old version/readiness statements are not current acceptance claims. Preserve inherited FSR2 changes and user settings; do not reset unrelated work.
+After the initial actor bridge, the user rejected spending further sessions on elevator events. Prioritize the usable M2/M3 editor, native-run and ZIP workflow now. Ordered events and generalized lifecycle/resync remain required later work, but must not gate this workflow. Do not repeat native elevator timer probes unless a new implementation change requires them. Preserve inherited FSR2 changes and user settings; do not reset unrelated work.
 
-Continuity correction from the user: before compaction, update the ledger's top status, Current work table and Current handoff, not only historical entries. Record unfinished edits separately from validated work, the next executable action and any owned processes. On resume, use that current handoff; historical user reports and older "Next" paragraphs are not new assignments. Do not repeat completed Codec, elevator or display checks without a relevant change or new evidence. A user status question or clarification does not restart the implementation plan.
+Continuity correction from the user: historical user reports and older "Next" paragraphs are not new assignments. Do not repeat completed Codec, elevator or display checks without a relevant change or new evidence. A user status question or clarification does not restart the implementation plan.
 
 Local output policy, approved 2026-10-14: put current deliverables in `build/releases/current/`, rollback archives in `build/releases/archive/`, and temporary test evidence in `build/evidence/<task>/`. Keep canonical CMake build directories and the editable Godot project in place. Remove redundant staging/extracted test copies after verification; preserve logs and unique authored assets. Do not write outputs to Downloads; the user maintains that folder. Keep the editor's remembered mod export destination inside the release folder.
 
@@ -32,7 +32,7 @@ The user clarified on 2026-10-09: implement all scene code and compile it; the u
 
 Keep input operating-system independent through SDL. Windows is the initial target, not a permanent engine requirement. Confine Windows scheduler, filesystem and process behavior to host adapters; do not introduce Windows input APIs into game actors. Native startup should select the original English text resources.
 
-Validation labels must remain precise: source present, source recovered, native compilation, automated runtime checks, and human playability are different milestones. An input/coordinate probe is not a manual dock playthrough and must never be reported as one. Keep a persistent progress ledger with completed work, current blockers and next tasks.
+Validation labels must remain precise: source present, source recovered, native compilation, automated runtime checks, and human playability are different milestones. An input/coordinate probe is not a manual dock playthrough and must never be reported as one.
 
 Work in this project; preserve the original MGSR project and the user's disc images. Retail assets, extraction results, tool downloads, and build outputs stay in the ignored local directories. Source revisions and changes to downloaded code must be reproducible through `sources.lock.json` and `patches/`. Export affected patches after vendor edits and verify bootstrap application.
 
@@ -52,12 +52,12 @@ Act on hook feedback, `suggestedActions`, and `nextSteps`. If the environment do
 
 ### Issue tracker
 
-Issues and specs use local Markdown under `.scratch/<feature>/`. Before issue or spec operations, read `docs/agents/issue-tracker.md`.
+Issues and specs use local Markdown under `.scratch/<feature>/`: the spec in `spec.md`, tickets in `issues/<NN>-<slug>.md`, with a `Status:` line near the top.
 
 ### Triage labels
 
-Use the five default triage roles. Before triaging, read `docs/agents/triage-labels.md`.
+Use the five default triage roles as `Status:` values: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`.
 
 ### Domain docs
 
-Single-context layout: root `GLOSSARY.md` and `docs/adr/`. Before exploring domain concepts or decisions, read `docs/agents/domain.md`.
+Single-context layout: root `GLOSSARY.md`. Read it before exploring domain concepts and use its terms.

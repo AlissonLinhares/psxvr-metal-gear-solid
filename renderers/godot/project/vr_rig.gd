@@ -1308,7 +1308,7 @@ func _thumb_down(controller: XRController3D) -> bool:
 		if controller.is_button_pressed(action): return true
 	return false
 
-## Controls (see docs/VR_MODE.md):
+## Controls:
 ##  gameplay: X crouch (Cross), Y Codec (Select), left menu button Start (pause) (any button on the title), A hold = press against the wall,
 ##            B = drop the magazine (see vr_weapon.gd for reloading by hand), a closed fist hits what it touches;
 ##  menus and cinema screen: A = Circle (confirm), B = Cross (cancel), right grip = Triangle.

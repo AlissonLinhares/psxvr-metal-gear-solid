@@ -14,7 +14,7 @@ by this sample. It does not meet the final visual or performance acceptance gate
 
 1. Use the current RE:INTEGRAL launcher with launch API 2 support. Configure your
    own Integral campaign discs in its shared profile.
-2. Open **Graphics → Renderer folder**. Extract this package there so the package's
+2. Open **Graphics → Renderer folder**. Put the built renderer there so its
    `renderer.json` sits in one immediate child folder. Move the complete folder;
    paths within the descriptor are relative.
 3. Select **Refresh → Community wireframe sample → Save and play**.
@@ -28,10 +28,10 @@ Selecting Godot or Legacy for the next session preserves shared saves and settin
 
 ## Rebuild and integrate
 
-Windows .NET Framework 4.x supplies the compiler. From an extracted package, run:
+Windows .NET Framework 4.x supplies the compiler. From the repository root, run:
 
 ```powershell
-& ./source/community-wireframe/build.ps1 -OutputPath ./wireframe-custom.exe
+& ./renderers/community-wireframe/build.ps1 -OutputPath ./wireframe-custom.exe
 ```
 
 Set `companionExecutable` in `renderer.json` to `wireframe-custom.exe`, then Refresh.
@@ -39,8 +39,5 @@ For a separate renderer use a new `id`, name and version. The sample has no
 launcher assembly dependency. Implement the documented transport in your own
 language/engine and declare only capabilities it implements.
 
-Read [the package contract](docs/RENDERER_PACKAGES.md) and
-[the presentation-host contract](docs/PRESENTATION_HOST.md). In the development
-checkout those documents are under `docs/` at the repository root.
-See `SOURCE-AND-NOTICES.txt`, `LICENSE`, `licenses/`, and `docs/THIRD_PARTY.md` for
+See [LICENSE](../../LICENSE) and [third-party scopes](../../docs/THIRD_PARTY.md) for
 license scopes. All original assets remain on the user's local discs.

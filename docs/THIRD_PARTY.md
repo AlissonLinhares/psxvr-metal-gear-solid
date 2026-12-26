@@ -63,7 +63,7 @@ the included GLSL. No DuckStation implementation code is included.
 
 The ESP32 branch is credited as reference material, particularly for native adaptation and the ISO9660/raw-sector extractor. It is not a verified Windows port and is not a substitute for the pinned FoxdieTeam/PsyZ build inputs. Its existence does not resolve rights in the recovered game source.
 
-The adapted PSn00bSDK `vlc2.c` component is MPL 2.0, credited to spicyjpeg; the adapted psxe `mdec.c` component is MIT, credited to Allkern (Lisandro Alarcón). The [movie patch](../patches/psyz-movies.patch) preserves notices and includes their license texts. These files are included by the patch rather than fetched as additional build checkouts. [MOVIE_VALIDATION.md](MOVIE_VALIDATION.md) records the adaptation and its limits.
+The adapted PSn00bSDK `vlc2.c` component is MPL 2.0, credited to spicyjpeg; the adapted psxe `mdec.c` component is MIT, credited to Allkern (Lisandro Alarcón). The [movie patch](../patches/psyz-movies.patch) preserves notices and includes their license texts. These files are included by the patch rather than fetched as additional build checkouts.
 
 ## Prerelease license check — 10 October 2026
 
