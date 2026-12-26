@@ -152,8 +152,8 @@ a few minutes, uses about 650 MB of disk space and happens only once.
 | **Room-scale** | Snake follows you when you step physically. |
 | **Snake's body** | Shows your arms, chest and legs. When off, you see only the gloves. |
 
-**Gameplay** has two modes. **Nostalgic** makes minimal changes to the original
-gameplay. **Modern VR** lets you choose these changes:
+**Gameplay** has two modes. **Nostalgic**, the default, makes minimal changes to
+the original gameplay. **Modern VR (Experimental)** lets you choose these changes:
 
 | Modern VR option | What it does |
 | --- | --- |

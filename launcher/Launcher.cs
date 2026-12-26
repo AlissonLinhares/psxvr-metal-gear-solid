@@ -224,7 +224,7 @@ namespace ReIntegral
         {
             LabelAt(page, "Gameplay", 0, 158, 300).Font = bold;
             Card(page, nostalgicExperience, "Nostalgic", "Minimal changes to the gameplay", 0);
-            Card(page, modernExperience, "Modern VR", "Choose the changes below", SecondColumn);
+            Card(page, modernExperience, "Modern VR (Experimental)", "Choose the changes below", SecondColumn);
             CheckAt(page, modernHeadshot, "Headshots", "Enemies only", 0, 242);
             CheckAt(page, modernNoDamageCooldown, "No damage cooldown", "Enemies only", SecondColumn, 242);
             CheckAt(page, modernEnemyRange, "Longer enemy vision and attack range", "The radar stays the same", 0, 285);
