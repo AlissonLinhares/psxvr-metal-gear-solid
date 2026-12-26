@@ -61,6 +61,7 @@ func _initialize() -> void:
 	node.free()
 	await process_frame  # the root is inside the tree from here on
 	check_place_now()
+	check_flat_root()
 	print("SCENE_SHEAR_TEST checks=%d failures=%d" % [checks, failures])
 	quit(1 if failures else 0)
 
@@ -88,6 +89,53 @@ func check_place_now() -> void:
 	# These never entered the tree, so the view does not free them.
 	for part: Node in [view.effects, view.event_lights, view.mod_api, view.camera, view.metadata_camera]: part.free()
 	view.free()
+
+## Regression (Alisson 2026-12-24: 35 fps in the ventilation ducts): a model whose root part is
+## almost flat and whose other parts are not made Godot log an error per part and per update.
+func check_flat_root() -> void:
+	var errors := ErrorCount.new()
+	OS.add_logger(errors)
+	var random := RandomNumberGenerator.new()
+	random.seed = 7
+	var single := 0
+	var single_errors := 0
+	for thickness: float in [0.4, 0.1, 0.03, 0.01, 0.004]:
+		for _model in 100:
+			var skeleton := Skeleton3D.new()
+			var plain := Skeleton3D.new()
+			var unshear := Transform3D.IDENTITY
+			for part in 6:
+				for target: Skeleton3D in [skeleton, plain]:
+					target.add_bone("part_%03d" % part)
+					if part: target.set_bone_parent(part, part - 1)
+				var turn := Basis.from_euler(Vector3(random.randf_range(-1.5, 1.5), random.randf_range(-PI, PI), random.randf_range(-1, 1)))
+				if part == 0: turn = Basis.from_scale(Vector3(1, thickness, 1)) * turn
+				var pose := Transform3D(turn, Vector3(1, part * 0.3, 3))
+				if part == 0: unshear = Transform3D(SceneView.shear_of(pose).inverse(), Vector3.ZERO)
+				if SceneView.pose_flat_bone(skeleton, part, unshear * pose): single += 1
+				check(errors.count == single_errors, "A flattened model still logs errors")
+				plain.set_bone_global_pose(part, unshear * pose)
+				single_errors = errors.count
+			skeleton.free()
+			plain.free()
+	check(single > 0 and single_errors > 0, "Flattened models no longer reproduce the error")
+	check(absi(single - single_errors) <= single_errors / 10, "Flattened parts reported %d, Godot refused %d" % [single, single_errors])
+	# On ordinary parts both ways give the same pose.
+	var ways: Array[Skeleton3D] = [Skeleton3D.new(), Skeleton3D.new()]
+	for way in ways: way.add_bone("part_000")
+	for _pose in 200:
+		var pose := Transform3D(Basis.from_euler(Vector3(random.randf(), random.randf(), random.randf()) * TAU).scaled_local(Vector3(random.randf_range(0.3, 2), random.randf_range(0.3, 2), 1)), Vector3(3, 2, 1))
+		ways[0].set_bone_global_pose(0, pose)
+		SceneView.pose_flat_bone(ways[1], 0, pose)
+		check(_error(ways[0].get_bone_global_pose(0), ways[1].get_bone_global_pose(0)) < 0.0001, "An ordinary part moved")
+	for way in ways: way.free()
+	OS.remove_logger(errors)
+	var text := FileAccess.get_file_as_string("res://scene_view.gd")
+	check(text.contains("pose_flat_bone(bone[0], bone[1], unshear * transform)"), "Flattened models still take the plain pose")
+
+class ErrorCount extends Logger:
+	var count := 0
+	func _log_error(_function: String, _file: String, _line: int, _code: String, _rationale: String, _editor: bool, _type: int, _traces: Array[ScriptBacktrace]) -> void: count += 1
 
 class Probe extends MeshInstance3D:
 	var placed := 0

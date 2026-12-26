@@ -39,6 +39,7 @@ var asset_root: String
 var templates: Dictionary = {}
 var instances: Dictionary = {}
 var prepared_instances: Dictionary = {}
+var flat_reported: Dictionary = {}  # models already named by MGS_SCENE_FLAT_PART
 var scene_stage := ""
 var current_instances := 0
 var projection_distance := 320.0
@@ -131,6 +132,19 @@ func initialize(content_ready: bool = false) -> String:
 	print("MGS_SCENE_PRELOAD %d models" % templates.size())
 	print("MGS_MODS " + JSON.stringify(mods.loaded))
 	return ""
+
+## Poses a bone like set_bone_global_pose, for models with a flattened part: against an almost
+## flat parent one orthonormalize pass is not precise enough, so Godot refused the rotation and
+## logged an error for each such part on every update (seen while the ducts of s02a dropped to 40 fps).
+## Returns whether one pass would have failed.
+static func pose_flat_bone(skeleton: Skeleton3D, bone: int, pose: Transform3D) -> bool:
+	var parent := skeleton.get_bone_parent(bone)
+	var local := pose if parent < 0 else skeleton.get_bone_global_pose(parent).affine_inverse() * pose
+	var once := local.basis.orthonormalized()
+	skeleton.set_bone_pose_position(bone, local.origin)
+	skeleton.set_bone_pose_rotation(bone, once.orthonormalized().get_rotation_quaternion())
+	skeleton.set_bone_pose_scale(bone, local.basis.get_scale())
+	return not once.is_conformal()
 
 func matrix(payload: PackedByteArray, offset: int) -> Transform3D:
 	var columns: Array[Vector3] = []
@@ -529,6 +543,7 @@ func update_scene(payload: PackedByteArray, palettes = null) -> String:
 			entry.root = camera.transform * matrix(payload, offset)
 			entry.node_placed = asset & 0x80000000 != 0 or entry.get("sheared", false)
 		var unshear := Transform3D(shear.inverse(), Vector3.ZERO)
+		var flattened := false
 		for part in parts:
 			if payload.decode_u32(offset + part * 52 + 48) & 1: world_ready = true
 			var name := "part_%03d" % part
@@ -536,8 +551,16 @@ func update_scene(payload: PackedByteArray, palettes = null) -> String:
 			if bound_actor: part_poses.append(transform)
 			if entry.bones.has(name):
 				var bone: Array = entry.bones[name]
-				if absf(transform.basis.determinant()) > 0.001:
-					bone[0].set_bone_global_pose(bone[1], unshear * transform)
+				var volume := absf(transform.basis.determinant())
+				# Once a part is far from its normal size, the parts that follow may hang from it (also
+				# from a collapsed one, which is skipped below and keeps its last pose).
+				if volume < 0.5 or volume > 2.0: flattened = true
+				if volume > 0.001:
+					if not flattened:
+						bone[0].set_bone_global_pose(bone[1], unshear * transform)
+					elif pose_flat_bone(bone[0], bone[1], unshear * transform) and not flat_reported.has(identity):
+						flat_reported[identity] = true
+						print("MGS_SCENE_FLAT_PART model=%s part=%d stage=%s instance=%d" % [identity, part, scene_stage, id])
 		var actor_error := mod_api.update_actor_visuals(entry, id, part_poses)
 		if not actor_error.is_empty(): return actor_error
 		# On the jeep vr_ride.gd moves the nodes itself.
