@@ -17,18 +17,15 @@ const THUMB := 0.068
 const ARROW_X := 0.222
 const ARROW_Y := -0.152
 const PAGE_SLIDE := 0.06
-# Generous contact: the free hand counts from 20 cm in front of the screen to 8 cm behind it,
-# a little outside the panel, and cards grow 2.5 cm on each side.
+# The free hand is at the screen from 20 cm in front of it to 8 cm behind it and a little outside
+# the panel: a grip there is the backpack's, never the face's or a guard's.
 const REACH_FRONT := 0.2
 const REACH_BACK := 0.08
-const CARD_MARGIN := 0.025
-# The fingertips point at the cards, ahead of the palm: a hand pushed into the screen puts them
-# this far behind it and still counts.
-const TIP_REACH_BACK := 0.2
-# The lit card stays lit until the fingertips are this far into its neighbour's half of the gap.
-const CARD_HOLD := 0.01
-# Trigger tap on the outer thirds of the screen turns the page (left = back, right = next).
-const SIDE_ZONE := 0.1
+# Item colliders: the thumbnail's own box, thin ones at least this thick (half sizes), touched by a
+# hand this wide. The lit item's box grows a little, so a hand at its edge does not flicker.
+const TOUCH_LEAST := Vector3.ONE * 0.025
+const TOUCH_HAND := 0.02
+const TOUCH_HOLD := 0.01
 
 # MGS-style palette: dark green-black plates, phosphor green lines and text, amber weapons.
 const PLATE := Color(0.025, 0.04, 0.035)
@@ -75,7 +72,6 @@ var hint := Label3D.new()
 var arrows: Array = []
 var dots: Array = []
 var grid := Node3D.new()
-var cursor := MeshInstance3D.new()
 var shown_page := -1
 var slide := 0.0
 var _materials: Dictionary = {}
@@ -94,7 +90,7 @@ func setup(view_layer: int) -> void:
 	add_child(grid)
 	for index in PAGE_SIZE:
 		slots.append(_build_card(index))
-	# Footer: arrows (touch with the trigger), page dots and the controls.
+	# Footer: arrows (one blinks as its page turns), page dots and the controls.
 	for direction in [-1, 1]:
 		var arrow := MeshInstance3D.new()
 		var prism := PrismMesh.new()
@@ -106,19 +102,7 @@ func setup(view_layer: int) -> void:
 		arrow.rotation.z = deg_to_rad(-90.0 * direction)
 		add_child(arrow)
 		arrows.append(arrow)
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.007
-	ring.outer_radius = 0.01
-	ring.rings = 16
-	ring.ring_segments = 6
-	cursor.mesh = ring
-	cursor.rotation.x = deg_to_rad(90.0)
-	cursor.material_override = _material(EQUIP_COLOR)
-	cursor.layers = layer
-	cursor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	cursor.visible = false
-	add_child(cursor)
-	_label(hint, "TRIGGER LEFT / RIGHT OR SWIPE: PAGE     GRIP: TAKE ITEM", Vector3(0, ARROW_Y - 0.012, 0.002), 0.00042, DIM, HORIZONTAL_ALIGNMENT_CENTER)
+	_label(hint, "HOLD TRIGGER AND DRAG: PAGE     TOUCH AND GRIP: TAKE ITEM", Vector3(0, ARROW_Y - 0.012, 0.002), 0.00042, DIM, HORIZONTAL_ALIGNMENT_CENTER)
 	# Page dots between the arrows, under the hint.
 	for index in 8:
 		var dot := _plate(self, Vector2(0.008, 0.008), Vector3(0, ARROW_Y + 0.008, 0.002), DIM)
@@ -166,7 +150,7 @@ func _build_card(index: int) -> Dictionary:
 		"view": null, "entry": {}, "hover": 0.0}
 
 ## Draws one page. entries: owned {side, id, quantity}; equipped: [item, weapon] ids;
-## hover: card index under the other hand (-1 none); make_view(side, id) builds a model.
+## hover: card index whose item the other hand touches (-1 none); make_view(side, id) builds a model.
 func show_page(entries: Array, page: int, pages: int, equipped: Array, hover: int, now: float, delta: float, make_view: Callable, names: Callable) -> void:
 	if shown_page >= 0 and page != shown_page:
 		# Cards slide in from the side the page came from.
@@ -223,6 +207,7 @@ func show_page(entries: Array, page: int, pages: int, equipped: Array, hover: in
 				view.set_meta("key", key)
 				fit(view, THUMB)
 				view.set_meta("base_scale", view.scale.x)
+				view.set_meta("touch_half", touch_half(view, "%d:%d" % [side, id]))
 				view.set_meta("phase", float(index) * 0.9)
 				_views[key] = view
 			if view.get_parent() != null:
@@ -291,50 +276,39 @@ func _set_icon(icon: Sprite3D, side: int, id: int, _equipped: Array) -> void:
 	icon.position = corner + Vector3(texture.get_width(), -texture.get_height(), 0) * (icon.pixel_size / 2.0)
 	icon.visible = true
 
-## Card under the fingertips (panel frame, metres), or -1. `lit`: the card lit now, which keeps the
-## hand a little past the line between two cards, so the choice does not flicker there.
-func card_at(local: Vector3, lit := -1) -> int:
-	if not near(local, TIP_REACH_BACK): return -1
-	if lit >= 0:
-		var from: Vector3 = local - (slots[lit].node as Node3D).position
-		if absf(from.x) < (COLUMNS[1] - COLUMNS[0]) / 2 + CARD_HOLD and absf(from.y) < (ROWS[0] - ROWS[1]) / 2 + CARD_HOLD: return lit
+## Half size of a fitted thumbnail's collider in the card's frame, as it rests there.
+static func touch_half(view: Node3D, key: String) -> Vector3:
+	var resting := Basis(front_turn(FRONTS[key], 0.0)) if FRONTS.has(key) else Basis.from_euler(Vector3(deg_to_rad(-TILT), PI / 2, 0))
+	var turned: AABB = Transform3D(resting, Vector3.ZERO) * AABB(Vector3.ZERO, view.get_meta("size", Vector3.ONE * THUMB))
+	# A model standing diagonally (the scope) has a box wider than itself: cut to its length.
+	return (turned.size / 2.0).clamp(TOUCH_LEAST, Vector3.ONE * THUMB / 2.0)
+
+## The item box of a card in the panel frame.
+func item_box(index: int) -> AABB:
+	var slot: Dictionary = slots[index]
+	var half: Vector3 = (slot.view as Node3D).get_meta("touch_half") if slot.view != null else Vector3.ONE * THUMB / 2.0
+	return AABB(grid.position + (slot.node as Node3D).position + (slot.holder as Node3D).position - half, half * 2.0)
+
+## Card whose item the hand touches, or -1. The hand goes from its fingertips to its palm (panel
+## frame, metres), so fingers pushed through an item still touch it; of two items, the one nearer
+## the fingertips. `lit`: the card lit now.
+func touched(tips: Vector3, palm: Vector3, lit := -1) -> int:
 	var best := -1
-	var best_distance := INF
+	var nearest := INF
 	for index in PAGE_SIZE:
-		var centre: Vector3 = (slots[index].node as Node3D).position
-		var offset := Vector2(absf(local.x - centre.x) / (CARD.x / 2 + CARD_MARGIN), absf(local.y - centre.y) / (CARD.y / 2 + CARD_MARGIN))
-		# Margins overlap between neighbours: the nearest card wins.
-		if offset.x < 1.0 and offset.y < 1.0 and offset.length() < best_distance:
+		if (slots[index].entry as Dictionary).is_empty(): continue
+		var box := item_box(index).grow(TOUCH_HAND + (TOUCH_HOLD if index == lit else 0.0))
+		var contact: Variant = tips if box.has_point(tips) else box.intersects_segment(tips, palm)
+		if contact == null: continue
+		var distance := tips.distance_to(contact)
+		if distance < nearest:
 			best = index
-			best_distance = offset.length()
+			nearest = distance
 	return best
 
 ## The free hand is at the screen (panel frame, metres).
-static func near(local: Vector3, back := REACH_BACK) -> bool:
-	return local.z < REACH_FRONT and local.z > -back and absf(local.x) < WIDTH / 2 + 0.06 and absf(local.y) < HEIGHT / 2 + 0.06
-
-## Page side under a point in the panel frame: -1 previous (left third, left arrow), 1 next
-## (right third, right arrow), 0 the middle column or away from the screen.
-func arrow_at(local: Vector3) -> int:
-	if not near(local, TIP_REACH_BACK): return 0
-	if local.x > SIDE_ZONE: return 1
-	if local.x < -SIDE_ZONE: return -1
-	return 0
-
-## A ring where the free hand's fingertips point on the screen (hidden away from it); the page arrow on
-## that side lights up, so it is clear what a trigger tap will do.
-func set_cursor(local: Vector3, active: bool) -> void:
-	var shown := active and near(local, TIP_REACH_BACK)
-	cursor.visible = shown
-	var side := arrow_at(local) if shown else 0
-	for index in 2:
-		var arrow: MeshInstance3D = arrows[index]
-		arrow.material_override = _material(EQUIP_COLOR if side == (index * 2 - 1) else LINE)
-	if not shown: return
-	cursor.position = Vector3(clampf(local.x, -WIDTH / 2, WIDTH / 2), clampf(local.y, -HEIGHT / 2, HEIGHT / 2), 0.004)
-	# Closer to the screen = smaller, brighter ring.
-	var closeness := clampf(1.0 - local.z / REACH_FRONT, 0.0, 1.0)
-	cursor.scale = Vector3.ONE * lerpf(1.6, 0.8, closeness)
+static func near(local: Vector3) -> bool:
+	return local.z < REACH_FRONT and local.z > -REACH_BACK and absf(local.x) < WIDTH / 2 + 0.06 and absf(local.y) < HEIGHT / 2 + 0.06
 
 func flash_arrow(direction: int) -> void:
 	var arrow: Node3D = arrows[0 if direction < 0 else 1]
@@ -357,6 +331,7 @@ static func fit(view: Node3D, size: float) -> void:
 	var longest := box.get_longest_axis_size()
 	var factor := size / longest if longest > 0.0 else 1.0
 	view.scale = Vector3.ONE * factor
+	view.set_meta("size", box.size * factor)
 	# Centre the model on the holder so it turns in place.
 	for child in view.get_children():
 		if child is Node3D: (child as Node3D).position -= box.get_center()

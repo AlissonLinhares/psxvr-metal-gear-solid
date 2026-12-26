@@ -46,7 +46,7 @@ var world_scale := 1.0
 # visible palm, not the controller's aim-pose origin in front of the fingers.
 var palm_in_controller := Vector3.ZERO
 # Between the index and middle fingertips of the empty hand resting on the controller (controller
-# frame, metres): what points at the backpack's cards. Fixed, so closing the grip never moves it.
+# frame, metres): what touches the backpack's items. Fixed, so closing the grip never moves it.
 var fingertips_in_controller := Vector3.ZERO
 var holding := false
 # Grip poses from vr_grips.json (hold_fingers): the finger set on the glove now.

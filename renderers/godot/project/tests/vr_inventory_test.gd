@@ -36,10 +36,9 @@ func _check_fronts(inventory: Node) -> void:
 		check(least_up > cos(deg_to_rad(15.0)), "%s is not upright in the backpack" % inventory._name(entry[0], entry[1]))
 	panel.free()
 
-## The fingertips pick the card, not the palm: a hand reaching across with its palm over another
-## card takes the one its fingers are on, closing the grip does not move the choice, and the lit
-## card holds a little past the line to its neighbour.
-func _check_fingertips(inventory: Node3D, left: XRController3D, now: float) -> void:
+## Items are taken by touching them: every item lights under the fingertips, nothing does short of
+## it or between two, and the palm over the next card changes nothing. Pages turn by dragging alone.
+func _check_touch(inventory: Node3D, left: XRController3D, now: float) -> void:
 	var glove = load("res://vr_hand.gd").new()
 	left.add_child(glove)
 	check(glove.load_hand("left", 1).is_empty(), "Left glove did not load")
@@ -47,38 +46,59 @@ func _check_fingertips(inventory: Node3D, left: XRController3D, now: float) -> v
 	inventory.palms.left = glove.palm_in_controller
 	var before := left.transform
 	var tips: Vector3 = glove.fingertips_in_controller
-	var card: Vector3 = (inventory.backpack.slots[1].node as Node3D).position
-	# The fingers turned to the right by 50 degrees: the palm stays behind, over another card.
-	left.basis = Basis(Vector3.UP, deg_to_rad(-50.0))
-	var point_at := func(spot: Vector3) -> void: left.position = spot - left.basis * tips
-	inventory.hover_card = -1
-	point_at.call(card + Vector3(-0.03, 0, 0.01))
-	var palm: Vector3 = inventory._on_backpack(inventory._hand_position("left"))
-	check(inventory.backpack.card_at(palm) not in [-1, 1], "The test's palm is not over another card")
+	var update := func(spot: Vector3) -> int:
+		left.position = spot - left.basis * tips
+		inventory._update_backpack("right", now)
+		return inventory.hover_card
+	inventory._update_backpack("right", now + 1.0)
 	inventory._update_backpack("right", now)
-	check(inventory.hover_card == 1, "The palm picked the card, not the fingertips (card %d)" % inventory.hover_card)
-	var cursor: Vector3 = inventory.backpack.cursor.position
-	check(Vector2(cursor.x, cursor.y).distance_to(Vector2(card.x - 0.03, card.y)) < 0.001, "The ring is not at the fingertips")
-	# Closing the grip curls the fingers; the point stays.
+	for yaw in [0.0, -50.0]:
+		# Straight at the screen, then reaching across it with the palm behind and to the left.
+		left.basis = Basis(Vector3.UP, deg_to_rad(yaw))
+		for index in 6:
+			var box: AABB = inventory.backpack.item_box(index)
+			var item := box.get_center()
+			check(maxf(box.size.x, box.size.y) < 0.075 and box.size[box.size.min_axis_index()] >= 0.05 - 1e-5, "Item %d has a collider of another size (%s)" % [index, box.size])
+			check(update.call(item) == index, "Touching item %d at %d degrees lit %d" % [index, yaw, inventory.hover_card])
+			check(update.call(item + Vector3(0, 0, -0.08)) == index, "Fingers pushed through item %d at %d degrees lost it" % [index, yaw])
+			check(update.call(item + Vector3(0, 0, 0.08)) == -1, "Item %d lit before the fingers touched it" % index)
+	left.basis = Basis.IDENTITY
+	var first: AABB = inventory.backpack.item_box(0)
+	var second: AABB = inventory.backpack.item_box(1)
+	check(update.call((first.get_center() + second.get_center()) / 2.0) == -1, "An item lit between two of them")
+	# A hand at the edge does not flicker: it lights at the hand's width, and holds a little past it.
+	var edge := Vector3(first.end.x + inventory.backpack.TOUCH_HAND, first.get_center().y, first.get_center().z)
+	check(update.call(edge + Vector3(0.005, 0, 0)) == -1, "The first item lit too early")
+	check(update.call(edge - Vector3(0.005, 0, 0)) == 0, "The first item did not light at its edge")
+	check(update.call(edge + Vector3(0.005, 0, 0)) == 0, "The first item flickers at its edge")
+	# A trigger tap turns no page, wherever the hand is, and a held trigger lights nothing.
+	var page: int = inventory.page
+	for x in [-0.2, 0.0, 0.2]:
+		inventory.hands.left.trigger = true
+		check(update.call(Vector3(x, first.get_center().y, first.get_center().z)) == -1, "An item lit while dragging")
+		inventory.hands.left.trigger = false
+		update.call(Vector3(x, 0, 0.1))
+	check(inventory.page == page, "A trigger tap turned the page")
+	# The palm drags: turning the wrist alone swings the fingertips, not the page.
+	inventory.hands.left.trigger = true
+	inventory._update_backpack("right", now)
+	var held: Vector3 = inventory._hand_position("left")
+	left.basis = Basis(Vector3.UP, deg_to_rad(60.0))
+	left.position += held - inventory._hand_position("left")
+	inventory._update_backpack("right", now)
+	check(inventory.page == page, "Turning the wrist turned the page")
+	inventory.hands.left.trigger = false
+	left.basis = Basis.IDENTITY
+	# The grip takes the touched item, with the fingers closed on it; off the items it takes nothing.
+	update.call(Vector3(0, 0.152, 0.036))
+	inventory._grab("left", inventory._hand_position("left"), "right", now)
+	check(inventory.hands.left.state == "empty", "The grip took something without touching it")
+	update.call(first.get_center())
 	glove.set_curl(1.0, 1.0)
-	inventory._update_backpack("right", now + 0.01)
-	check(inventory.hover_card == 1 and inventory.backpack.cursor.position.is_equal_approx(cursor), "Closing the grip moved the choice")
-	inventory._grab("left", inventory._hand_position("left"), "right", now + 0.02)
-	var entry: Dictionary = inventory.backpack.slots[1].entry
-	check(inventory.hands.left.state == "object" and inventory.hands.left.id == entry.id and inventory.hands.left.side == entry.side, "The grip did not take the card under the fingertips")
+	inventory._grab("left", inventory._hand_position("left"), "right", now)
+	var entry: Dictionary = inventory.backpack.slots[0].entry
+	check(inventory.hands.left.state == "object" and inventory.hands.left.side == entry.side and inventory.hands.left.id == entry.id, "The grip did not take the touched item")
 	inventory.hands.left.state = "empty"
-	# Fingers pushed 15 cm through the screen still count.
-	point_at.call(card + Vector3(0, 0, -0.15))
-	inventory._update_backpack("right", now + 0.03)
-	check(inventory.hover_card == 1, "Fingers through the screen lost the card")
-	# Between two cards the lit one holds for CARD_HOLD past the line, then the neighbour lights.
-	var line := card.x + 0.079
-	point_at.call(Vector3(line + 0.006, card.y, 0.01))
-	inventory._update_backpack("right", now + 0.04)
-	check(inventory.hover_card == 1, "The choice flickers on the line between two cards")
-	point_at.call(Vector3(line + 0.014, card.y, 0.01))
-	inventory._update_backpack("right", now + 0.05)
-	check(inventory.hover_card == 2, "The neighbour card did not light past the line")
 	left.transform = before
 	inventory.gloves = {}
 	inventory.palms.left = Vector3.ZERO
@@ -536,15 +556,17 @@ func run() -> void:
 				var meshes: Array = (card.view as Node3D).find_children("*", "MeshInstance3D", true, false)
 				check(meshes.size() > 0 and (meshes[0] as MeshInstance3D).material_override is StandardMaterial3D and ((meshes[0] as MeshInstance3D).material_override as StandardMaterial3D).albedo_texture != null,
 					"%s is not a textured VR model" % inventory._name(card.entry.side, card.entry.id))
-		# Trigger tap on the right arrow: next page.
-		left.position = Vector3(inventory.backpack.ARROW_X, inventory.backpack.ARROW_Y, 0.02)
+		# Dragging left with the trigger held: next page.
+		left.position = Vector3(0.05, 0, 0.1)
 		inventory.hands.left.trigger = true
+		inventory._update_backpack("right", now + turn * 0.02 + 0.005)
+		left.position.x = -0.02
 		inventory._update_backpack("right", now + turn * 0.02 + 0.01)
 		inventory.hands.left.trigger = false
 		inventory._update_backpack("right", now + turn * 0.02 + 0.015)
 		left.position = Vector3(5, 5, 5)
 	_check_fronts(inventory)
-	check(inventory.page == 0, "Six arrow taps over six pages did not come back to page 1 (page %d)" % inventory.page)
+	check(inventory.page == 0, "Six drags over six pages did not come back to page 1 (page %d)" % inventory.page)
 	# Swipe left with the trigger held: next page.
 	left.position = Vector3(0.05, 0, 0.03)
 	inventory.hands.left.trigger = true
@@ -554,27 +576,7 @@ func run() -> void:
 	check(inventory.page == 1, "Swiping left did not turn to the next page")
 	inventory.hands.left.trigger = false
 	inventory._update_backpack("right", now + 1.03)
-	# Hovering a card lights it.
-	left.position = (inventory.backpack.slots[2].node as Node3D).position + Vector3(0, 0, 0.03)
-	inventory._update_backpack("right", now + 1.1)
-	check(inventory.hover_card == 2, "Hovered card not detected")
-	check(inventory.backpack.cursor.visible, "No cursor on the screen under the hand")
-	# Generous contact: 15 cm in front of the screen and just outside a card still hovers it.
-	left.position = (inventory.backpack.slots[0].node as Node3D).position + Vector3(-0.085, 0.07, 0.15)
-	inventory._update_backpack("right", now + 1.15)
-	check(inventory.hover_card == 0, "Card not hovered from 15 cm / just outside its edge")
-	_check_fingertips(inventory, left, now + 1.16)
-	# Trigger tap anywhere on the left third: previous page.
-	var before: int = inventory.page
-	left.position = Vector3(-0.15, 0.05, 0.1)
-	inventory.hands.left.trigger = true
-	inventory._update_backpack("right", now + 1.2)
-	inventory.hands.left.trigger = false
-	inventory._update_backpack("right", now + 1.25)
-	check(inventory.page == posmod(before - 1, 6), "Trigger tap on the left third did not go back a page")
-	left.position = Vector3(2, 2, 2)
-	inventory._update_backpack("right", now + 1.3)
-	check(not inventory.backpack.cursor.visible, "Cursor shown with the hand away from the screen")
+	_check_touch(inventory, left, now + 1.1)
 	# Game icons: the same sprite indices as the native menus.
 	var Panel = load("res://vr_backpack_panel.gd")
 	check(Panel.icon_index(1, 0, false) == 2 and Panel.icon_index(1, 0, true) == 1 and Panel.icon_index(0, 13, false) == 22 and Panel.icon_index(1, 9, false) == 4,
