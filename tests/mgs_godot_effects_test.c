@@ -339,6 +339,58 @@ static void CheckVrSprites(void)
     memset(TexSets, 0, sizeof(TexSets));
 }
 
+/* VR: the elevator's floor numbers (evpanel.c) lie in the plane of the wall. Raised one-sided
+   quads step towards the eye; every other sprite stays where the game put it. */
+static void CheckVrPanel(void)
+{
+    unsigned char data[4 + 2 * 196];
+    POLY_FT4 packets[2] = {{0}};
+    SVECTOR points[8] = {{-69, 64, 0}, {69, 64, 0}, {-69, -64, 0}, {69, -64, 0},
+                         {-69, -64, 0}, {69, -64, 0}, {-69, -192, 0}, {69, -192, 0}};
+    DG_PRIM prim = {0};
+    memset(TexSets, 0, sizeof(TexSets));
+    TexSets[7] = (DG_TEX){.id = 43, .tpage = 0x1d, .clut = 0x7a40, .off_x = 64, .off_y = 32, .w = 31, .h = 31};
+    prim.type = DG_PRIM_ONESIDE | DG_PRIM_POLY_FT4;
+    prim.prim_count = 2;
+    prim.raise = 1000;
+    prim.pos = points;
+    prim.psize = sizeof(POLY_FT4);
+    prim.voffset = offsetof(POLY_FT4, x0);
+    prim.vstep = 8;
+    prim.packs[0] = packets;
+    prim.world.m[0][0] = prim.world.m[1][1] = prim.world.m[2][2] = 4096;
+    for (int face = 0; face < 2; ++face) {
+        packets[face].code = 0x2e;
+        packets[face].tpage = 0x1d;
+        packets[face].clut = 0x7a40;
+        packets[face].u0 = 64;
+        packets[face].v0 = 32;
+    }
+    DG_OBJS *queue[] = {(DG_OBJS *)&prim};
+    DG_CHANL channel = {0};
+    channel.queue = queue;
+    channel.queue_size = 1;
+    channel.eye_inv = prim.world;
+    /* Flat window: the game's own packets draw the numbers, nothing is sent. */
+    assert(MgsGodotAppendEffects(&channel, 0, data, sizeof(data)) == 4);
+    vr_enabled = 1;
+    assert(MgsGodotAppendEffects(&channel, 0, data, sizeof(data)) == sizeof(data));
+    for (int corner = 0; corner < 8; ++corner) {
+        const unsigned start = 8 + corner / 4 * 196 + corner % 4 * 48;
+        assert(ReadFloat(data, start) == points[corner].vx / 1000.0f);
+        assert(ReadFloat(data, start + 12) == 0.002f);
+    }
+    prim.raise = 0;
+    assert(MgsGodotAppendEffects(&channel, 0, data, sizeof(data)) == sizeof(data));
+    assert(ReadFloat(data, 8 + 12) == 0);
+    prim.raise = 1000;
+    prim.type &= ~DG_PRIM_ONESIDE;
+    assert(MgsGodotAppendEffects(&channel, 0, data, sizeof(data)) == sizeof(data));
+    assert(ReadFloat(data, 8 + 12) == 0);
+    vr_enabled = 0;
+    memset(TexSets, 0, sizeof(TexSets));
+}
+
 /* VR: a beam model built by code (the REX lasers) has no Godot asset; each face libdg shaded
    this frame becomes a world quad with its packet's colours, UVs and blend. */
 static void CheckVrBeamModels(void)
@@ -410,6 +462,7 @@ int main(void)
 {
     CheckOriginalLook();
     CheckVrSprites();
+    CheckVrPanel();
     CheckVrBeamModels();
     unsigned char data[1024];
     POLY_FT4 packets[2] = {{0}};

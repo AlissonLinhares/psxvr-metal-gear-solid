@@ -190,6 +190,7 @@ Test-GodotScript 'alarm_glass_test' -Gpu
 Test-GodotScript 'global_illumination_test' -Gpu
 Test-GodotScript 'camera_history_test' -Gpu
 Test-GodotScript 'world_effects_test' -Gpu
+Test-GodotScript 'vr_panel_depth_test' -Gpu
 Test-GodotScript 'camouflage_render_test' -Gpu
 Test-GodotScript 'camouflage_render_test' -Gpu -Fsr2
 Test-GodotScript 'night_vision_render_test' -Gpu

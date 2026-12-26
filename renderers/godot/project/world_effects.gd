@@ -166,7 +166,9 @@ func update_effects(payload: PackedByteArray, offset: int, stage: String, materi
 			var heat_error := prepare_beam_heat(batch)
 			if not heat_error.is_empty(): return heat_error + ": " + identity
 		batch.node.sorting_offset = depths[identity] / quads
-		batch.material.render_priority = 1 if bytes.decode_float(12) > 0.0 else 0
+		# Floor decals go over other effects; a VR sprite on a wall (the elevator's numbers) keeps its
+		# place by distance, so smoke in front of it stays in front.
+		batch.material.render_priority = 1 if bytes.decode_float(12) > 0.0 and int(bytes.decode_float(36)) & VR_SPRITE == 0 else 0
 		bytes.resize(DATA_WIDTH * batch.height * 16)
 		batch.data.update(Image.create_from_data(DATA_WIDTH, batch.height, false, Image.FORMAT_RGBAF, bytes))
 		batch.material.set_shader_parameter("quad_count", quads)

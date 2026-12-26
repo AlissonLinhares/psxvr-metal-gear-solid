@@ -334,6 +334,14 @@ static const DG_TEX *PacketTexture(const unsigned char *packet, int kind) {
     return found;
 }
 
+/* A one-sided quad the game raises in its sort order lies on a wall: the elevator's floor
+   numbers and call lamp (evpanel.c) are in the very plane of the wall behind them. The PS1 and
+   the flat window draw them over it; with a depth buffer the two flickered in the headset, so
+   they get the same small step towards the eye as the floor decals. */
+static float VrSurfaceBias(const DG_PRIM *prim) {
+    return prim->raise > 0 && (prim->type & DG_PRIM_ONESIDE) && !(prim->type & DG_PRIM_RECTANGLE) ? 0.002f : 0.0f;
+}
+
 static uint32_t AppendVrSprites(DG_CHANL *channel, int buffer_index, unsigned char *destination,
                                 uint32_t capacity, uint32_t *bytes) {
     unsigned flags = 0;
@@ -368,6 +376,9 @@ static uint32_t AppendVrSprites(DG_CHANL *channel, int buffer_index, unsigned ch
             const DG_TEX *texture = PacketTexture(packet, kind);
             if (!texture) continue;
             EffectQuad(vertices, channel, prim, face, packet, texture, EFFECT_VR);
+            const float bias = VrSurfaceBias(prim);
+            if (bias > 0)
+                for (int corner = 0; corner < 4; ++corner) vertices[corner].position[3] = bias;
             PushQuad(destination, capacity, bytes, texture->id, vertices);
             ++count;
         }
