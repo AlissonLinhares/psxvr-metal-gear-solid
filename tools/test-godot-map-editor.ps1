@@ -9,13 +9,7 @@ $ErrorActionPreference = 'Stop'
 $repository = Split-Path $PSScriptRoot -Parent
 $logs = [IO.Path]::GetFullPath($LogDirectory, $repository)
 $staging = Join-Path $logs ('map-editor-' + [Guid]::NewGuid().ToString('N'))
-@'
-import sys
-from pathlib import Path
-sys.path.insert(0, str(Path(sys.argv[2]) / 'tools'))
-from package_godot_sdk import Package, copy_project
-copy_project(Package(Path(sys.argv[1])))
-'@ | & (Join-Path $repository '.venv/Scripts/python.exe') - $staging $repository
+& (Join-Path $repository '.venv/Scripts/python.exe') (Join-Path $PSScriptRoot 'stage_godot_project.py') $staging
 if ($LASTEXITCODE -ne 0) { throw 'Cannot stage isolated editor project.' }
 $project = Join-Path $staging 'renderers/godot/project'
 New-Item -ItemType Directory -Path (Join-Path $staging '.local') | Out-Null
