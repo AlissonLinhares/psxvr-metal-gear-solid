@@ -116,6 +116,11 @@ var remote_cover_open := false
 ## The last C4 was set: the game drops the C4 weapon (none left), but the charges on the walls
 ## still go off with the remote. It stays in the free left hand until it is fired.
 var remote_only := false
+## The kept remote while another weapon is drawn ({"remote", "parts"}, {} for none): it comes back
+## to the free hand once that weapon is put away, or the last charges could never be fired.
+var stashed_remote: Dictionary = {}
+## The game's stage load (inventory epoch): the charges on the walls do not outlive it.
+var epoch := -1
 const REMOTE_KEEP_AFTER_SET := 3.0
 var flying: Array = []
 ## The pulled pin, its ring still pinched by the free hand: it falls once that hand opens.
@@ -204,14 +209,23 @@ func update(active: bool, native_weapon: int, left_free: bool, now: float, delta
 	_update_pin_carried()
 	if native_weapon != weapon:
 		var last_c4_set: bool = MODELS.has(weapon) and MODELS[weapon].kind == C4 and native_weapon < 0 and remote != null and now - square_until < REMOTE_KEEP_AFTER_SET
-		if remote_only and native_weapon >= 0: _end_remote()
+		if native_weapon >= 0:
+			# New charges come with their own remote, a fired one is done with; any other weapon
+			# only puts it aside.
+			if MODELS.has(native_weapon) and MODELS[native_weapon].kind == C4: _forget_remote()
+			elif remote_only and remote_cover_open: _end_remote()
+			elif remote_only: _stash_remote()
 		# Put away or swapped: a grenade already in the air keeps its arc until it has left.
 		if last_c4_set:
 			remote_only = true
+			# The cover may still be open from firing earlier charges: that press does not count
+			# for this one, or the remote would go away at once.
+			remote_cover_open = false
 			_clear(true)
 		elif not (state == "thrown" and now < throw_until): _clear()
 		weapon = native_weapon
 		if state != "thrown": state = "safe"
+	if native_weapon < 0 and state != "thrown" and not stashed_remote.is_empty(): _restore_remote()
 	if remote_only:
 		held = false
 		_update_remote(left_free and gameplay, now)
@@ -726,7 +740,38 @@ func _update_claymore(now: float) -> void:
 		var leg: Node3D = parts.get(name)
 		if leg != null and parts.has(name + "_rest"): leg.transform = parts[name + "_rest"]
 
-## vr_grips.json entry of the held charge.
+## Another weapon is drawn before the last charges were fired: their remote is put aside.
+func _stash_remote() -> void:
+	remote.visible = false
+	stashed_remote = {"remote": remote, "parts": parts}
+	remote = null
+	parts = {}
+	remote_only = false
+
+func _restore_remote() -> void:
+	_clear()
+	remote = stashed_remote.remote
+	parts = stashed_remote.parts
+	stashed_remote = {}
+	remote_only = true
+	remote_cover_open = false
+	# A trigger still held from the other weapon does not fire the charges.
+	left_trigger_was = left != null and left.get_float(&"trigger") > 0.6
+
+## The kept remote goes away for good, in the hand or put aside.
+func _forget_remote() -> void:
+	if not stashed_remote.is_empty(): (stashed_remote.remote as Node3D).queue_free()
+	stashed_remote = {}
+	if remote_only: _end_remote()
+
+## A stage load clears the charges, and with them their remote.
+func set_epoch(now_epoch: int) -> void:
+	if now_epoch < 0 or now_epoch == epoch: return
+	if epoch >= 0:
+		_forget_remote()
+		square_until = 0.0
+	epoch = now_epoch
+
 func _end_remote() -> void:
 	remote_only = false
 	if remote != null: remote.queue_free()
@@ -735,6 +780,7 @@ func _end_remote() -> void:
 	remote_cover_open = false
 	weapon = -1
 
+## vr_grips.json entry of the held charge.
 func _grips_key() -> String:
 	if remote_only: return "ordnance/c4"
 	return "ordnance/" + String(MODELS[weapon].file).trim_prefix("vr_") if MODELS.has(weapon) else ""

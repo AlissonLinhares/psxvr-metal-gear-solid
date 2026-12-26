@@ -1398,6 +1398,7 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 	VrPerf.add("inventory", t)
 	t = Time.get_ticks_usec()
 	_set_weapon_hand()
+	ordnance.set_epoch(int(inventory._snapshot().get("epoch", -1)))
 	ordnance.update(hands and inventory.holding_weapon(), weapon_handler.weapon, inventory.hand_empty(ordnance.off_side()), now, delta, hands)
 	hand_bits = ordnance.filter(hand_bits, now)
 	# A thrown grenade leaves the hand empty: the next one must be taken again.

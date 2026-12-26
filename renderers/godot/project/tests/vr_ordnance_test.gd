@@ -120,5 +120,190 @@ func run() -> void:
 	ord.update(false, -1, true, 26.0, 0.016)
 	check(not ord.remote_only and ord.remote == null, "The remote stayed after firing")
 	ord._clear()
+	ord.queue_free()
+	_last_charges(origin, left, right)
 	print("PASS: vr_ordnance_test" if failures == 0 else "TEST failures=%d" % failures)
 	quit(1 if failures > 0 else 0)
+
+## Regression (Alisson 2026-12-24: "the last C4 did not go off, and the C4 stayed in my hand as one
+## model with its remote"): the real inventory and ordnance run frame by frame against an emulated
+## game, as vr_rig.gd runs them. The remote kept after the last charge went away at once when it
+## had already fired earlier ones, which the checks above (a remote never fired) did not see.
+const WEAPON := 1
+const SOCOM := 0
+const CLAYMORE_ID := 5
+const C4_ID := 6
+
+class Snapshot extends Node:
+	var current: Dictionary = {}
+	func get_snapshot() -> Dictionary:
+		return current.duplicate(true)
+
+var trackers := {}
+var inventory: Node3D
+var ordnance: Node3D
+var actions: Snapshot
+var clock := 100.0
+## The emulated game: the drawn weapon, what is owned (id: quantity, -1 none), charges on the walls.
+var game := {}
+
+func _press(side: String, trigger: float, grip := 1.0) -> void:
+	(trackers[side] as XRControllerTracker).set_input("grip", grip)
+	(trackers[side] as XRControllerTracker).set_input("trigger", trigger)
+
+func _frames(count: int) -> void:
+	for frame in count:
+		clock += 1.0 / 72.0
+		var entries: Array = []
+		for id in game.owned:
+			if game.owned[id] >= 0: entries.append({"side": WEAPON, "id": id, "quantity": game.owned[id], "flags": 1})
+		entries.append({"side": 0, "id": 13, "quantity": 1, "flags": 1})
+		actions.current = {"epoch": game.epoch, "entries": entries}
+		inventory.native_weapon = game.weapon
+		var side: String = inventory.native_hand()
+		if not side.is_empty(): ordnance.set_main(side)
+		var bits: int = inventory.update(true, clock, 1.0 / 72.0, ordnance.claims)
+		side = inventory.native_hand()
+		if not side.is_empty(): ordnance.set_main(side)
+		if ordnance.has_method("set_epoch"): ordnance.set_epoch(game.epoch)
+		ordnance.update(inventory.holding_weapon(), game.weapon, inventory.hand_empty(ordnance.off_side()), clock, 1.0 / 72.0, true)
+		bits = ordnance.filter(bits, clock)
+		var wanted := int(inventory.take_requests().weapon)
+		if wanted == -1 or game.owned.get(wanted, -1) >= 0: game.weapon = wanted
+		# sna_init.c: a charge used up is no longer owned nor drawn from the next frame on.
+		if game.weapon in [C4_ID, CLAYMORE_ID] and game.owned[game.weapon] == 0:
+			game.owned[game.weapon] = -1
+			game.weapon = -1
+		var pressed: int = bits & ~int(game.bits)
+		game.bits = bits
+		if pressed & SQUARE and game.weapon in [C4_ID, CLAYMORE_ID]:
+			game.owned[game.weapon] -= 1
+			if game.weapon == C4_ID: game.placed += 1
+		if pressed & CIRCLE: game.placed = 0
+
+func _pull(side: String) -> void:
+	_press(side, 1.0)
+	_frames(4)
+	_press(side, 0.0)
+	_frames(60)
+
+func _new_game(charges: int) -> void:
+	for side in trackers: _press(side, 0.0, 0.0)
+	game = {"weapon": -1, "owned": {SOCOM: 20, C4_ID: -1, CLAYMORE_ID: -1}, "placed": 0, "bits": 0, "epoch": int(game.get("epoch", 0)) + 1}
+	_frames(3)
+	inventory.holster = [{}, {}]
+	inventory.loose.clear()
+	game.owned[C4_ID] = charges
+	_frames(3)
+
+func _hold(side: String, id: int) -> void:
+	_press(side, 0.0)
+	_frames(1)
+	inventory._hold(side, WEAPON, id, "backpack")
+	_frames(5)
+
+func _let_go(side: String) -> void:
+	_press(side, 0.0, 0.0)
+	_frames(5)
+
+func _last_charges(origin: XROrigin3D, left: XRController3D, right: XRController3D) -> void:
+	var head := XRCamera3D.new()
+	head.position = Vector3(0, 1.7, 0)
+	origin.add_child(head)
+	for side in ["left", "right"]:
+		var tracker := XRControllerTracker.new()
+		tracker.type = XRServer.TRACKER_CONTROLLER
+		tracker.name = side + "_ordnance_test"
+		tracker.set_pose(&"default", Transform3D(Basis.IDENTITY, Vector3(-0.3 if side == "left" else 0.3, 1.3, -0.5)), Vector3.ZERO, Vector3.ZERO, XRPose.XR_TRACKING_CONFIDENCE_HIGH)
+		XRServer.add_tracker(tracker)
+		trackers[side] = tracker
+	left.tracker = &"left_ordnance_test"
+	right.tracker = &"right_ordnance_test"
+	actions = Snapshot.new()
+	root.add_child(actions)
+	inventory = load("res://vr_inventory.gd").new()
+	origin.add_child(inventory)
+	inventory.setup(1 << 16, null, actions, ImageTexture.create_from_image(Image.create(8, 8, false, Image.FORMAT_RGBA8)), head, left, right)
+	ordnance = VrOrdnance.new()
+	origin.add_child(ordnance)
+	ordnance.setup(1, left, right)
+	inventory.keep_weapon = ordnance.keeps_weapon
+
+	for hand in ["right", "left"]:
+		var free := "left" if hand == "right" else "right"
+		for fire_each in [true, false]:
+			var label := "%s hand, %s" % [hand, "each charge fired" if fire_each else "all fired at the end"]
+			_new_game(3)
+			_hold(hand, C4_ID)
+			check(game.weapon == C4_ID and ordnance.model != null and ordnance.remote.visible, "%s: C4 and remote not in the hands" % label)
+			for charge in 3:
+				_pull(hand)
+				check(game.placed == (1 if fire_each else charge + 1), "%s: charge %d was not set" % [label, charge + 1])
+				if charge == 2:
+					check(ordnance.remote != null and ordnance.remote.visible, "%s: the remote went away with the last C4" % label)
+					check(inventory.hands[hand].state == "empty" and inventory.hand_views[hand] == null, "%s: the used-up C4 stayed in the hand, remote and all" % label)
+				if fire_each or charge == 2:
+					_pull(free)
+					check(game.placed == 0, "%s: charge %d did not go off" % [label, charge + 1])
+			check(ordnance.remote == null, "%s: the remote stayed after the last charge went off" % label)
+			_let_go(hand)
+			check(inventory.holster == [{}, {}] and inventory.loose.copies.is_empty(), "%s: opening the hand dropped a C4 that is no longer there" % label)
+
+	# A weapon drawn before the last charge is fired: the remote waits and comes back.
+	_new_game(1)
+	_hold("right", C4_ID)
+	_pull("right")
+	_let_go("right")
+	_hold("right", SOCOM)
+	check(game.weapon == SOCOM and ordnance.remote == null, "The remote stayed out beside a drawn gun")
+	_pull("left")
+	check(game.placed == 1, "The remote fired while it was put aside")
+	_let_go("right")
+	check(ordnance.remote != null and ordnance.remote.visible, "The remote did not come back once the gun was put away")
+	_pull("left")
+	check(game.placed == 0 and ordnance.remote == null, "The last C4 did not go off after a gun was drawn")
+
+	# The last charge set with a gun in the other hand.
+	_new_game(1)
+	_hold("left", SOCOM)
+	_hold("right", C4_ID)
+	_pull("right")
+	check(game.placed == 1 and inventory.hands.right.state == "empty" and game.weapon == SOCOM, "Beside a gun: the hand kept the used-up C4")
+	_let_go("right")
+	_let_go("left")
+	check(ordnance.remote != null and ordnance.remote.visible, "Beside a gun: no remote after the gun was put away")
+	_pull(ordnance.off_side())
+	check(game.placed == 0, "Beside a gun: the last C4 did not go off")
+
+	# A stage load takes the charges: no remote comes back, in the hand or put aside.
+	for drawn in [false, true]:
+		_new_game(1)
+		_hold("right", C4_ID)
+		_pull("right")
+		_let_go("right")
+		if drawn: _hold("right", SOCOM)
+		game.epoch += 1
+		game.placed = 0
+		_frames(2)
+		_let_go("right")
+		check(ordnance.remote == null and not ordnance.remote_only, "The remote outlived its stage (gun drawn: %s)" % drawn)
+
+	# New charges found while the remote is out: they come with their own.
+	_new_game(1)
+	_hold("right", C4_ID)
+	_pull("right")
+	_let_go("right")
+	game.owned[C4_ID] = 2
+	_hold("right", C4_ID)
+	check(ordnance.model != null and ordnance.remote != null and ordnance.remote.visible and not ordnance.remote_only, "New C4 did not come with its remote")
+	_pull("left")
+	check(game.placed == 0, "The new C4's remote did not fire the earlier charge")
+
+	# The last claymore leaves the hand empty too, and no remote appears.
+	_new_game(-1)
+	game.owned[CLAYMORE_ID] = 1
+	_frames(2)
+	_hold("right", CLAYMORE_ID)
+	_pull("right")
+	check(inventory.hands.right.state == "empty" and inventory.hand_views.right == null and ordnance.remote == null, "The last claymore stayed in the hand")
+	for side in trackers: XRServer.remove_tracker(trackers[side])

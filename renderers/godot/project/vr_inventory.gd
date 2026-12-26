@@ -186,6 +186,8 @@ var holster_saves := VrHolsterSaves.new()
 var restored_holster: Variant = null
 # The inventory's epoch when the load finished: the loaded game lists its own in a later one.
 var restored_epoch := -1
+## The stage (epoch) in which the game last listed anything owned (_drop_spent).
+var listed_epoch := -1
 ## Each gun as its hand left it, by weapon id (vr_firearm.gd snapshot: magazine in or out, its
 ## rounds, the chambered round, the slide). Put away in a slot or the backpack and taken again,
 ## a gun comes back as it was kept (an empty one empty); the rig writes it every frame a gun is
@@ -611,6 +613,36 @@ func _drop_used_up() -> void:
 		if not still:
 			print("MGS_VR holster %s emptied: %s is no longer owned" % ["left" if index == 0 else "right", _name(int(slot.side), int(slot.id))])
 			holster[index] = {}
+
+## What is used up in the hand (the last C4 or claymore set, the last ration eaten, the last
+## medicine, an item the game took away) leaves that hand empty: the game no longer has it, so it
+## would stay there as a copy that does nothing (the C4 with its remote on it). A grenade leaves
+## by its throw (empty_weapon_hand). A script that bans equipment lists nothing for a while: the
+## hands keep what they hold, unless it was just used up or a new stage began without it.
+func _drop_spent() -> void:
+	var snapshot := _snapshot()
+	if snapshot.get("entries", []).is_empty(): return
+	var owned := {}
+	for entry in snapshot.entries:
+		if int(entry.id) >= 0 and int(entry.quantity) >= (0 if int(entry.side) == WEAPON else 1): owned[[int(entry.side), int(entry.id)]] = true
+	var epoch := int(snapshot.get("epoch", -1))
+	var known := not owned.is_empty() or epoch != listed_epoch
+	if not owned.is_empty(): listed_epoch = epoch
+	# The FA-MAS beside the MP5 SD is listed as the game's one rifle.
+	if VrGuns.both_rifles and owned.has([WEAPON, VrGuns.FAMAS_SLOT]): owned[[WEAPON, VrGuns.FAMAS]] = true
+	var throwing := keep_weapon.is_valid() and bool(keep_weapon.call())
+	for side in hands:
+		var hand: Dictionary = hands[side]
+		if hand.state != "object" or int(hand.side) == MANUAL or _holds_m60(side): continue
+		var object_side := int(hand.side)
+		var id := int(hand.id)
+		if owned.has([object_side, id]) or (object_side == WEAPON and throwing): continue
+		if not known and not (object_side == ITEM and CONSUMABLES.has(id) and bool(hand.get("used", false))): continue
+		print("MGS_VR %s hand emptied: %s is no longer owned" % [side, _name(object_side, id)])
+		_unstow(object_side, id)
+		hand.erase("by_trigger")
+		hand.state = "empty"
+		if object_side == ITEM and _equipped(ITEM) == id and not _kept_on(id): _queue("equip", ITEM, _back_on(id))
 
 func _unstow(object_side: int, id: int) -> void:
 	for index in 2:
@@ -1153,6 +1185,7 @@ func update(active: bool, now: float, delta: float, magazine_busy: Callable) -> 
 	if backpack.art == null and inventory_art.is_valid(): backpack.art = inventory_art.call()
 	_apply_restored_holster()
 	_forget_unowned_guns()
+	_drop_spent()
 	if not adopted:
 		_adopt_equipped()
 		adopted = true
