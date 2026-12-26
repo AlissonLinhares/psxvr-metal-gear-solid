@@ -123,6 +123,13 @@ const FOLLOW_LAND_TIMEOUT := 0.4
 # back from a wall all belong to it), or at the latest FOLLOW_JUMP_MAX after it was sent.
 const FOLLOW_SETTLE_TIME := 0.12
 const FOLLOW_JUMP_MAX := 1.0
+# After the stick is let go Snake still walks for a few frames (poses and replies are in flight).
+# No jump is asked for until that is over: his last steps were taken for its landing and held
+# out of the view, which left him up to a metre away from the head.
+const FOLLOW_STICK_TIME := 0.25
+# A jump only ever brings Snake closer: a step that takes him further from the head than he was
+# when it was asked for (plus this much) carries the view like any other move.
+const FOLLOW_SLACK := 0.02
 # A jump that walls cut to less than this part of the way counts as blocked: no new jump
 # into the same spot (they pushed Snake into corners and dragged the view along).
 const FOLLOW_BLOCKED_PART := 0.5
@@ -213,6 +220,11 @@ var jump_sent_at := 0.0
 # Last time the jump moved Snake, and how far it was asked to take him.
 var jump_last_move := 0.0
 var jump_length := 0.0
+# Where the jump takes Snake: under the head, as it was when the jump was asked for.
+var jump_target := Vector3.ZERO
+# Last time the stick was in use, and last time Snake moved (up axis aside).
+var stick_last := -1.0
+var eye_moved_at := -1.0
 # A jump that walls stopped: not asked again until the head moves on from this point.
 var jump_blocked := false
 var jump_blocked_at := Vector3.ZERO
@@ -868,11 +880,20 @@ func _push_eye(eye: Vector3) -> void:
 	var now := Time.get_ticks_usec() / 1000000.0
 	# Every native frame that moves Snake while a room-scale jump is under way (its steps, and
 	# walls pushing him back) goes into the tracking centre at once (no smoothing), so the
-	# player's head stays exactly where it is. Any other move carries the view with Snake.
-	if have_eye and jump_sent and jump_wait_until > 0.0:
-		var step := eye - eye_current
-		step -= up * step.dot(up)
-		if step.length() >= 0.0005 and step.length() < 1.5:
+	# player's head stays exactly where it is. Any other move carries the view with Snake, also
+	# one that takes him away from the head meanwhile.
+	var step := eye - eye_current
+	step -= up * step.dot(up)
+	if have_eye and step.length() >= 0.0005: eye_moved_at = now
+	if have_eye and jump_sent and jump_wait_until > 0.0 and step.length() >= 0.0005 and step.length() < 1.5:
+		var left_to_go := jump_target - eye
+		left_to_go -= up * left_to_go.dot(up)
+		if left_to_go.length() > jump_length + FOLLOW_SLACK:
+			# Not the jump: the view goes along, and so does the spot under the head.
+			jump_target += step
+			jump_eye += step
+			jump_last_move = now
+		else:
 			if not jump_landed:
 				print("MGS_VR jump landed step=%s (%.3f m) centre=%s" % [step, step.length(), center])
 			jump_landed = true
@@ -1178,6 +1199,8 @@ func _update_body(shown: bool, delta: float, cinema := false) -> void:
 ## stops (or has walked well away). One jump at a time: the next is measured only after Snake
 ## has landed, so late replies never add up into an overshoot that swings him around.
 func _update_follow(gameplay: bool, basis: Basis, anchor: Vector3, local_offset: Vector3) -> void:
+	var now := Time.get_ticks_usec() / 1000000.0
+	if _left_stick() != Vector2.ZERO: stick_last = now
 	# Holding a guard: don't pull Snake back under the head, or the guard (held at most 800
 	# from Snake) breaks free and raises the alarm. Snake catches up after letting go.
 	# The stick walks him itself: no jump then.
@@ -1189,7 +1212,6 @@ func _update_follow(gameplay: bool, basis: Basis, anchor: Vector3, local_offset:
 		jump_wait_until = 0.0
 		jump_blocked = false
 		return
-	var now := Time.get_ticks_usec() / 1000000.0
 	var target := anchor + basis * local_offset
 	var drift := target - still_point
 	drift -= up * drift.dot(up)
@@ -1219,11 +1241,14 @@ func _update_follow(gameplay: bool, basis: Basis, anchor: Vector3, local_offset:
 		moved_on -= up * moved_on.dot(up)
 		if moved_on.length() < FOLLOW_START: return
 		jump_blocked = false
+	# Snake is still walking (the stick was just let go) or being moved by the game: wait.
+	if now - stick_last < FOLLOW_STICK_TIME or now - eye_moved_at < FOLLOW_SETTLE_TIME: return
 	var still := now - still_since >= FOLLOW_STILL_TIME
 	if (still and distance > FOLLOW_START) or distance > FOLLOW_MOVING:
 		body_shift = shift
 		jump_eye = eye_current
 		jump_length = distance
+		jump_target = eye_current + shift
 		jump_landed = false
 		jump_sent = false
 		jump_wait_until = now + FOLLOW_LAND_TIMEOUT

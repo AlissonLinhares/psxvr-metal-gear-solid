@@ -668,7 +668,8 @@ func _jeep_ride(origin: XROrigin3D, head: XRCamera3D, left: XRController3D, righ
 	var gunner_lag: float = _drive(rig, true)
 	check(gunner_lag < 0.05, "Manning the jeep: the view fell %.2f m behind it" % gunner_lag)
 	var walking_lag: float = _drive(rig, false)
-	check(walking_lag > 0.3, "On foot the room-scale jump no longer holds the view (%.2f m): test does not reproduce" % walking_lag)
+	# On foot too: no jump is asked for while the game moves Snake (vr_room_follow_test.gd).
+	check(walking_lag < 0.05, "On foot the view fell %.2f m behind a Snake moved by the game" % walking_lag)
 	# The jeep's turns turn the view (short way round), nothing else does.
 	check(is_equal_approx(rig.ride_step(NAN, 1.0), 0.0) and is_equal_approx(rig.ride_step(0.2, 0.5), 0.3), "ride_step")
 	check(is_equal_approx(rig.ride_step(PI - 0.1, -PI + 0.1), 0.2), "ride_step does not wrap")

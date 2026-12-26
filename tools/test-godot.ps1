@@ -91,6 +91,7 @@ Test-GodotScript 'vr_grips_test'
 Test-GodotScript 'vr_hand_grip_fit_test'
 Test-GodotScript 'startup_chime_test'
 Test-GodotScript 'vr_wall_blackout_test'
+Test-GodotScript 'vr_room_follow_test' -TimeoutSeconds 60
 Test-GodotScript 'vr_body_test' -TimeoutSeconds 60
 Test-GodotScript 'vr_body_rig_test' -TimeoutSeconds 60
 Test-GodotScript 'vr_cutscene_skip_test'
