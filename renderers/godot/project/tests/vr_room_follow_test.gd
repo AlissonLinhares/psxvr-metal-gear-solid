@@ -4,6 +4,7 @@ extends SceneTree
 ## let go took Snake's last stick steps for its landing and held them out of the view, so he ended
 ## up to a metre away from the head. Runs in real time against a stand-in game that answers late.
 
+const Cleanup = preload("res://tests/vr_cleanup.gd")
 const VrRig = preload("res://vr_rig.gd")
 const VrInventory = preload("res://vr_inventory.gd")
 const VrWallBlackout = preload("res://vr_wall_blackout.gd")
@@ -150,7 +151,7 @@ func run() -> void:
 	_wall()
 	XRServer.remove_tracker(tracker)
 	rig.scene_view.free()
-	rig.free()
+	Cleanup.free_unready(rig)
 	# Parsed gun models kept for the whole game (vr_guns.gd).
 	for model in VrGuns._parsed_files.values(): model.free()
 	VrGuns._parsed_files.clear()

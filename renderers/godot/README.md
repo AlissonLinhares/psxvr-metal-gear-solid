@@ -146,7 +146,7 @@ No-input startup is also checked. The older full Xbox route now diverges at the
 same inventory checkpoint in both modes; its historical pass does not validate
 current transitions. These are scoped automated checks, not a human playthrough.
 
-Run `./tools/test-godot.ps1` for the asset, scene, mod and GPU regression suites;
+Run `./tools/test-godot.ps1` for the asset, scene, VR and GPU regression suites;
 `-SkipGpu` runs the CPU checks only.
 
 Map models, parts and original fixed lights appear in Godot's Scene tree with
@@ -154,8 +154,8 @@ resource IDs. Use normal Add Node, gizmos, materials, visibility and Inspector
 tools; MGS Visuals handles disc loading and mod export. The original light tables
 also feed the runtime renderer. Its ZIP exporter saves edits/custom assets without
 the original map reference. Native GDExtension hooks and a working x64 C++ light mod are available
-through `./tools/build-godot-mod.ps1`. The suite also checks extension lifecycle,
-PBR/shadows and map export; `-SkipNativeMod` omits the C++ build when needed.
+through `./tools/build-godot-mod.ps1`. The VR game does not use the editor, the extension or the
+mod export, so the suite no longer tests them; it still checks PBR and shadows.
 
 For visual diagnostics, `MGS_GODOT_CAPTURE_EVERY=120` together with
 `MGS_GODOT_CAPTURE_FILE=<absolute-path>/frame.png` saves numbered presentation

@@ -11,35 +11,9 @@ func _initialize() -> void:
 	call_deferred("run")
 
 func run() -> void:
-	var workspace := preload("res://addons/mgs_editor/mod_workspace.gd").new()
-	workspace.root = "user://thermal-vision-%d" % Time.get_ticks_usec()
-	var authoring := preload("res://addons/mgs_editor/night_vision_authoring.gd").new()
-	var effect := authoring.open_effect(workspace, "thermal_vision")
-	check(effect != null, "Thermal authoring failed: " + authoring.error)
-	if effect == null:
-		quit(1)
-		return
-	effect.set("hot_tint", Color(0.2, 0.4, 1.0))
-	check(ResourceSaver.save(effect, effect.resource_path) == OK, "Cannot save thermal edit")
-	check(authoring.open_effect(workspace, "thermal_vision") == effect, "Reopening reset the thermal edit")
-	var exporter := preload("res://addons/mgs_editor/mod_export.gd").new()
-	var archive: String = workspace.root.path_join("thermal.zip")
-	check(exporter.export_mod(workspace.root.path_join("mod.json"), archive).is_empty(), "Thermal export failed: " + exporter.error)
-	var zip := ZIPReader.new()
-	check(zip.open(archive) == OK, "Cannot reopen thermal ZIP")
-	var files := Array(zip.get_files()).filter(func(path): return not path.ends_with("/"))
-	check(files.size() == 4, "Thermal export must include manifest, resource, derived script and base script")
-	var installed: String = workspace.root.path_join("installed")
-	for file in files:
-		var path: String = installed.path_join(file)
-		DirAccess.make_dir_recursive_absolute(path.get_base_dir())
-		FileAccess.open(path, FileAccess.WRITE).store_buffer(zip.read_file(file))
-	zip.close()
-	var registry := preload("res://mod_registry.gd").new()
-	check(registry.configure({}, [installed.path_join("mod.json")]).is_empty(), "Reopened thermal package rejected")
 	var vision := preload("res://vision_effects.gd").new()
-	check(vision.initialize(registry.postprocess, func(message): check(false, message)).is_empty(), "Cannot initialize reopened thermal effect")
-	check(vision.thermal_world.get("hot_tint") == Color(0.2, 0.4, 1.0), "Thermal color edit lost")
+	check(vision.initialize({}, func(message): check(false, message)).is_empty(), "Cannot initialize the thermal effect")
+	check(vision.thermal_world != vision.thermal_background, "The world and background views share one effect")
 	vision.update({"vision_mode": 2})
 	check(not vision.thermal_world.enabled, "Thermal filter activated without negotiated ownership")
 	vision.thermal_enabled = true

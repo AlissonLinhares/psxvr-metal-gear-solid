@@ -2,7 +2,6 @@ extends SceneTree
 
 const Assets = preload("res://original_ui_assets.gd")
 const Shape = preload("res://original_ui_shape.gd")
-const Export = preload("res://addons/mgs_editor/mod_export.gd")
 const ROOT = "res://.generated/original-ui-test"
 const FONT = "mgs/integral-j/disc1/stage/init/font.r"
 const LAYOUT = "mgs/integral-j/disc1/stage/init/layout.s"
@@ -63,11 +62,6 @@ func exercise() -> void:
 	shape.free()
 	var saved := FileAccess.get_file_as_string(ROOT.path_join("shape.tscn"))
 	check("source_id" in saved and not "PackedVector2Array" in saved and not "layout.json" in saved, "Scene embeds original vector data")
-	check(ResourceSaver.save(font, ROOT.path_join("retail-font.tres")) == OK, "Cannot exercise unsafe font serialization")
-	var exporter := Export.new()
-	exporter.root = ProjectSettings.globalize_path(ROOT)
-	exporter.collect(ROOT.path_join("retail-font.tres"))
-	check(not exporter.error.is_empty(), "Serialized retail font can enter a mod export")
 	check(assets.font("missing") == null and "not prepared" in assets.error, "Missing UI uses a silent fallback")
 	catalog[FONT].preparedFiles.erase("font.png")
 	catalog[FONT].preparedRevision = JSON.stringify(catalog[FONT].preparedFiles, "", true).sha256_text()

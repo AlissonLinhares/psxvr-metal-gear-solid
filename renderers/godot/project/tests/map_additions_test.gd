@@ -7,7 +7,6 @@ const Coordinates = preload("res://map_coordinates.gd")
 const Templates = preload("res://event_light_templates.gd")
 const EventLights = preload("res://event_lights.gd")
 const MapEnvironment = preload("res://map_environment.gd")
-const ModExport = preload("res://addons/mgs_editor/mod_export.gd")
 const ASSET = "mgs/integral-j/disc1/stage/s00a/0001.k"
 var failures := 0
 
@@ -109,17 +108,6 @@ func variant_and_reset_checks(registry: RefCounted, content: RefCounted, paths: 
 	check(single != null and single.has_node("Marker") and loader.diagnostics.is_empty(), "Single-layer compatibility or reset retained composite state")
 	if single != null: single.free()
 
-func export_checks(paths: Array) -> void:
-	for path in paths:
-		var archive_path := str(path).get_base_dir().path_join("mod.zip")
-		check(ModExport.new().export_mod(path, archive_path).is_empty(), "Independent mod did not export")
-		var archive := ZIPReader.new()
-		check(archive.open(archive_path) == OK, "Cannot read additive mod ZIP")
-		var files := Array(archive.get_files()).filter(func(file): return not str(file).ends_with("/"))
-		files.sort()
-		check(files == ["behavior.gd", "map.tscn", "mod.json"], "Export contains original assets or another mod's files")
-		archive.close()
-
 func rejected_layer_check(registry: RefCounted, content: RefCounted, paths: Array) -> void:
 	var path: String = str(paths[1]).get_base_dir().path_join("map.tscn")
 	var packed := load(path) as PackedScene
@@ -149,7 +137,6 @@ func run() -> void:
 	check(registry.configure(content.assets, [paths[2], paths[1], paths[0]]).is_empty(), "Cannot configure additive mods")
 	composition_checks(registry, content)
 	variant_and_reset_checks(registry, content, paths)
-	export_checks(paths)
 	rejected_layer_check(registry, content, paths)
 	await process_frame
 	print("MGS_MAP_ADDITIONS_TEST failures=%d" % failures)

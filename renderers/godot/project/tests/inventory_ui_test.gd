@@ -52,86 +52,47 @@ func state_checks() -> RefCounted:
 	check(state.present(4).is_empty(), "Inventory survived epoch change")
 	return state
 
-func export_relocated(workspace: RefCounted) -> Dictionary:
-	var exporter := preload("res://addons/mgs_editor/mod_export.gd").new()
-	var path: String = workspace.root.path_join("inventory.zip")
-	check(exporter.export_mod(workspace.root.path_join("mod.json"),path).is_empty(), "Inventory export failed: " + exporter.error)
-	var zip := ZIPReader.new()
-	check(zip.open(path) == OK, "Cannot read inventory ZIP")
-	var files := Array(zip.get_files()).filter(func(file): return not file.ends_with("/"))
-	check(files.size() == 9, "Unexpected inventory ZIP dependencies: " + str(files))
-	var installed: String = workspace.root.path_join("installed")
-	for file in files:
-		check(file.get_extension() in ["gd","tscn","json"], "Retail binary shipped in inventory ZIP")
-		var target := installed.path_join(str(file))
-		DirAccess.make_dir_recursive_absolute(target.get_base_dir())
-		FileAccess.open(target,FileAccess.WRITE).store_buffer(zip.read_file(file))
-	zip.close()
-	var registry := preload("res://mod_registry.gd").new()
-	check(registry.configure({},[installed.path_join("mod.json")]).is_empty(), "Relocated inventory rejected")
-	return registry.ui
-
 func run() -> void:
 	state_checks()
 	var args := Array(OS.get_cmdline_user_args())
 	var directory: String = args[0] if not args.is_empty() else ProjectSettings.globalize_path("res://../../../.local/godot-content")
 	var catalog = JSON.parse_string(FileAccess.get_file_as_string(directory.path_join("catalog.json")))
-	var workspace := preload("res://addons/mgs_editor/mod_workspace.gd").new()
-	workspace.root = "user://inventory-test-%d" % Time.get_ticks_usec()
-	var authoring := preload("res://addons/mgs_editor/ui_authoring.gd").new()
-	var path := authoring.open_ui(workspace,directory,catalog.assets,int(catalog.disc),"inventory")
-	check(not path.is_empty(), "Cannot author inventory: " + authoring.error)
-	if path.is_empty():
-		quit(1)
-		return
-	var scene := load(path).instantiate() as Control
-	root.add_child(scene)
+	var presenter := preload("res://inventory_presenter.gd").new()
+	root.add_child(presenter)
+	check(presenter.initialize({},directory,catalog.assets,int(catalog.disc)).is_empty(), "Cannot initialize the inventory")
+	var scene: Control = presenter.ui
 	check(scene.find_children("*","Button",true,false).is_empty(),"Default inventory contains added buttons or click areas")
 	check(scene.get_node_or_null("Actions")==null and scene.get_node_or_null("ActionError")==null,"Default inventory contains an added footer")
-	var session := authoring.attach(scene,directory,catalog.assets,int(catalog.disc))
-	check(authoring.error.is_empty(), "Cannot preview inventory: " + authoring.error)
 	scene.preview_mode = 1
 	scene.update_preview()
 	var icon: TextureRect = scene.get_node("Item/Icon")
 	check(icon.texture != null and icon.texture.has_meta("mgs_retail_derived"), "Original item icon missing")
 	check(scene.get_node("Item/Count").text == "3/5", "Item counter missing")
-	check(scene.get_node("Description").visible, "Description preview missing")
+	check(scene.get_node("Description").visible, "Description missing")
 	scene.get_node("Item").position += Vector2(12,-5)
 	icon.position += Vector2(2,3)
 	var icon_point := icon.position
-	var custom := GradientTexture2D.new()
-	scene.get_node("Weapon/Icon").texture = custom
+	scene.get_node("Weapon/Icon").texture = GradientTexture2D.new()
 	scene.get_node("Item").highlight_color = Color.RED
 	scene.get_node("Weapon/Name").position.x -= 7
 	scene.update_preview()
 	check(icon.position == icon_point, "Native icon offset accumulated")
-	session.prepare_save()
-	check(scene.get_node("Item").position == Vector2(28,179), "Authored item position lost")
-	check(icon.position == Vector2(2,3), "Authored icon offset lost")
-	for node in scene.find_children("*","TextureRect",true,false):
-		check(node.texture == null or not node.texture.has_meta("mgs_retail_derived"), "Original texture survived detach")
-	var packed := PackedScene.new()
-	check(packed.pack(scene) == OK and ResourceSaver.save(packed,path) == OK, "Cannot save inventory scene")
-	session.finish_save()
-	var presenter := preload("res://inventory_presenter.gd").new()
-	root.add_child(presenter)
-	check(presenter.initialize(export_relocated(workspace),directory,catalog.assets,int(catalog.disc)).is_empty(), "Cannot initialize exported inventory")
 	presenter.state.session_id.resize(16)
 	presenter.state.session_id.fill(7)
 	for tick in 3:
 		check(presenter.state.apply(packet(), {"epoch":3}).is_empty(), "Cannot apply inventory")
 		presenter.ui.apply_native_state(presenter.state.pending)
 		presenter.present(3,true)
-		check(presenter.ui.get_node("Item").position == Vector2(28,179), "Runtime lost authored panel position")
+		check(presenter.ui.get_node("Item").position == Vector2(28,179), "Runtime lost the panel position")
 		check(presenter.ui.get_node("NativePanel2/Count").text == "3", "Carousel card level missing")
 		check(presenter.ui.get_node("NativePanel2/Count").position == Vector2(18,12), "Carousel offset accumulated")
 		var title: Label = presenter.ui.get_node("Weapon/Name")
-		check(is_equal_approx(title.position.x + title.size.x, 39), "Authored inventory name alignment lost in ZIP")
-	check(presenter.ui.get_node("Weapon/Icon").texture is GradientTexture2D, "Custom icon lost in ZIP")
+		check(is_equal_approx(title.position.x + title.size.x, 39), "Inventory name alignment lost")
+	check(presenter.ui.get_node("Weapon/Icon").texture is GradientTexture2D, "Native update replaced a custom icon")
 	check(presenter.ui.get_node("Item").highlight_color == Color.RED, "Custom panel palette lost")
 	presenter.ui.get_node("Item/Icon").hide()
 	presenter.ui.apply_native_state(presenter.state.pending)
-	check(not presenter.ui.get_node("Item/Icon").visible, "Authored icon visibility ignored")
+	check(not presenter.ui.get_node("Item/Icon").visible, "Icon visibility ignored")
 	presenter.state.apply(packet(true,true), {"epoch":3})
 	presenter.present(3,true)
 	check(presenter.ui.get_node("Description/Text")._layout.glyphs.size() == 1, "Native description not displayed")
@@ -143,7 +104,9 @@ func run() -> void:
 	check(not presenter.visible, "Inactive inventory visible")
 	presenter.present(4,true)
 	check(not presenter.visible, "Old epoch inventory visible")
-	scene.free()
+	scene.call("detach_originals")
+	for node in scene.find_children("*","TextureRect",true,false):
+		check(node.texture == null or not node.texture.has_meta("mgs_retail_derived"), "Detaching kept artwork of the previous disc")
 	presenter.free()
 	print("MGS_INVENTORY_UI_TEST failures=%d" % failures)
 	quit(1 if failures else 0)

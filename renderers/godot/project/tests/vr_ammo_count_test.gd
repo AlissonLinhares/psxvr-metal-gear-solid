@@ -7,6 +7,7 @@ extends SceneTree
 ## takes one off the watch, and as many leave as the watch said.
 ## MGS_OLD_REPORT=1: the raw GM_Magazine / GM_MagazineMax, as mgs_godot_vr.c sent them before.
 
+const Cleanup = preload("res://tests/vr_cleanup.gd")
 const VrGuns = preload("res://vr_guns.gd")
 const VrWeapon = preload("res://vr_firearm.gd")
 const SOCOM := 0
@@ -129,10 +130,11 @@ func run() -> void:
 	for side in ["right", "left"]: _m60(side)
 	for name in results: print("%s: checks=%d failures=%d" % [name, results[name][0], results[name][1]])
 	for handler in [rig.weapon_handler, rig.weapon_second]: handler.free()
-	rig.free()
+	Cleanup.free_unready(rig)
 	origin.free()
 	for side in trackers: XRServer.remove_tracker(trackers[side])
 	print("MGS_VR_AMMO_COUNT_TEST checks=%d failures=%d" % [checks, failures])
+	Cleanup.release(self)
 	quit(1 if failures else 0)
 
 func _press(value: float) -> void:

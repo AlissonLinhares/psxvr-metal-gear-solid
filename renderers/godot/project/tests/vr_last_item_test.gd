@@ -8,6 +8,7 @@ extends SceneTree
 
 const VrGrips = preload("res://vr_grips.gd")
 const VrOrdnance = preload("res://vr_ordnance.gd")
+const VrGuns = preload("res://vr_guns.gd")
 const ITEM := 0
 const WEAPON := 1
 const CIGS := 0
@@ -94,6 +95,9 @@ func run() -> void:
 	for side in trackers: XRServer.remove_tracker(trackers[side])
 	origin.free()
 	actions.free()
+	# Parsed gun models kept for the whole game (vr_guns.gd).
+	for model in VrGuns._parsed_files.values(): model.free()
+	VrGuns._parsed_files.clear()
 	print("MGS_VR_LAST_ITEM_TEST checks=%d failures=%d" % [checks, failures])
 	quit(1 if failures else 0)
 

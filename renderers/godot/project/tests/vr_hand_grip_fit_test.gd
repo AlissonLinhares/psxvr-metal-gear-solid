@@ -4,6 +4,7 @@ extends SceneTree
 ## controller. Both hands, every gun, charge and item, at several world scales. (Reports of
 ## 2026-12-15: the hand sat about 5 cm beside the controller; then it slid to what it took.)
 
+const Cleanup = preload("res://tests/vr_cleanup.gd")
 const VrHand = preload("res://vr_hand.gd")
 const VrGrips = preload("res://vr_grips.gd")
 const VrGuns = preload("res://vr_guns.gd")
@@ -51,6 +52,7 @@ func run() -> void:
 		_charges(origin, scale)
 		_items(origin, head, scale)
 	print("vr_hand_grip_fit_test: checks=%d failures=%d %s" % [checks, failures, "PASS" if failures == 0 else "FAIL"])
+	Cleanup.release(self)
 	quit(1 if failures > 0 else 0)
 
 ## The empty hand is closed around the handle, and the touch ball is in its palm.

@@ -4,6 +4,7 @@ extends SceneTree
 ## run that loads that save gets them back once its gameplay lists the inventory, and a cancelled
 ## load, an unknown save or a save without identity changes nothing.
 
+const Cleanup = preload("res://tests/vr_cleanup.gd")
 const VrHolsterSaves = preload("res://vr_holster_saves.gd")
 const PATH := "user://vr_holsters_test.cfg"
 const ITEM := 0
@@ -134,9 +135,9 @@ func run() -> void:
 	inventory._apply_restored_holster()
 	inventory._drop_used_up()
 	check(inventory.holster == [{"side": ITEM, "id": MEDICINE}, {}], "Unowned weapon kept its slot: %s" % [inventory.holster])
-	inventory.free()
-	snapshot.free()
+	Cleanup.free_unready(inventory) # and the snapshot it reads
 
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH))
 	print("PASS: vr_holster_saves_test" if failures == 0 else "TEST failures=%d" % failures)
+	Cleanup.release(self)
 	quit(1 if failures > 0 else 0)

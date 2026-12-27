@@ -3,6 +3,7 @@ extends SceneTree
 ## firearm needs are found, sizes are real-world, and the pistol cycle works with it
 ## (12 + 1 chambered, slide locks back on the last shot, rack chambers again).
 
+const Cleanup = preload("res://tests/vr_cleanup.gd")
 const VrGuns = preload("res://vr_guns.gd")
 const PARTS := ["Frame", "Barrel", "Slide", "Trigger", "Hammer", "SlideStop", "Safety", "Decocker", "MagRelease", "LAM", "Suppressor"]
 
@@ -153,4 +154,5 @@ func run() -> void:
 	check(not gun.chambered and not gun.slide_locked, "FA-MAS bolt should close on an empty chamber")
 	gun._drop_gun()
 	print("PASS: vr_gun_socom_test" if failures == 0 else "TEST failures=%d" % failures)
+	Cleanup.release(self)
 	quit(1 if failures > 0 else 0)

@@ -2,6 +2,7 @@ extends SceneTree
 ## VR firearm ammunition model (vr_firearm.gd): chamber + magazine, magazine-count requests,
 ## no phantom shots while a request is in flight, slide lock on the last round.
 
+const Cleanup = preload("res://tests/vr_cleanup.gd")
 const VrGuns = preload("res://vr_guns.gd")
 const VrGrips = preload("res://vr_grips.gd")
 
@@ -129,6 +130,7 @@ func run() -> void:
 	_ammo_status(gun)
 	origin.free()
 	print("MGS_VR_FIREARM_TEST failures=%d" % failures)
+	Cleanup.release(self)
 	quit(1 if failures else 0)
 
 ## The rounds for the watch: whatever is in the gun, with one hand on it or two.

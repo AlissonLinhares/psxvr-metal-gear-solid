@@ -3,7 +3,6 @@ extends SceneTree
 const Assets = preload("res://original_ui_assets.gd")
 const Kcb = preload("res://original_kcb_font.gd")
 const Fixture = preload("res://tests/original_ui_test.gd")
-const Export = preload("res://addons/mgs_editor/mod_export.gd")
 const ID := "mgs/integral-j/disc1/stage/init/ca68.r"
 var failures := 0
 
@@ -53,11 +52,6 @@ func exercise() -> void:
 		check(font.get_height(12) == 18 and font.get_height(24) == 36, "KCB line spacing does not scale")
 		check(font.get_string_size(String.chr(Kcb.GLYPH_BASE + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x == 12, "Native bank glyph cannot be addressed")
 		check(not font.allow_system_fallback, "KCB uses a system font fallback")
-		check(ResourceSaver.save(font, Fixture.ROOT.path_join("kcb-retail.tres")) == OK, "Cannot save KCB serialization fixture")
-		var exporter := Export.new()
-		exporter.root = ProjectSettings.globalize_path(Fixture.ROOT)
-		exporter.collect(Fixture.ROOT.path_join("kcb-retail.tres"))
-		check(not exporter.error.is_empty(), "Original subtitle glyphs can enter mod ZIP")
 	for kind in ["bank_length", "missing", "offset", "width", "position", "format"]:
 		var broken := document.duplicate(true)
 		match kind:

@@ -191,10 +191,16 @@ func checked_custom_geometry(_operation: int, _payload: PackedByteArray, pixels:
 	elif pixels != PackedByteArray([255, 255, 0, 0]): failures.append("Custom foreground geometry inherited background ordering/mask metadata")
 	meshes.pop_back().queue_free()
 	var image := Image.create(1, 1, false, Image.FORMAT_RGBA8)
-	image.fill(Color(0, 0, 0, 0))
+	# Alpha 0: the native side sent no packet for this face this frame, only its last shade.
+	image.fill(Color8(128, 128, 128, 0))
 	shade_texture.update(image)
-	await RenderingServer.frame_post_draw
-	await RenderingServer.frame_post_draw
+	# The probed pixel is at u 0.555 of the mesh (texels 8 and 9, red); the packet still says 0.75
+	# (blue). The blue starts well away from the pixel: closer, the upscaler's sharpening darkens the red.
+	var texels := Image.create(16, 1, false, Image.FORMAT_RGBA8)
+	texels.fill(Color.RED)
+	texels.fill_rect(Rect2i(11, 0, 5, 1), Color.BLUE)
+	(meshes[0].material_override as ShaderMaterial).set_shader_parameter("albedo_texture", ImageTexture.create_from_image(texels))
+	for _frame in 16: await RenderingServer.frame_post_draw # the temporal upscaler forgets the old picture
 	RenderingServer.call_on_render_thread(renderer.execute.bind([
 		[8, payload([0, 0, 64, 64, 0, 248, 0])],
 		[10, payload([0, 0, 64, 64, 0, 0, 0, 65536, 0, 0, 64, 64])]],
@@ -202,7 +208,9 @@ func checked_custom_geometry(_operation: int, _payload: PackedByteArray, pixels:
 
 func checked_hidden_face(_operation: int, _payload: PackedByteArray, pixels: PackedByteArray, error: String) -> void:
 	if not error.is_empty(): failures.append(error)
-	elif pixels != PackedByteArray([0, 255, 0, 0]): failures.append("Hidden native face still contributed world pixels")
+	# Such a face is drawn with its own mesh UVs (red), not discarded (green background) nor drawn
+	# with the old packet UV (blue). Discarding it erased heads, chests and arms in cutscenes.
+	elif pixels != PackedByteArray([255, 0, 0, 255]): failures.append("A face without packets must be drawn with its mesh UVs: " + str(pixels))
 	await check_transparency()
 
 func check_transparency() -> void:

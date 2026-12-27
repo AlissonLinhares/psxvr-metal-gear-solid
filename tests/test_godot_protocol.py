@@ -71,30 +71,34 @@ def draw_quad(peer, color, force=0, preserve=0, abr=0, dither=False):
     command(peer, 2, header + vertices + struct.pack("<6H", 0, 1, 2, 1, 3, 2))
 
 
-def check_legacy_blending(peer):
+def check_blending(peer):
+    """The four PS1 blend modes over a cleared background. Clears keep the PS1's 5 bits; the
+    primitive and the blend have full 8-bit colour (248 is full brightness), rounded down."""
     for abr in range(4):
         for channel in range(32):
-            background = (channel, 31 - channel, 17)
-            foreground = (7, channel, 31 - channel)
+            # Colours between the 5-bit steps, so a 5-bit path cannot pass.
+            background = (channel * 8 + 3, (31 - channel) * 8, 141)
+            foreground = (59, channel * 8, max(0, (31 - channel) * 8 - 3))
             command(
                 peer,
                 8,
-                struct.pack("<7i", 0, 0, 64, 64, *(value * 8 for value in background)),
+                struct.pack("<7i", 0, 0, 64, 64, *background),
             )
-            draw_quad(peer, (*[value * 8 for value in foreground], 128), abr=abr)
+            draw_quad(peer, (*foreground, 128), abr=abr)
             expected = []
-            for back, front in zip(background, foreground):
+            for value, over in zip(background, foreground):
+                back = (value >> 3) * 255 // 31
+                front = min(255.0, over * 255 / 248)
                 result = [
-                    (back + front) // 2,
+                    (back + front) / 2,
                     back + front,
                     back - front,
-                    back + front // 4,
+                    back + front / 4,
                 ][abr]
-                expected.append(max(0, min(31, result)))
+                expected.append(int(max(0.0, min(255.0, result)) + 0.001))
             actual = read_pixel(peer, 25, 35)
-            channels = tuple(round(value * 31 / 255) for value in actual[:3])
-            assert channels == tuple(expected) and actual[3] == 0, (
-                f"Legacy ABR{abr} bg={background} fg={foreground}: RGB5={channels} != {tuple(expected)}"
+            assert actual == (*expected, 0), (
+                f"ABR{abr} bg={background} fg={foreground}: {actual} != {expected}"
             )
 
 
@@ -144,7 +148,7 @@ def run(port, minor=2):
         command(peer, 4, struct.pack("<6i", 80, 60, 1, 1, 90, 70))
         assert read_pixel(peer, 90, 70) == (8, 16, 24, 255), "upload/move/readback"
         check_fragmented_upload(peer)
-        check_legacy_blending(peer)
+        check_blending(peer)
         exchange(peer, 7, struct.pack("<7I", 1, 0, 0, 320, 240, 4, 3))
     print(
         "Godot GPU: regional clear, triangle raster, mask, fragmented upload, move and readback passed"

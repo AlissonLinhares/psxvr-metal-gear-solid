@@ -5,6 +5,7 @@ extends SceneTree
 ## names it to the game and the rounds it reports, the lasting unlock of the M60T1 box, the big
 ## flash, and the escape jeep's mounted gun and pillar taken out of the models.
 
+const Cleanup = preload("res://tests/vr_cleanup.gd")
 const VrGuns = preload("res://vr_guns.gd")
 const VrGrips = preload("res://vr_grips.gd")
 const VrOrdnance = preload("res://vr_ordnance.gd")
@@ -69,6 +70,7 @@ func run() -> void:
 	_jeep_gun()
 	for side in trackers: XRServer.remove_tracker(trackers[side])
 	print("MGS_VR_M60_TEST checks=%d failures=%d" % [checks, failures])
+	Cleanup.release(self)
 	quit(1 if failures else 0)
 
 func _press(side: String, grip: float, trigger: float) -> void:
@@ -329,13 +331,13 @@ func _endless_fire(origin: XROrigin3D, head: XRCamera3D, left: XRController3D, r
 func _rig_handshake(origin: XROrigin3D, head: XRCamera3D, left: XRController3D, right: XRController3D, inventory) -> void:
 	var VrWeapon = load("res://vr_firearm.gd")
 	var rig = load("res://vr_rig.gd").new()
-	rig.inventory = inventory
-	rig.left = left
-	rig.right = right
-	rig.head = head
-	rig.weapon_handler = VrWeapon.new()
-	rig.weapon_second = VrWeapon.new()
-	rig.ordnance = VrOrdnance.new()
+	Cleanup.put(rig, "inventory", inventory)
+	Cleanup.put(rig, "left", left)
+	Cleanup.put(rig, "right", right)
+	Cleanup.put(rig, "head", head)
+	Cleanup.put(rig, "weapon_handler", VrWeapon.new())
+	Cleanup.put(rig, "weapon_second", VrWeapon.new())
+	Cleanup.put(rig, "ordnance", VrOrdnance.new())
 	for node in [rig.weapon_handler, rig.weapon_second, rig.ordnance]: origin.add_child(node)
 	rig.weapon_handler.setup(1, head, left, right, null, null, false)
 	rig.weapon_second.setup(1, head, left, right, null, null, false)
@@ -383,7 +385,7 @@ func _rig_handshake(origin: XROrigin3D, head: XRCamera3D, left: XRController3D, 
 			check(rig.weapon_second.ammo == rig.M60_ROUNDS, label + ": the M60's rounds ran down")
 			check(rig.weapon_handler.weapon != M60, label + ": the main handler drew the M60")
 	for node in [rig.weapon_handler, rig.weapon_second, rig.ordnance]: node.queue_free()
-	rig.free()
+	Cleanup.free_unready(rig)
 	_reset(inventory)
 
 ## Only the game's jeep flag makes it available, kept a moment over a cut; nothing lasts (no
@@ -411,8 +413,8 @@ func _unlock() -> void:
 	var origin := XROrigin3D.new()
 	var head := XRCamera3D.new()
 	origin.add_child(head)
-	rig.origin = origin
-	rig.head = head
+	Cleanup.put(rig, "origin", origin)
+	Cleanup.put(rig, "head", head)
 	rig.standing_height = 1420.0
 	var scales := {}
 	for half in [false, true, false]:
@@ -431,8 +433,7 @@ func _unlock() -> void:
 		var real_eye: float = 1.70 * float(scales[half]) * 1000.0 # the player's eye in native units
 		check(absf(ground + real_eye - snake_eye) < 2.0, "Eye %s: the head at %.0f, Snake's eye at %.0f" % ["tunnel" if half else "garage", ground + real_eye, snake_eye])
 		check(ground >= 3000.0 - 1.0, "The floor under the jeep bed (%s): %.0f" % ["tunnel" if half else "garage", ground])
-	rig.free()
-	origin.free()
+	Cleanup.free_unready(rig) # its origin and head too
 
 ## The M60's flame (strength 3) is far bigger than a normal one, and a normal one is unchanged.
 func _flash(origin: XROrigin3D) -> void:
@@ -553,13 +554,13 @@ func _palm_to(gun, controller: XRController3D, target: Vector3) -> void:
 func _support_hand(origin: XROrigin3D, head: XRCamera3D, left: XRController3D, right: XRController3D, inventory) -> void:
 	var VrWeapon = load("res://vr_firearm.gd")
 	var rig = load("res://vr_rig.gd").new()
-	rig.inventory = inventory
-	rig.left = left
-	rig.right = right
-	rig.head = head
-	rig.weapon_handler = VrWeapon.new()
-	rig.weapon_second = VrWeapon.new()
-	rig.ordnance = VrOrdnance.new()
+	Cleanup.put(rig, "inventory", inventory)
+	Cleanup.put(rig, "left", left)
+	Cleanup.put(rig, "right", right)
+	Cleanup.put(rig, "head", head)
+	Cleanup.put(rig, "weapon_handler", VrWeapon.new())
+	Cleanup.put(rig, "weapon_second", VrWeapon.new())
+	Cleanup.put(rig, "ordnance", VrOrdnance.new())
 	for node in [rig.weapon_handler, rig.weapon_second, rig.ordnance]: origin.add_child(node)
 	rig.weapon_handler.setup(1, head, left, right, null, null, false)
 	rig.weapon_second.setup(1, head, left, right, null, null, false)
@@ -613,7 +614,7 @@ func _support_hand(origin: XROrigin3D, head: XRCamera3D, left: XRController3D, r
 			check(rig._guns_in_hands().size() == 1, label + ": off the watch with one hand on it")
 			_press(side, 0.0, 0.0)
 	for node in [rig.weapon_handler, rig.weapon_second, rig.ordnance]: node.queue_free()
-	rig.free()
+	Cleanup.free_unready(rig)
 	_reset(inventory)
 
 ## One drive: the jeep carries Snake's eye forward 4 cm a native frame (about 2.6 m/s) for a
@@ -659,10 +660,10 @@ func _drive(rig, gunner: bool) -> float:
 func _jeep_ride(origin: XROrigin3D, head: XRCamera3D, left: XRController3D, right: XRController3D, inventory) -> void:
 	var VrWeapon = load("res://vr_firearm.gd")
 	var rig = load("res://vr_rig.gd").new()
-	rig.inventory = inventory
-	rig.left = left
-	rig.right = right
-	rig.head = head
+	Cleanup.put(rig, "inventory", inventory)
+	Cleanup.put(rig, "left", left)
+	Cleanup.put(rig, "right", right)
+	Cleanup.put(rig, "head", head)
 	_reset(inventory)
 	check(rig.VIEW_M60_GUNNER == 1 << 22, "Gunner flag bit differs from mgs_vr_m60.h")
 	var gunner_lag: float = _drive(rig, true)
@@ -694,7 +695,7 @@ func _jeep_ride(origin: XROrigin3D, head: XRCamera3D, left: XRController3D, righ
 	var text := FileAccess.get_file_as_string("res://vr_rig.gd")
 	check(text.contains("if native_flags & VIEW_M60_GUNNER: floor_ok = false"), "On the jeep the road under it sets the height")
 	_jeep_scale(rig)
-	rig.free()
+	Cleanup.free_unready(rig)
 	_reset(inventory)
 
 ## Regression (Alisson 2026-12-14: "in the jeep the world gets much smaller, I feel like a giant"):

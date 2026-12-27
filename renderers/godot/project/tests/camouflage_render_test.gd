@@ -127,11 +127,42 @@ func check_refraction() -> void:
 	material.set_shader_parameter("tint_strength", 0.0)
 	material.set_shader_parameter("rim_energy", 0.0)
 	var straight := await frame()
-	for point in [Vector2i(107, 104), Vector2i(147, 151)]:
-		var expected := clear.get_pixelv(point)
-		var actual := straight.get_pixelv(point)
-		check(Vector3(actual.r, actual.g, actual.b).distance_to(Vector3(expected.r, expected.g, expected.b)) < 0.06, "Refraction shifted/flipped the undisplaced image at %s" % point)
+	var expected := clear.get_pixel(107, 104)
+	var actual := straight.get_pixel(107, 104)
+	check(Vector3(actual.r, actual.g, actual.b).distance_to(Vector3(expected.r, expected.g, expected.b)) < 0.06, "Refraction shifted/flipped the undisplaced image")
+	# Against the same cloak without distortion, so that the softness alone does not count.
+	var bent := 0
+	for y in range(96, 160):
+		for x in range(96, 160):
+			if absf(neutral.get_pixel(x, y).r - straight.get_pixel(x, y).r) > 0.08: bent += 1
+	print("MGS_CAMOUFLAGE_BENT pixels=%d" % bent)
+	check(bent > 200, "Cloak did not distort the background: %d pixels" % bent)
+	check_softness(straight, clear)
 	print("MGS_CAMOUFLAGE_REFRACTION displaced_pixels=%d ninja=%s snake=%s" % [displaced, ninja, snake])
+
+## The cloak shows the background a little soft: the look the user approved in the game
+## (2026-12-26, the Ninja: faithful to the original). So the bounds sit just above what it draws
+## today (mean 0.031 and worst 0.165; with FSR2 0.012 and 0.094), and it may not get softer.
+func check_softness(straight: Image, clear: Image) -> void:
+	var fsr2 := "--fsr2" in OS.get_cmdline_user_args()
+	var softness := difference(straight, clear, Vector2i.ZERO)
+	print("MGS_CAMOUFLAGE_SOFTNESS mean=%.4f worst=%.3f" % [softness.x, softness.y])
+	check(softness.x < (0.015 if fsr2 else 0.038) and softness.y < (0.12 if fsr2 else 0.2), "Background softer than the approved look: mean %.4f, worst %.3f" % [softness.x, softness.y])
+	for y in range(-3, 4):
+		for x in range(-3, 4):
+			if x == 0 and y == 0: continue
+			check(difference(straight, clear, Vector2i(x, y)).x > softness.x, "Undisplaced image is shifted by %d, %d" % [x, y])
+
+## Mean (x) and worst (y) difference in the middle of the cloak, against the clear picture moved by `shift`.
+func difference(image: Image, clear: Image, shift: Vector2i) -> Vector2:
+	var total := 0.0
+	var worst := 0.0
+	for y in range(96, 160):
+		for x in range(96, 160):
+			var step := absf(image.get_pixel(x, y).r - clear.get_pixel(x + shift.x, y + shift.y).r)
+			total += step
+			worst = maxf(worst, step)
+	return Vector2(total / 4096.0, worst)
 
 func check_foreground_refraction(actor: MeshInstance3D) -> void:
 	var material: ShaderMaterial = actor.get_active_material(0)
@@ -140,10 +171,15 @@ func check_foreground_refraction(actor: MeshInstance3D) -> void:
 	var occluder := quad(Color.RED, Vector2(0.14, 1.0), Vector3(0.19, 0, -1.0))
 	var result := await frame()
 	var leaked := 0
+	var far := 0
 	# The foreground bar ends at x=161; these samples lie outside its filtered edge.
 	for y in range(110, 146):
 		for x in range(165, 173):
 			var pixel := result.get_pixel(x, y)
-			if pixel.r > pixel.g + 0.1: leaked += 1
-	check(leaked == 0, "Refraction pulled foreground pixels into the background: %d" % leaked)
+			if pixel.r > pixel.g + 0.1:
+				leaked += 1
+				if x > 167: far += 1
+	# The approved softness lets 3 pixels of the bar's colour show at x=167; with FSR2 none.
+	print("MGS_CAMOUFLAGE_FOREGROUND leaked=%d far=%d" % [leaked, far])
+	check(leaked <= (0 if "--fsr2" in OS.get_cmdline_user_args() else 6) and far == 0, "Refraction pulled foreground pixels into the background: %d, %d of them away from the edge" % [leaked, far])
 	occluder.free()

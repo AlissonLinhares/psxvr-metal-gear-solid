@@ -98,7 +98,7 @@ func check_flat_root() -> void:
 	var random := RandomNumberGenerator.new()
 	random.seed = 7
 	var single := 0
-	var single_errors := 0
+	var refused := 0
 	for thickness: float in [0.4, 0.1, 0.03, 0.01, 0.004]:
 		for _model in 100:
 			var skeleton := Skeleton3D.new()
@@ -113,13 +113,18 @@ func check_flat_root() -> void:
 				var pose := Transform3D(turn, Vector3(1, part * 0.3, 3))
 				if part == 0: unshear = Transform3D(SceneView.shear_of(pose).inverse(), Vector3.ZERO)
 				if SceneView.pose_flat_bone(skeleton, part, unshear * pose): single += 1
-				check(errors.count == single_errors, "A flattened model still logs errors")
+				# The control. Its errors are expected, so they stay out of the log; the refusal shows
+				# in the bone, which Godot leaves without its rotation.
+				Engine.print_error_messages = false
 				plain.set_bone_global_pose(part, unshear * pose)
-				single_errors = errors.count
+				Engine.print_error_messages = true
+				if plain.get_bone_pose_rotation(part) == Quaternion.IDENTITY: refused += 1
 			skeleton.free()
 			plain.free()
-	check(single > 0 and single_errors > 0, "Flattened models no longer reproduce the error")
-	check(absi(single - single_errors) <= single_errors / 10, "Flattened parts reported %d, Godot refused %d" % [single, single_errors])
+	check(errors.count == 0, "A flattened model still logs %d errors" % errors.count)
+	check(single > 0 and refused > 0, "Flattened models no longer reproduce the error")
+	check(absi(single - refused) <= refused / 10, "Flattened parts reported %d, Godot refused %d" % [single, refused])
+	print("SCENE_SHEAR_TEST flattened parts: %d reported, %d refused by Godot" % [single, refused])
 	# On ordinary parts both ways give the same pose.
 	var ways: Array[Skeleton3D] = [Skeleton3D.new(), Skeleton3D.new()]
 	for way in ways: way.add_bone("part_000")

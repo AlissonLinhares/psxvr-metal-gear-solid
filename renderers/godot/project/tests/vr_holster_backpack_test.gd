@@ -8,6 +8,7 @@ extends SceneTree
 ## from a slot goes back to it and one from the backpack to a free slot (unchanged). Nothing is
 ## used up, duplicated or lost; the slots saved beside a save follow.
 
+const Cleanup = preload("res://tests/vr_cleanup.gd")
 const VrGrips = preload("res://vr_grips.gd")
 const VrHolsterSaves = preload("res://vr_holster_saves.gd")
 const ITEM := 0
@@ -90,6 +91,7 @@ func run() -> void:
 	origin.free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVES_PATH))
 	print("MGS_VR_HOLSTER_BACKPACK_TEST checks=%d failures=%d" % [checks, failures])
+	Cleanup.release(self)
 	quit(1 if failures else 0)
 
 ## ---------------------------------------------------------------- helpers

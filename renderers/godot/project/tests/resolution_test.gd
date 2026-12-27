@@ -126,7 +126,9 @@ func check_tiles(rd: RenderingDevice) -> void:
 		blend[72 + index * 20 + 15] = 128
 	command(2, blend)
 	var blended := rd.texture_get_data(renderer.scaled.target, 0)
-	if pixel(blended, 100, 100) != PackedByteArray([0, 128, 128, 0]):
+	# Half green, half blue: 127.5, and blends are rounded down to 8 bits like the PS1 shifts
+	# (dithering.gd), so that repeated fades still reach black.
+	if pixel(blended, 100, 100) != PackedByteArray([0, 127, 127, 0]):
 		failures.append("Skipped opaque copies left stale destination pixels for blending")
 	var clipped := rectangle(0)
 	clipped.encode_s32(16, -1)

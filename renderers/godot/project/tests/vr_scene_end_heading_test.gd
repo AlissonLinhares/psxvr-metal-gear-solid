@@ -4,6 +4,7 @@ extends SceneTree
 ## runs here: the rig's VR state and reply, a stand-in game whose Snake walks along the reply's
 ## stick and direction, and the rendered frames in between.
 
+const Cleanup = preload("res://tests/vr_cleanup.gd")
 const VrRig = preload("res://vr_rig.gd")
 const VrWeapon = preload("res://vr_firearm.gd")
 const VrHand = preload("res://vr_hand.gd")
@@ -174,7 +175,7 @@ func run() -> void:
 	for side in sticks: XRServer.remove_tracker(sticks[side])
 	rig.scene_view.metadata_camera.free()
 	rig.scene_view.free()
-	rig.free()
+	Cleanup.free_unready(rig)
 	# Parsed gun models kept for the whole game (vr_guns.gd).
 	for model in VrGuns._parsed_files.values(): model.free()
 	VrGuns._parsed_files.clear()

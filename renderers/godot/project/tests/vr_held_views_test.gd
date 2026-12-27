@@ -4,6 +4,7 @@ extends SceneTree
 ## weapon (guns through vr_firearm.gd, ordnance through vr_ordnance.gd, and their hip views).
 ## Guards against regressions such as an invisible Nikita or a pencil-sized mine detector.
 
+const Cleanup = preload("res://tests/vr_cleanup.gd")
 const VrHand = preload("res://vr_hand.gd")
 const VrItems = preload("res://vr_items.gd")
 const VrGuns = preload("res://vr_guns.gd")
@@ -266,4 +267,5 @@ func run() -> void:
 		firearm.set_native(-1, 0, 0, 0)
 	print("MGS_VR_HELD_VIEWS_TEST mine_detector=%.3f m nikita=%.3f m" % [_real_size(inventory, inventory.ITEM, inventory.MINE_DETECTOR), _real_size(inventory, inventory.WEAPON, 3)])
 	print("MGS_VR_HELD_VIEWS_TEST failures=%d" % failures)
+	Cleanup.release(self)
 	quit(1 if failures > 0 else 0)

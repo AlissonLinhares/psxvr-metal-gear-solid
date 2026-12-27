@@ -48,6 +48,20 @@ func run() -> void:
 		check(tray != null and tray.material_override is StandardMaterial3D and (tray.material_override as StandardMaterial3D).albedo_texture != null
 			and (tray.material_override as StandardMaterial3D).resource_name != "DiscPrint", "Disc tray should use the palette")
 		disc.free()
+	# Cigarette pack: printed sides, foil and filter ends from the palette. Gas mask: clear lenses.
+	for own in [[0, "PackPrint", "CigsPrint", "Cigs"], [7, "Lenses", "MaskLens", "GasMask"]]:
+		var model := items.item(own[0], 1)
+		if model == null: continue
+		var special := model.find_child(own[1], true, false) as MeshInstance3D
+		var material: StandardMaterial3D = special.material_override as StandardMaterial3D if special != null else null
+		check(material != null and material.resource_name == own[2], "%s lost its own material" % own[1])
+		if material != null and own[2] == "CigsPrint": check(material.albedo_texture != null, "Cigarette pack lost its print")
+		if material != null and own[2] == "MaskLens":
+			check(material.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA, "Gas mask lenses are not clear")
+		var rest := model.find_child(own[3], true, false) as MeshInstance3D
+		var palette: StandardMaterial3D = rest.material_override as StandardMaterial3D if rest != null else null
+		check(palette != null and palette.albedo_texture != null and palette.resource_name == "", "%s should use the palette" % own[3])
+		model.free()
 	var tablet := items.load_model(VrItems.TABLET, 1)
 	check(tablet != null, "Tablet did not load")
 	if tablet != null:

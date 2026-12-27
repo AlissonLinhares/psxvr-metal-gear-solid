@@ -4,7 +4,6 @@ const Content = preload("res://content_catalog.gd")
 const Provenance = preload("res://prepared_catalog.gd")
 const Registry = preload("res://mod_registry.gd")
 const Materials = preload("res://reference_materials.gd")
-const Export = preload("res://addons/mgs_editor/mod_export.gd")
 var failures := 0
 
 func check(value: bool, message: String) -> void:
@@ -63,14 +62,6 @@ func _initialize() -> void:
 	FileAccess.open(manifest, FileAccess.WRITE).store_string(JSON.stringify({"schema":1, "id":"test.discs", "stages":stages}))
 	check(registry.configure(content.assets, [manifest]).is_empty(), "Scoped manifests failed normal registration")
 	check(registry.stage_definition("s00a", 2).path.ends_with("map2.tscn"), "Second disc resolved the wrong scene file")
-	var archive := directory.path_join("mod.zip")
-	check(Export.new().export_mod(manifest, archive).is_empty(), "Cannot export both disc variants")
-	var reader := ZIPReader.new()
-	check(reader.open(archive) == OK, "Cannot reopen scoped mod ZIP")
-	var exported: Dictionary = JSON.parse_string(reader.read_file("mod.json").get_string_from_utf8())
-	check(exported.stages.size() == 2 and exported.stages.has("disc2/s00a"), "ZIP lost a disc-specific override")
-	check(reader.get_files().size() == 3, "Original content leaked into scoped mod ZIP")
-	reader.close()
 	FileAccess.open(second.path_join("0007.png"), FileAccess.WRITE).store_string("changed")
 	check(content.load_root(first).contains("missing or changed"), "Corrupted second-disc cache was accepted")
 	print("MGS_DISC_CONTENT_TEST failures=%d" % failures)

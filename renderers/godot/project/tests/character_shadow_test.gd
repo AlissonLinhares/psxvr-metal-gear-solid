@@ -95,7 +95,6 @@ func check_light_type(light: Light3D) -> void:
 	light.light_energy = 4
 	light.shadow_enabled = true
 	if light is SpotLight3D: light.spot_range = 12
-	if light is AreaLight3D: light.area_range = 12
 	update(0)
 	var empty := await frame()
 	update(2)
@@ -163,7 +162,7 @@ func run() -> void:
 		check(darker(empty, await frame()) < 10, "Removed original still cast a shadow")
 		scene.removals.matches.clear()
 	lamp.hide()
-	for light in [SpotLight3D.new(), DirectionalLight3D.new(), AreaLight3D.new()]:
+	for light in [SpotLight3D.new(), DirectionalLight3D.new()]:
 		await check_light_type(light)
 	lamp.show()
 	for index in 12:

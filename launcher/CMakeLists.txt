@@ -104,20 +104,6 @@ if(MGS_RENDERER_BACKEND STREQUAL "godot")
     add_dependencies(psxvr_portable reintegral_launcher psxvr_content_converter mgs-integral-native mgs-vr-encoder mgs-chd-reader)
 endif()
 if(BUILD_TESTING)
-    set(community_source "${PROJECT_SOURCE_DIR}/renderers/community-wireframe")
-    set(community_test_output "${CMAKE_BINARY_DIR}/community_wire_tests.exe")
-    file(TO_NATIVE_PATH "${community_test_output}" community_test_native_output)
-    file(TO_NATIVE_PATH "${PROJECT_SOURCE_DIR}/tests/community_wire.cs" community_test_source)
-    file(TO_NATIVE_PATH "${community_source}/Wire.cs" community_wire_source)
-    file(TO_NATIVE_PATH "${community_source}/Surface.cs" community_surface_source)
-    add_custom_command(OUTPUT "${community_test_output}"
-        COMMAND "${MGS_CSC}" /nologo /target:exe /platform:x86 /reference:System.Drawing.dll
-            "/out:${community_test_native_output}" "${community_test_source}"
-            "${community_wire_source}" "${community_surface_source}"
-        DEPENDS "${PROJECT_SOURCE_DIR}/tests/community_wire.cs"
-            "${community_source}/Wire.cs" "${community_source}/Surface.cs" VERBATIM)
-    add_custom_target(community_wire_tests ALL DEPENDS "${community_test_output}")
-    add_test(NAME community_wire COMMAND "${community_test_output}")
     set(presentation_test_output "${CMAKE_BINARY_DIR}/presentation_session_tests.exe")
     file(TO_NATIVE_PATH "${presentation_test_output}" presentation_test_native_output)
     file(TO_NATIVE_PATH "${PROJECT_SOURCE_DIR}/tests/presentation_session.cs" presentation_test_source)

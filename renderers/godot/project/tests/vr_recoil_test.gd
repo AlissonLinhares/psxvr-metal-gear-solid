@@ -4,6 +4,7 @@ extends SceneTree
 ## muzzle about at its limit, the aim sent to the game follows the barrel, the gloves stay on the
 ## gun and the view never moves.
 
+const Cleanup = preload("res://tests/vr_cleanup.gd")
 const VrGuns = preload("res://vr_guns.gd")
 const VrGrips = preload("res://vr_grips.gd")
 const VrRecoil = preload("res://vr_recoil.gd")
@@ -74,6 +75,7 @@ func run() -> void:
 	VrGuns.very_easy = false
 	origin.free()
 	print("MGS_VR_RECOIL_TEST checks=%d failures=%d" % [checks, failures])
+	Cleanup.release(self)
 	quit(1 if failures else 0)
 
 ## Every gun with a VR model has a row, and no row goes wild.

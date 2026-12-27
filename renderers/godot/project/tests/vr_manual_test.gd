@@ -6,6 +6,7 @@ extends SceneTree
 ## let go in the air it goes back to the backpack (into a slot only when dropped there), the
 ## pickup at the docks, and the manual kept with the saves.
 
+const Cleanup = preload("res://tests/vr_cleanup.gd")
 const VrManual = preload("res://vr_manual.gd")
 const VrGrips = preload("res://vr_grips.gd")
 const VrHolsterSaves = preload("res://vr_holster_saves.gd")
@@ -158,6 +159,7 @@ func run() -> void:
 	run_two_hands()
 	print("MGS_VR_MANUAL_TEST failures=%d" % failures)
 	if failures == 0: print("PASS: vr_manual_test")
+	Cleanup.release(self)
 	quit(1 if failures else 0)
 
 func run_inventory() -> void:

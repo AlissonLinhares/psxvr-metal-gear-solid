@@ -4,6 +4,8 @@ const WorldEffects = preload("res://world_effects.gd")
 const ReferenceMaterials = preload("res://reference_materials.gd")
 const ModRegistry = preload("res://mod_registry.gd")
 const IDENTITY = "mgs/integral-j/disc1/stage/s00a/dc55.p"
+# Subtractive packets (PSX mode 2) are batched apart from the same texture in the other modes.
+const BATCH = IDENTITY + WorldEffects.SUBTRACT_SUFFIX
 var viewport := SubViewport.new()
 var effects := WorldEffects.new()
 var materials := ReferenceMaterials.new()
@@ -73,7 +75,12 @@ func run() -> void:
 	viewport.add_child(floor_mesh)
 	var clear := await update(0, 0)
 	var full := await update(0.375)
-	var initial_node: Node = effects.batches[IDENTITY].node
+	check(effects.batches.has(BATCH) and not effects.batches.has(IDENTITY), "Footprints are not in the subtractive batch")
+	if not effects.batches.has(BATCH):
+		quit(1)
+		return
+	var initial_node: Node = effects.batches[BATCH].node
+	check(effects.batches[BATCH].node.material_override == null or "blend_sub" in effects.batches[BATCH].node.material_override.shader.code, "Footprint batch is not subtractive")
 	check(full.get_pixel(76, 64).r < clear.get_pixel(76, 64).r - 0.08, "Wet footprint did not darken its coplanar floor")
 	check(absf(full.get_pixel(52, 64).r - clear.get_pixel(52, 64).r) < 0.01, "Transparent footprint pixels darkened the floor")
 	var faded := await update(0.1)
@@ -88,7 +95,7 @@ func run() -> void:
 	check(absf(zero.get_pixel(76, 64).r - clear.get_pixel(76, 64).r) < 0.01, "Fully faded footprint still changed the floor")
 	var expired := await update(0, 0)
 	check(absf(expired.get_pixel(76, 64).r - clear.get_pixel(76, 64).r) < 0.01, "Expired footprint remained visible")
-	check(effects.batches[IDENTITY].node == initial_node, "Footprint batch rebuilt during its native lifetime")
+	check(effects.batches[BATCH].node == initial_node, "Footprint batch rebuilt during its native lifetime")
 	print("Footprint GPU: failures=%d clear=%.3f full=%.3f faded=%.3f overlap=%.3f" % [failures, clear.get_pixel(76, 64).r, full.get_pixel(76, 64).r, faded.get_pixel(76, 64).r, overlap.get_pixel(76, 64).r])
 	viewport.free()
 	for file in ["print.png", "print.stp.png"]: DirAccess.remove_absolute(folder.path_join(file))

@@ -43,25 +43,6 @@ func exchange(values: Dictionary) -> void:
 	check(not response.has("error"), "Invalid display exchange: " + str(response))
 	if response.has("reply") and response.reply.decode_u32(4): serial = response.reply.decode_u32(4)
 
-func relocate(workspace: RefCounted) -> Dictionary:
-	var exporter := preload("res://addons/mgs_editor/mod_export.gd").new()
-	var path: String = workspace.root.path_join("display.zip")
-	check(exporter.export_mod(workspace.root.path_join("mod.json"),path).is_empty(),exporter.error)
-	var zip := ZIPReader.new()
-	check(zip.open(path)==OK,"Cannot open display ZIP")
-	var installed: String = workspace.root.path_join("relocated")
-	var files := Array(zip.get_files()).filter(func(file):return not file.ends_with("/"))
-	check(files.size()==3,"Unexpected display UI dependencies: "+str(files))
-	for file in files:
-		check(file.get_extension() in ["gd","tscn","json"],"Original data in display ZIP")
-		var target := installed.path_join(str(file))
-		DirAccess.make_dir_recursive_absolute(target.get_base_dir())
-		FileAccess.open(target,FileAccess.WRITE).store_buffer(zip.read_file(file))
-	zip.close()
-	var registry := preload("res://mod_registry.gd").new()
-	check(registry.configure({},[installed.path_join("mod.json")]).is_empty(),"Relocated display UI rejected")
-	return registry.ui
-
 func open_key() -> void:
 	var event := InputEventKey.new()
 	event.keycode = KEY_F10
@@ -137,28 +118,13 @@ func run() -> void:
 	await exchange(original)
 	var directory := ProjectSettings.globalize_path("res://../../../.local/godot-content")
 	var catalog = JSON.parse_string(FileAccess.get_file_as_string(directory.path_join("catalog.json")))
-	var workspace := preload("res://addons/mgs_editor/mod_workspace.gd").new()
-	workspace.root = "user://display-menu-test-%d" % Time.get_ticks_usec()
-	var authoring := preload("res://addons/mgs_editor/ui_authoring.gd").new()
-	var path := authoring.open_ui(workspace,directory,catalog.assets,int(catalog.disc),"display_settings")
-	check(not path.is_empty(), "Cannot author display UI: " + authoring.error)
-	if path.is_empty():
-		quit(1)
-		return
-	var authored: Control = load(path).instantiate()
-	var session: Node = authoring.attach(authored, directory, catalog.assets, int(catalog.disc))
-	check(authoring.error.is_empty(), "Editor binding failed")
-	authored.get_node("Panel/Title").position += Vector2(3,2)
-	session.prepare_save()
-	var packed := PackedScene.new()
-	check(packed.pack(authored)==OK and ResourceSaver.save(packed,path)==OK, "Cannot save display edits")
-	authored.free()
 	root.add_child(menu)
-	var error := menu.initialize(relocate(workspace),directory,catalog.assets,int(catalog.disc),store)
+	var error := menu.initialize({},directory,catalog.assets,int(catalog.disc),store)
 	check(error.is_empty(), "Cannot initialize display menu: " + error)
 	if not error.is_empty():
 		quit(1)
 		return
+	menu.ui.get_node("Panel/Title").position += Vector2(3,2)
 	var builder := preload("res://options_scene.gd").new()
 	options = builder.create(menu.resources)
 	root.add_child(options)
@@ -173,11 +139,11 @@ func run() -> void:
 	check(menu.register_options(options).is_empty() and options._pages.is_empty(),"Display replaced the Screen row without a settings provider")
 	store.unavailable_reason = ""
 	check(menu.register_options(options).is_empty() and options._pages.has(6),"Display did not register in Options")
-	check(options.get_node("Options/Screen/Interact").text == "VIDEO","Registration overwrote an authored entry label")
+	check(options.get_node("Options/Screen/Interact").text == "VIDEO","Registration overwrote the entry label")
 	render_options()
 	actions.present(options_state)
 	menu.fit_screen(Rect2(0,0,960,672))
-	check(menu.ui.get_node("Panel/Title").position == Vector2(27,22), "Authored layout lost")
+	check(menu.ui.get_node("Panel/Title").position == Vector2(27,22), "Layout offset lost")
 	check(menu.ui.get_node("Panel/Keep").get_rect().end.y < menu.ui.get_node("Panel/Hint").position.y, "Buttons overlap footer")
 	await open_key()
 	check(not menu.captured, "Unnegotiated menu captured input")

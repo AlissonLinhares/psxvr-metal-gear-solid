@@ -57,42 +57,16 @@ func state_checks() -> void:
 	hello.encode_u32(8,20)
 	check(not gate.accept(1,hello).is_empty(),"Old minor accepted required Options")
 
-func relocate(workspace: RefCounted) -> Dictionary:
-	var exporter := preload("res://addons/mgs_editor/mod_export.gd").new()
-	var path: String = workspace.root.path_join("options.zip")
-	check(exporter.export_mod(workspace.root.path_join("mod.json"),path).is_empty(),"Options export failed: "+exporter.error)
-	var zip := ZIPReader.new()
-	check(zip.open(path)==OK,"Cannot open Options ZIP")
-	var installed: String = workspace.root.path_join("relocated")
-	var files := Array(zip.get_files()).filter(func(file):return not file.ends_with("/"))
-	check(files.size()==8,"Unexpected Options dependencies: "+str(files))
-	for file in files:
-		check(file.get_extension() in ["gd","tscn","json"],"Original artwork in Options ZIP")
-		var target := installed.path_join(str(file))
-		DirAccess.make_dir_recursive_absolute(target.get_base_dir())
-		FileAccess.open(target,FileAccess.WRITE).store_buffer(zip.read_file(file))
-	zip.close()
-	var registry := preload("res://mod_registry.gd").new()
-	check(registry.configure({},[installed.path_join("mod.json")]).is_empty(),"Relocated Options rejected")
-	return registry.ui
-
 func run() -> void:
 	state_checks()
 	var args := Array(OS.get_cmdline_user_args())
 	var directory: String = args[0] if not args.is_empty() else ProjectSettings.globalize_path("res://../../../.local/godot-content")
 	var catalog = JSON.parse_string(FileAccess.get_file_as_string(directory.path_join("catalog.json")))
-	var workspace := preload("res://addons/mgs_editor/mod_workspace.gd").new()
-	workspace.root="user://options-test-%d"%Time.get_ticks_usec()
-	var authoring := preload("res://addons/mgs_editor/ui_authoring.gd").new()
-	var path := authoring.open_ui(workspace,directory,catalog.assets,int(catalog.disc),"options")
-	check(not path.is_empty(),"Cannot author Options: "+authoring.error)
-	if path.is_empty():
-		quit(1)
-		return
-	var scene := load(path).instantiate() as Control
-	root.add_child(scene)
-	var session := authoring.attach(scene,directory,catalog.assets,int(catalog.disc))
-	check(authoring.error.is_empty(),"Options preview failed: "+authoring.error)
+	var presenter := preload("res://options_presenter.gd").new()
+	root.add_child(presenter)
+	check(presenter.initialize({},directory,catalog.assets,int(catalog.disc)).is_empty(),"Cannot initialize Options")
+	var scene: Control = presenter.ui
+	scene.update_preview()
 	check(scene.get_node("Options/Captions").texture!=null,"Local Options artwork absent")
 	scene.preview_page=2
 	scene.update_preview()
@@ -110,13 +84,6 @@ func run() -> void:
 	scene.get_node("Options/BackgroundLeft").texture=GradientTexture2D.new()
 	scene.get_node("Options/CaptionOff").use_native_color=false
 	scene.get_node("Options/CaptionOff").self_modulate=Color(0.7,0.8,0.9,0.8)
-	session.prepare_save()
-	var packed := PackedScene.new()
-	check(packed.pack(scene)==OK and ResourceSaver.save(packed,path)==OK,"Cannot save Options")
-	session.finish_save()
-	var presenter := preload("res://options_presenter.gd").new()
-	root.add_child(presenter)
-	check(presenter.initialize(relocate(workspace),directory,catalog.assets,int(catalog.disc)).is_empty(),"Cannot initialize relocated Options")
 	presenter.state.session_id.resize(16)
 	presenter.state.session_id.fill(7)
 	check(presenter.state.apply(packet(),{"epoch":3}).is_empty(),"Cannot apply Options packet")
@@ -124,13 +91,12 @@ func run() -> void:
 		presenter.ui.apply_native_state(presenter.state.pending)
 		presenter.present(3,true)
 		check(presenter.ui.get_node("Options/Captions").position==Vector2(118,55),"Options placement drift")
-		check(presenter.ui.get_node("Options/CaptionOff").self_modulate.is_equal_approx(Color(0.7,0.8,0.9,0.4)),"Authored color fades across native updates")
+		check(presenter.ui.get_node("Options/CaptionOff").self_modulate.is_equal_approx(Color(0.7,0.8,0.9,0.4)),"Custom color fades across native updates")
 	check(not presenter.ui.get_node("Options/Sound").visible,"Hidden setting restored")
 	check(presenter.ui.get_node("Options/BackgroundLeft").texture is GradientTexture2D,"Custom Options texture lost")
 	check(presenter.ui.get_node("Help/Text00")._layout.glyphs.size()==1,"Options help text missing")
 	presenter.present(4,true)
 	check(not presenter.visible,"Stale Options visible")
-	scene.free()
 	presenter.free()
 	print("MGS_OPTIONS_UI_TEST failures=%d"%failures)
 	quit(1 if failures else 0)

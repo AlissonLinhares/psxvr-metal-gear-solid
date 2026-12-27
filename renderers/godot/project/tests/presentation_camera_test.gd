@@ -2,7 +2,6 @@ extends SceneTree
 
 const Cameras = preload("res://presentation_cameras.gd")
 const API = preload("res://visual_mod_api.gd")
-const Export = preload("res://addons/mgs_editor/mod_export.gd")
 const Coordinates = preload("res://map_coordinates.gd")
 const CLIP = "mgs/integral-j/disc2/demo/00001234"
 var controller := Cameras.new()
@@ -65,7 +64,7 @@ func run() -> void:
 	check(update().is_empty() and target.position == Vector3.ZERO, "Unregistered camera retained ownership")
 	check_invalid_cameras(rig)
 	rig.free()
-	check_zip_roundtrip()
+	check_stage_camera()
 	target.free()
 	print("MGS_PRESENTATION_CAMERA_TEST failures=%d" % failures)
 	quit(1 if failures else 0)
@@ -94,7 +93,7 @@ func check_invalid_cameras(rig: Camera3D) -> void:
 	rig.scale = Vector3.ONE
 	controller.unregister(rig)
 
-func check_zip_roundtrip() -> void:
+func check_stage_camera() -> void:
 	var directory := "user://camera-rig-%d" % Time.get_ticks_usec()
 	DirAccess.make_dir_recursive_absolute(directory)
 	check(DirAccess.copy_absolute("res://examples/presentation_camera/camera.gd", directory.path_join("camera.gd")) == OK, "Cannot copy camera SDK script")
@@ -108,20 +107,10 @@ func check_zip_roundtrip() -> void:
 	rig.owner = overlay
 	var packed := PackedScene.new()
 	check(packed.pack(overlay) == OK and ResourceSaver.save(packed, directory.path_join("stage.tscn")) == OK, "Cannot save authored camera")
-	var manifest := {"schema":1,"id":"test.camera-rig","stages":{"disc2/s12c":{"scene":"stage.tscn"}}}
-	FileAccess.open(directory.path_join("mod.json"), FileAccess.WRITE).store_string(JSON.stringify(manifest))
-	var archive := directory.path_join("mod.zip")
-	check(Export.new().export_mod(directory.path_join("mod.json"), archive).is_empty(), "Camera ZIP export failed")
-	var zip := ZIPReader.new()
-	check(zip.open(archive) == OK and zip.get_files().size() == 3, "Camera ZIP contains unexpected dependencies")
-	var installed := directory.path_join("installed")
-	DirAccess.make_dir_recursive_absolute(installed)
-	for file in zip.get_files(): FileAccess.open(installed.path_join(file), FileAccess.WRITE).store_buffer(zip.read_file(file))
-	zip.close()
 	overlay.free()
 	var api := API.new()
 	root.add_child(api)
-	var restored := load(installed.path_join("stage.tscn")).instantiate() as Node3D
+	var restored := load(directory.path_join("stage.tscn")).instantiate() as Node3D
 	Coordinates.to_runtime(restored)
 	root.add_child(restored)
 	check(api.presentation_cameras.cameras.size() == 1, "Reopened camera did not register")

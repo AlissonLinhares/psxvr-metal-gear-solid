@@ -1,6 +1,7 @@
 extends SceneTree
 
-const DiscMap = preload("res://addons/mgs_editor/disc_map.gd")
+const ModelContract = preload("res://model_contract.gd")
+const MaterialLighting = preload("res://material_lighting.gd")
 const Coordinates = preload("res://map_coordinates.gd")
 const PbrMaterials = preload("res://pbr_materials.gd")
 const SceneView = preload("res://scene_view.gd")
@@ -82,15 +83,14 @@ func run() -> void:
 	camera.environment = Environment.new()
 	camera.environment.background_mode = Environment.BG_COLOR
 	camera.environment.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
-	var loader := DiscMap.new()
-	var catalog := {"assets": {"floor": {"path": "floor.gltf", "parts": 1}}, "maps": {"fixture": {"models": ["floor"]}}}
-	var map := loader.load_map("res://.generated/lighting-test", catalog, "fixture")
-	check(map != null, loader.error)
+	var map := ModelContract.load_model("res://.generated/lighting-test/floor.gltf")
+	check(map != null, "Cannot load the prepared floor")
 	if map == null:
 		viewport.free()
 		light.free()
 		quit(1)
 		return
+	for part in map.find_children("mesh_*", "MeshInstance3D", true, false): MaterialLighting.apply_mesh(part, true)
 	await check_warmup(map)
 	map.transform = Coordinates.ROTATION
 	viewport.add_child(map)
@@ -100,7 +100,7 @@ func run() -> void:
 	light.omni_range = 12
 	light.light_energy = 4
 	viewport.add_child(light)
-	await light_response("editor StandardMaterial3D")
+	await light_response("imported StandardMaterial3D")
 	var pbr := PbrMaterials.new()
 	check(pbr.initialize({}).is_empty(), "Cannot initialize runtime PBR material")
 	var runtime_material := ShaderMaterial.new()

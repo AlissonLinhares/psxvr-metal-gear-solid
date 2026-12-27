@@ -4,6 +4,7 @@ extends SceneTree
 ## beside a gun, the second gun's own fire and its hand-over between the roles, the one-hand
 ## grenade pin, every combination of worn items with medicine taken on top, and two held items.
 
+const Cleanup = preload("res://tests/vr_cleanup.gd")
 const VrGuns = preload("res://vr_guns.gd")
 const VrGrips = preload("res://vr_grips.gd")
 const VrOrdnance = preload("res://vr_ordnance.gd")
@@ -73,6 +74,7 @@ func run() -> void:
 	_rig_handshake(origin, head, left, right, inventory)
 	for side in trackers: XRServer.remove_tracker(trackers[side])
 	print("MGS_VR_DUAL_WIELD_TEST checks=%d failures=%d" % [checks, failures])
+	Cleanup.release(self)
 	quit(1 if failures else 0)
 
 func _reset(inventory) -> void:
@@ -323,6 +325,7 @@ func _worn_combinations(inventory, left: XRController3D, right: XRController3D) 
 		combos += 1
 	check(combos == 1024, "Combinations tried: %d" % combos)
 	inventory.actions = real_actions
+	fake.free()
 	_reset(inventory)
 
 func _ids(set: Dictionary) -> String:
@@ -508,13 +511,13 @@ const MAGAZINES := {0: 13, 1: 26, 9: 6, 10: 26}
 func _rig_handshake(origin: XROrigin3D, head: XRCamera3D, left: XRController3D, right: XRController3D, inventory) -> void:
 	var VrWeapon = load("res://vr_firearm.gd")
 	var rig = load("res://vr_rig.gd").new()
-	rig.inventory = inventory
-	rig.left = left
-	rig.right = right
-	rig.head = head
-	rig.weapon_handler = VrWeapon.new()
-	rig.weapon_second = VrWeapon.new()
-	rig.ordnance = VrOrdnance.new()
+	Cleanup.put(rig, "inventory", inventory)
+	Cleanup.put(rig, "left", left)
+	Cleanup.put(rig, "right", right)
+	Cleanup.put(rig, "head", head)
+	Cleanup.put(rig, "weapon_handler", VrWeapon.new())
+	Cleanup.put(rig, "weapon_second", VrWeapon.new())
+	Cleanup.put(rig, "ordnance", VrOrdnance.new())
 	for node in [rig.weapon_handler, rig.weapon_second, rig.ordnance]: origin.add_child(node)
 	rig.weapon_handler.setup(1, head, left, right, null, null, false)
 	rig.weapon_second.setup(1, head, left, right, null, null, false)
@@ -533,7 +536,7 @@ func _rig_handshake(origin: XROrigin3D, head: XRCamera3D, left: XRController3D, 
 	check(cases == 20, "Handshake cases: %d" % cases)
 	_gun_memory(rig, inventory)
 	for node in [rig.weapon_handler, rig.weapon_second, rig.ordnance]: node.queue_free()
-	rig.free()
+	Cleanup.free_unready(rig)
 	_reset(inventory)
 
 ## The emulated game: its weapon, magazine and totals, answering each reply as mgs_vr.c and

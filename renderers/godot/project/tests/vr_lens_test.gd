@@ -3,6 +3,7 @@ extends SceneTree
 ## world in their eyepieces, the trigger steps the zoom and the native scope is never equipped.
 ## Run with a window to also check the picture (headless checks the logic only).
 
+const Cleanup = preload("res://tests/vr_cleanup.gd")
 const VrLens = preload("res://vr_lens.gd")
 const VrGrips = preload("res://vr_grips.gd")
 var failures := 0
@@ -235,6 +236,7 @@ func run() -> void:
 		check(green != Vector2.ZERO and green.x > centre.x, "Green (right) is not in the right half: %s" % green)
 		print("MGS_VR_LENS_IMAGE red=%s green=%s" % [red, green])
 	print("MGS_VR_LENS_TEST failures=%d" % failures)
+	Cleanup.release(self)
 	quit(1 if failures else 0)
 
 ## The PSG1 zoom: the free hand's trigger steps it while that hand is on the scope (grip editor

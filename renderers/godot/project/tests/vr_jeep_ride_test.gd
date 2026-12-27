@@ -7,6 +7,7 @@ extends SceneTree
 ## picked up only at rendered frames, as in the headset). Part two runs the whole rig in real time,
 ## once as it was (no seat from the game) and once with the seat, and measures the same things.
 
+const Cleanup = preload("res://tests/vr_cleanup.gd")
 const VrRig = preload("res://vr_rig.gd")
 const VrRide = preload("res://vr_ride.gd")
 const VrWeapon = preload("res://vr_firearm.gd")
@@ -112,7 +113,7 @@ func run() -> void:
 	for side in sticks: XRServer.remove_tracker(sticks[side])
 	rig.scene_view.metadata_camera.free()
 	rig.scene_view.free()
-	rig.free()
+	Cleanup.free_unready(rig)
 	for model in VrGuns._parsed_files.values(): model.free()
 	VrGuns._parsed_files.clear()
 	if failures == 0: print("PASS: vr_jeep_ride_test")

@@ -45,59 +45,28 @@ func state_checks() -> void:
 	hello.encode_u32(8,21)
 	check(not gate.accept(1,hello).is_empty(),"Old minor accepted save UI")
 
-func relocate(workspace: RefCounted) -> Dictionary:
-	var exporter := preload("res://addons/mgs_editor/mod_export.gd").new()
-	var path: String = workspace.root.path_join("saves.zip")
-	check(exporter.export_mod(workspace.root.path_join("mod.json"),path).is_empty(),exporter.error)
-	var zip := ZIPReader.new()
-	check(zip.open(path)==OK,"Cannot open save ZIP")
-	var installed: String = workspace.root.path_join("relocated")
-	var files := Array(zip.get_files()).filter(func(file):return not file.ends_with("/"))
-	check(files.size()==3,"Unexpected save UI dependencies: "+str(files))
-	for file in files:
-		check(file.get_extension() in ["gd","tscn","json"],"Original data in save ZIP")
-		var target := installed.path_join(str(file))
-		DirAccess.make_dir_recursive_absolute(target.get_base_dir())
-		FileAccess.open(target,FileAccess.WRITE).store_buffer(zip.read_file(file))
-	zip.close()
-	var registry := preload("res://mod_registry.gd").new()
-	check(registry.configure({},[installed.path_join("mod.json")]).is_empty(),"Relocated saves rejected")
-	return registry.ui
-
 func run() -> void:
 	state_checks()
 	var directory := ProjectSettings.globalize_path("res://../../../.local/godot-content")
 	var catalog = JSON.parse_string(FileAccess.get_file_as_string(directory.path_join("catalog.json")))
-	var workspace := preload("res://addons/mgs_editor/mod_workspace.gd").new()
-	workspace.root="user://save-test-%d"%Time.get_ticks_usec()
-	var authoring := preload("res://addons/mgs_editor/ui_authoring.gd").new()
-	var path := authoring.open_ui(workspace,directory,catalog.assets,1,"save_load")
-	check(not path.is_empty(),"Cannot author save UI: "+authoring.error)
-	if path.is_empty():
-		quit(1)
-		return
-	var scene := load(path).instantiate() as Control
-	root.add_child(scene)
-	scene.get_node("Title").position+=Vector2(3,2)
-	scene.get_node("Dialog/Cancel").position.x-=4
-	var packed := PackedScene.new()
-	check(packed.pack(scene)==OK and ResourceSaver.save(packed,path)==OK,"Cannot save authored dialog")
 	var viewport := SubViewport.new()
 	viewport.size=Vector2i(960,672)
 	root.add_child(viewport)
 	var presenter := preload("res://save_presenter.gd").new()
 	viewport.add_child(presenter)
-	check(presenter.initialize(relocate(workspace),directory,catalog.assets,1).is_empty(),"Cannot initialize relocated saves")
+	check(presenter.initialize({},directory,catalog.assets,1).is_empty(),"Cannot initialize the saves")
+	presenter.ui.get_node("Title").position+=Vector2(3,2)
+	presenter.ui.get_node("Dialog/Cancel").position.x-=4
 	presenter.fit_screen(Rect2(0,0,960,672))
 	presenter.state.session_id.resize(16)
 	presenter.state.session_id.fill(7)
 	check(presenter.state.apply(packet(),{"epoch":3}).is_empty(),"Cannot apply save packet")
 	presenter.present(3,true)
-	check(presenter.ui.get_node("Title").position==Vector2(29,26),"Authored placement lost")
-	check(presenter.ui.get_node("Dialog/Cancel").position.x==126,"Authored button placement lost")
+	check(presenter.ui.get_node("Title").position==Vector2(29,26),"Title placement lost")
+	check(presenter.ui.get_node("Dialog/Cancel").position.x==126,"Button placement lost")
 	for name in ["Confirm","Cancel","Continue"]:
 		var button: Button = presenter.ui.get_node("Dialog/"+name)
-		check(button.position.y+button.size.y<58,"Button resized during original-free round trip")
+		check(button.position.y+button.size.y<58,"Button taller than its row")
 	check(presenter.ui.get_node("SaveList/Save0/Details").text=="01:24   /   Normal","Wrong save details")
 	var state: Dictionary = presenter.state.current.duplicate(true)
 	state.state=2
@@ -118,7 +87,6 @@ func run() -> void:
 		check(image.get_pixel(170,160).get_luminance()>0.05,"Save row highlight missing")
 	presenter.present(4,true)
 	check(not presenter.visible,"Stale save dialog visible")
-	scene.free()
 	viewport.free()
 	print("MGS_SAVE_UI_TEST failures=%d"%failures)
 	quit(1 if failures else 0)

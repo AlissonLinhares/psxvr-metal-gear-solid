@@ -37,7 +37,7 @@ func _check_fronts(inventory: Node) -> void:
 	panel.free()
 
 ## Items are taken by touching them: every item lights under the fingertips, nothing does short of
-## it or between two, and the palm over the next card changes nothing. Pages turn by dragging alone.
+## it or between two, and the palm over the next card changes nothing.
 func _check_touch(inventory: Node3D, left: XRController3D, now: float) -> void:
 	var glove = load("res://vr_hand.gd").new()
 	left.add_child(glove)
@@ -104,6 +104,146 @@ func _check_touch(inventory: Node3D, left: XRController3D, now: float) -> void:
 	inventory.palms.left = Vector3.ZERO
 	inventory.hover_card = -1
 	glove.free()
+
+## The page arrows turn by the tip of the index finger alone: the right one brings the next page in
+## from the right (the pages move left), the left one the page before. One touch is one page.
+func _check_arrows(inventory: Node3D, controllers: Dictionary, now: float) -> void:
+	var panel = inventory.backpack
+	var before: Transform3D = panel.transform
+	var states := [inventory.hands.left.state, inventory.hands.right.state]
+	var page_before: int = inventory.page
+	var clock := [now]
+	for world in [1.0, 1.6]:
+		for free in ["left", "right"]:
+			var holder := "right" if free == "left" else "left"
+			var controller: XRController3D = controllers[free]
+			var rest := controller.transform
+			var glove = load("res://vr_hand.gd").new()
+			controller.add_child(glove)
+			check(glove.load_hand(free, 1).is_empty(), "The %s glove did not load" % free)
+			glove.set_world_scale(world)
+			inventory.world_scale = world
+			inventory.gloves = {free: glove}
+			inventory.palms[free] = glove.palm_in_controller * world
+			inventory.hands[free].state = "empty"
+			inventory.hands[free].trigger = false
+			inventory.hands[holder].state = "backpack"
+			# A screen held somewhere, turned and scaled as in the game.
+			panel.transform = Transform3D(Basis(Vector3.UP, 0.4), Vector3(0.3, 1.2, -0.5)).scaled_local(Vector3.ONE * world)
+			panel.visible = true
+			var who := "%s hand, world x%.1f" % [free, world]
+			var bone: int = glove.skeleton.find_bone("Index_Tip_L" if free == "left" else "Index_Tip_R")
+			var frame := func() -> int:
+				var page: int = inventory.page
+				clock[0] += 1.0 / 72.0
+				inventory._update_backpack(holder, clock[0])
+				var pages := ceili(inventory.entries.size() / 6.0)
+				return wrapi(inventory.page - page, -1, pages - 1) if inventory.page != page else 0
+			# Moves the visible fingertip to a point of the screen (metres) and tells the pages turned.
+			var tip := func(spot: Vector3) -> int:
+				controller.basis = panel.transform.basis.orthonormalized()
+				var at: Vector3 = inventory.global_transform.affine_inverse() * (glove.skeleton.global_transform * glove.skeleton.get_bone_global_pose(bone).origin)
+				controller.position += panel.transform * spot - at
+				return frame.call()
+			# A straight move in small steps: every page turned on the way.
+			var move := func(from: Vector3, to: Vector3) -> Array:
+				var turns := []
+				for step in 21:
+					var turned: int = tip.call(from.lerp(to, step / 20.0))
+					if turned != 0: turns.append(turned)
+				return turns
+			var wait := func(spot: Vector3) -> void:
+				for step in 30: check(tip.call(spot) == 0, "A page turned with the finger still (%s)" % who)
+			for direction in [1, -1]:
+				var name := "%s arrow, %s" % ["right" if direction > 0 else "left", who]
+				var arrow: Vector3 = panel.arrows[1 if direction > 0 else 0].position
+				check(signf(arrow.x) == direction, "The arrows are swapped (%s)" % name)
+				var out := Vector3(arrow.x, arrow.y, 0.1)
+				inventory.page = 2
+				wait.call(out)
+				# Short of the screen: nothing. In: one page, sliding in from the arrow's side.
+				check(move.call(out, Vector3(arrow.x, arrow.y, 0.012)).is_empty(), "A page turned before the touch (%s)" % name)
+				check(tip.call(Vector3(arrow.x, arrow.y, 0.004)) == direction, "The touch turned no page (%s)" % name)
+				check(signf(panel.grid.position.x) == direction, "The page came from the wrong side (%s)" % name)
+				# Staying in, shaking on the surface, going through and coming back out: nothing more.
+				wait.call(Vector3(arrow.x, arrow.y, -0.01))
+				for step in 40: check(tip.call(Vector3(arrow.x, arrow.y, 0.012 if step % 2 == 0 else 0.004)) == 0, "A shaking finger turned another page (%s)" % name)
+				check(move.call(Vector3(arrow.x, arrow.y, 0.0), Vector3(arrow.x, arrow.y, -0.15)).is_empty(), "Going through turned another page (%s)" % name)
+				check(move.call(Vector3(arrow.x, arrow.y, -0.15), out).is_empty(), "Coming out turned the page back (%s)" % name)
+				check(inventory.page == 2 + direction, "One touch was not one page: %d (%s)" % [inventory.page, name])
+				# Again: another page. A quick poke, 5 cm a frame, does not skip the arrow.
+				wait.call(out)
+				check(tip.call(Vector3(arrow.x, arrow.y, 0.05)) == 0 and tip.call(Vector3(arrow.x, arrow.y, 0.0)) == direction, "A second, quick touch turned no page (%s)" % name)
+				# Beside the arrow, sliding onto it behind the surface and from an item: nothing.
+				for beside in [Vector3(-0.045 * direction, 0, 0), Vector3(0, 0.04, 0)]:
+					wait.call(out + beside)
+					check(move.call(out + beside, arrow + beside + Vector3(0, 0, -0.03)).is_empty(), "A touch beside the arrow turned the page (%s)" % name)
+					check(move.call(arrow + beside + Vector3(0, 0, -0.03), arrow + Vector3(0, 0, -0.03)).is_empty(), "Sliding onto the arrow turned the page (%s)" % name)
+				# The tracking jumping across the screen is no touch.
+				wait.call(arrow + Vector3(0, 0, 0.4))
+				check(tip.call(arrow + Vector3(0, 0, -0.05)) == 0, "A tracking jump turned the page (%s)" % name)
+				# The other fingers and the palm on the arrow: nothing.
+				for other in ["Middle_Tip", "Ring_Tip", "Little_Tip", "Thumb_Tip", "Palm"]:
+					var part: int = glove.skeleton.find_bone(other + ("_L" if free == "left" else "_R"))
+					if part < 0: continue
+					var apart: Vector3 = panel.transform.affine_inverse().basis * (glove.skeleton.global_transform.basis * (glove.skeleton.get_bone_global_pose(part).origin - glove.skeleton.get_bone_global_pose(bone).origin))
+					if absf(apart.x) < panel.ARROW_TOUCH.x and absf(apart.y) < panel.ARROW_TOUCH.y: continue
+					wait.call(out - apart + Vector3(0, 0, 0.1))
+					check(move.call(out - apart + Vector3(0, 0, 0.1), arrow - apart).is_empty(), "%s on the arrow turned the page (%s)" % [other, name])
+				# Pointing with the fist closed works too.
+				glove.set_curl(0.0, 1.0)
+				wait.call(out)
+				check(move.call(out, arrow + Vector3(0, 0, -0.02)) == [direction], "Pointing with a closed fist turned no page (%s)" % name)
+				glove.set_curl(0.0, 0.0)
+				# With the trigger held it is a drag; the finger straightening afterwards is no touch.
+				wait.call(out)
+				inventory.hands[free].trigger = true
+				glove.set_curl(1.0, 0.0)
+				check(move.call(out, arrow + Vector3(0, 0, -0.02)).is_empty(), "The arrow answered with the trigger held (%s)" % name)
+				check(move.call(arrow + Vector3(0, 0, -0.02), arrow + Vector3(0, 0, 0.03)).is_empty(), "The arrow answered with the trigger held (%s)" % name)
+				inventory.hands[free].trigger = false
+				for step in 10:
+					glove.set_curl(1.0 - step / 9.0, 0.0)
+					check(frame.call() == 0, "Letting go of the trigger turned the page (%s)" % name)
+				check(move.call(arrow + Vector3(0, 0, 0.1), out).is_empty() and inventory.hands[free].has("arrow_from"), "The finger did not get ready again after a drag (%s)" % name)
+				inventory.hands[free].trigger = true
+				tip.call(out)
+				inventory.hands[free].trigger = false
+				check(tip.call(arrow + Vector3(0, 0, 0.03)) == 0 and tip.call(arrow) == 0, "The finger touched the arrow right as the drag ended (%s)" % name)
+				# A hand holding something turns nothing.
+				wait.call(out)
+				inventory.hands[free].state = "object"
+				check(move.call(out, arrow + Vector3(0, 0, -0.02)).is_empty(), "A full hand turned the page (%s)" % name)
+				inventory.hands[free].state = "empty"
+			# Two pages: each arrow still brings the page in from its own side.
+			var all: Array = inventory.entries
+			inventory.entries = all.slice(0, 8)
+			for direction in [1, -1, 1, 1]:
+				var arrow: Vector3 = panel.arrows[1 if direction > 0 else 0].position
+				inventory.page = inventory.page % 2
+				var from: int = inventory.page
+				wait.call(arrow + Vector3(0, 0, 0.1))
+				tip.call(arrow + Vector3(0, 0, 0.03))
+				tip.call(arrow)
+				check(inventory.page == 1 - from and signf(panel.grid.position.x) == direction, "With two pages the page came from the wrong side (%s)" % who)
+			# One page: no arrows, nothing to touch.
+			inventory.entries = all.slice(0, 3)
+			inventory.page = 0
+			wait.call(panel.arrows[1].position + Vector3(0, 0, 0.1))
+			check(move.call(panel.arrows[1].position + Vector3(0, 0, 0.1), panel.arrows[1].position).is_empty() and inventory.page == 0, "A hidden arrow answered (%s)" % who)
+			inventory.entries = all
+			controller.transform = rest
+			inventory.gloves = {}
+			inventory.palms[free] = Vector3.ZERO
+			for key in ["arrow_from", "arrow_after"]: inventory.hands[free].erase(key)
+			glove.free()
+	inventory.world_scale = 1.0
+	inventory.hands.left.state = states[0]
+	inventory.hands.right.state = states[1]
+	inventory.page = page_before
+	inventory.hover_card = -1
+	panel.visible = false
+	panel.transform = before
 
 func _initialize() -> void:
 	call_deferred("run")
@@ -577,6 +717,7 @@ func run() -> void:
 	inventory.hands.left.trigger = false
 	inventory._update_backpack("right", now + 1.03)
 	_check_touch(inventory, left, now + 1.1)
+	_check_arrows(inventory, {"left": left, "right": right}, now + 2.0)
 	# Game icons: the same sprite indices as the native menus.
 	var Panel = load("res://vr_backpack_panel.gd")
 	check(Panel.icon_index(1, 0, false) == 2 and Panel.icon_index(1, 0, true) == 1 and Panel.icon_index(0, 13, false) == 22 and Panel.icon_index(1, 9, false) == 4,
@@ -882,6 +1023,10 @@ func get_snapshot() -> Dictionary:
 	inventory.weapon_taker = Callable()
 	fake.free()
 	origin.free()
+	# Parsed gun models kept for the whole game (vr_guns.gd).
+	var guns = load("res://vr_guns.gd")
+	for model in guns._parsed_files.values(): model.free()
+	guns._parsed_files.clear()
 	print("MGS_VR_INVENTORY_TEST failures=%d" % failures)
 	quit(1 if failures else 0)
 

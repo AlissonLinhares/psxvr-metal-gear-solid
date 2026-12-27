@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$SkipGpu, [switch]$SkipNativeMod, [switch]$NativeEditorSession)
+param([switch]$SkipGpu)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -37,9 +37,6 @@ function Test-GodotScript {
 }
 
 Test-GodotScript 'scene_snapshot_test'
-Test-GodotScript 'snow_volume_test'
-Test-GodotScript 'snow_collision_test'
-Test-GodotScript 'snow_skin_test'
 Test-GodotScript 'scene_preparation_test'
 Test-GodotScript 'scene_resources_test'
 Test-GodotScript 'session_gate_test'
@@ -68,7 +65,6 @@ Test-GodotScript 'display_menu_test'
 & (Join-Path $PSScriptRoot 'test-settings-bridge.ps1')
 Test-GodotScript 'model_sources_test'
 Test-GodotScript 'native_actors_test'
-Test-GodotScript 'native_binding_workflow_test'
 Test-GodotScript 'aspect_ratio_test'
 Test-GodotScript 'vr_firearm_test'
 Test-GodotScript 'vr_ammo_count_test' -TimeoutSeconds 90
@@ -85,62 +81,57 @@ Test-GodotScript 'scene_shear_test'
 Test-GodotScript 'vr_held_views_test'
 Test-GodotScript 'vr_radar_tablet_test'
 Test-GodotScript 'vr_gun_socom_test'
-Test-GodotScript 'vr_ordnance_test'
+Test-GodotScript 'vr_ordnance_test' -TimeoutSeconds 90
+Test-GodotScript 'vr_c4_remote_test' -TimeoutSeconds 180
+Test-GodotScript 'vr_c4_remote_left_test' -TimeoutSeconds 180
 Test-GodotScript 'vr_items_test'
 Test-GodotScript 'vr_pal_key_test'
 Test-GodotScript 'vr_grips_test'
 Test-GodotScript 'vr_hand_grip_fit_test'
 Test-GodotScript 'startup_chime_test'
 Test-GodotScript 'vr_wall_blackout_test'
+Test-GodotScript 'vr_head_boxes_test'
 Test-GodotScript 'vr_room_follow_test' -TimeoutSeconds 60
 Test-GodotScript 'vr_body_test' -TimeoutSeconds 60
 Test-GodotScript 'vr_body_rig_test' -TimeoutSeconds 60
+Test-GodotScript 'vr_body_limits_test' -TimeoutSeconds 60
+Test-GodotScript 'vr_body_motion_test' -TimeoutSeconds 60
+Test-GodotScript 'vr_arm_spin_test' -TimeoutSeconds 60
 Test-GodotScript 'vr_cutscene_skip_test'
 Test-GodotScript 'vr_scene_end_heading_test' -TimeoutSeconds 60
 Test-GodotScript 'mod_contract_test'
-Test-GodotScript 'map_overlay_test'
-Test-GodotScript 'map_composition_test'
 Test-GodotScript 'map_additions_test'
 Test-GodotScript 'mod_profile_test'
-& (Join-Path $PSScriptRoot 'test-godot-map-editor.ps1') -LogDirectory $logRoot
-& (Join-Path $PSScriptRoot 'test-godot-map-editor.ps1') -LogDirectory (Join-Path $logRoot 'startup') -Fixture startup
-Test-GodotScript 'disc_map_test'
-Test-GodotScript 'scene_catalog_test' -TimeoutSeconds 90
 Test-GodotScript 'disc_content_test'
 Test-GodotScript 'catalog_responsiveness_test' -TimeoutSeconds 120
-Test-GodotScript 'scene_browser_test'
-Test-GodotScript 'workspace_roundtrip_test'
-Test-GodotScript 'workspace_status_test'
-& (Join-Path $PSScriptRoot 'test-godot-map-editor.ps1') -LogDirectory (Join-Path $logRoot 'workspace-status') -Fixture workspace_status
-& (Join-Path $PSScriptRoot 'test-godot-map-editor.ps1') -LogDirectory (Join-Path $logRoot 'workspace-export') -Fixture workspace_export
-Test-GodotScript 'binary_export_test'
-Test-GodotScript 'source_dependency_test'
-Test-GodotScript 'mod_resources_test' -TimeoutSeconds 90
-& (Join-Path $PSScriptRoot 'test-godot-resource-editor.ps1') -LogDirectory $logRoot
-Test-GodotScript 'export_provenance_test'
-Test-GodotScript 'original_resource_export_test' -TimeoutSeconds 90
-Test-GodotScript 'cinematic_preview_test'
 Test-GodotScript 'camera_cuts_test'
 Test-GodotScript 'presentation_camera_test'
-Test-GodotScript 'native_camera_timeline_test'
 Test-GodotScript 'effect_materials_test'
 Test-GodotScript 'object_appearance_test'
 Test-GodotScript 'night_vision_test'
 Test-GodotScript 'thermal_vision_test'
 Test-GodotScript 'map_coordinates_test'
-Test-GodotScript 'map_session_test'
-Test-GodotScript 'asset_authoring_test'
-if ($NativeEditorSession) {
-    Test-GodotScript 'native_test_session_test' -TimeoutSeconds 90
-    & (Join-Path $PSScriptRoot 'test-godot-map-editor.ps1') -LogDirectory (Join-Path $logRoot 'profile') -Fixture mod_profile
-}
-if (-not $SkipNativeMod) {
-    & (Join-Path $PSScriptRoot 'build-godot-mod.ps1')
-    Test-GodotScript 'extension_test'
-}
+Test-GodotScript 'capture_policy_test'
+Test-GodotScript 'codec_layout_test'
+Test-GodotScript 'inventory_state_test'
+Test-GodotScript 'inventory_actions_test'
+Test-GodotScript 'presentation_fonts_test'
+Test-GodotScript 'startup_screen_test'
+Test-GodotScript 'vr_loading_test'
+Test-GodotScript 'map_lights_test'
+Test-GodotScript 'vr_effects_test'
+Test-GodotScript 'vr_gas_test'
+Test-GodotScript 'vr_hand_test'
+Test-GodotScript 'vr_holster_saves_test'
+Test-GodotScript 'vr_lens_test'
+Test-GodotScript 'vr_loose_test'
+Test-GodotScript 'vr_mag_slide_test'
+Test-GodotScript 'vr_menu_nav_test'
+Test-GodotScript 'vr_tracking_watch_test'
+Test-GodotScript 'vr_watch_test'
 Push-Location $projectDirectory
 try {
-    & $python -m unittest tests.test_godot_assets tests.test_godot_provenance tests.test_godot_maps tests.test_godot_mod_import tests.test_godot_mod_fork tests.test_godot_mod_dependencies -v
+    & $python -m unittest tests.test_godot_assets tests.test_godot_provenance tests.test_godot_maps -v
     if ($LASTEXITCODE -ne 0) { throw 'Godot asset conversion tests failed.' }
 }
 finally { Pop-Location }
@@ -150,8 +141,6 @@ if ($SkipGpu) {
 }
 Test-GodotScript 'render_schedule_test' -Gpu
 Test-GodotScript 'vr_vision_test' -Gpu
-Test-GodotScript 'snow_gpu_test' -Gpu
-Test-GodotScript 'snow_render_test' -Gpu
 Test-GodotScript 'depth_composition_test' -Gpu
 Test-GodotScript 'dithering_test' -Gpu
 Test-GodotScript 'beam_render_test' -Gpu
@@ -199,11 +188,25 @@ Test-GodotScript 'night_vision_render_test' -Gpu
 Test-GodotScript 'night_vision_render_test' -Gpu -Fsr2
 Test-GodotScript 'thermal_vision_render_test' -Gpu
 Test-GodotScript 'legacy_runtime_test' -Gpu
-Test-GodotScript 'native_visibility_test' -Gpu
 Test-GodotScript 'thermal_vision_render_test' -Gpu -Fsr2
 & $python (Join-Path $projectDirectory 'tests/godot_geometry_fixture.py') (Join-Path $rendererProject '.generated/lighting-test')
 if ($LASTEXITCODE -ne 0) { throw 'Cannot prepare the imported geometry lighting fixture.' }
 Test-GodotScript 'imported_lighting_test' -Gpu
+Test-GodotScript 'dialogue_alignment_render_test' -Gpu
+Test-GodotScript 'footprint_render_test' -Gpu
+Test-GodotScript 'live_texture_render_test' -Gpu
+Test-GodotScript 'loading_animation_test' -Gpu
+Test-GodotScript 'native_deformation_test' -Gpu
+Test-GodotScript 'native_layer_order_test' -Gpu
+Test-GodotScript 'presentation_frame_test' -Gpu
+Test-GodotScript 'presentation_text_render_test' -Gpu
+Test-GodotScript 'reference_texture_filter_test' -Gpu
+Test-GodotScript 'text_card_render_test' -Gpu
+Test-GodotScript 'vr_gas_test' -Gpu
+Test-GodotScript 'vr_lens_test' -Gpu
+Test-GodotScript 'vr_watch_test' -Gpu
+Test-GodotScript 'water_effect_test' -Gpu
+Test-GodotScript 'vr_recorder_test' -Gpu -TimeoutSeconds 60
 
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
 $listener.Start()

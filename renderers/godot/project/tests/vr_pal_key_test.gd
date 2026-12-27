@@ -4,6 +4,7 @@ extends SceneTree
 ## 2 cold = cyan), read from the native view flags (MGS_VR_VIEW_PAL_HOT 2048 / _COLD 4096), on
 ## every PAL key model, also ones made later.
 
+const Cleanup = preload("res://tests/vr_cleanup.gd")
 const VrItems = preload("res://vr_items.gd")
 const VrRig = preload("res://vr_rig.gd")
 
@@ -15,6 +16,8 @@ func check(condition: bool, message: String) -> void:
 	failures += 1
 
 func _initialize() -> void:
+	# A script error stops run() before quit: end the test as failed instead of hanging.
+	create_timer(20).timeout.connect(quit.bind(1))
 	call_deferred("run")
 
 func shown(model: Node) -> Array:
@@ -62,10 +65,6 @@ func run() -> void:
 	first.free()
 	later.free()
 	# Without setup() its parts never joined the tree: free them with it.
-	var backpack: Node = inventory.backpack
-	for part in [backpack.title, backpack.page_label, backpack.hint, backpack.grid, backpack.cursor, backpack,
-			inventory.beep, inventory.radar_screen, inventory.radar, inventory.ordnance_models]:
-		if is_instance_valid(part) and (part as Node).get_parent() == null: (part as Node).free()
-	inventory.free()
+	Cleanup.free_unready(inventory)
 	print("PASS: vr_pal_key_test" if failures == 0 else "TEST failures=%d" % failures)
 	quit(1 if failures > 0 else 0)

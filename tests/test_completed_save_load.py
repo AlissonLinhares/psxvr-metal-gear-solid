@@ -3,10 +3,16 @@
 import argparse
 import hashlib
 import json
+import os
+import re
+import secrets
 import shutil
+import socket
 import struct
 import subprocess
+import time
 import zlib
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -71,6 +77,68 @@ def build_command(args: argparse.Namespace, output: Path, identity: str) -> list
     return command
 
 
+@contextmanager
+def godot_session(args: argparse.Namespace, output: Path):
+    """The renderer the Godot build needs; without --godot the executable draws by itself."""
+    if args.godot is None:
+        yield None
+        return
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    ready = output / "ready"
+    # Its own profile folders: the renderer never sees the player's saves or settings.
+    environment = {k: v for k, v in os.environ.items() if not k.startswith("MGS_")}
+    for key in ("APPDATA", "LOCALAPPDATA"):
+        environment[key] = str(output / "profile" / key.lower())
+        Path(environment[key]).mkdir(parents=True)
+    environment |= {
+        "MGS_GODOT_PORT": str(port),
+        "MGS_GODOT_SESSION_TOKEN": secrets.token_hex(16),
+        "MGS_GODOT_READY_FILE": str(ready),
+        "MGS_GODOT_SCENE_VIEW": "1" if args.assets else "0",
+        "MGS_GODOT_ASSETS": str(args.assets or ""),
+        "MGS_PRESENTATION_MINOR": "35",
+    }
+    project = Path(__file__).resolve().parents[1] / "renderers/godot/project"
+    hidden = subprocess.STARTUPINFO(
+        dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=subprocess.SW_HIDE
+    )
+    with (output / "godot.log").open("w", encoding="utf-8") as log:
+        renderer = subprocess.Popen(
+            [
+                str(args.godot),
+                "--path",
+                str(project),
+                "--script",
+                "res://tests/completed_load_player.gd",
+            ],
+            env=environment,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            startupinfo=hidden,
+        )
+        try:
+            deadline = time.monotonic() + 60
+            while not ready.exists():
+                if renderer.poll() is not None or time.monotonic() > deadline:
+                    raise AssertionError("Godot renderer did not start; see godot.log")
+                time.sleep(0.1)
+            yield environment
+            if renderer.wait(timeout=10) != 0:
+                raise AssertionError("Godot renderer did not exit normally")
+        finally:
+            if renderer.poll() is None:
+                subprocess.run(
+                    ["taskkill", "/T", "/F", "/PID", str(renderer.pid)],
+                    capture_output=True,
+                )
+    text = (output / "godot.log").read_text(encoding="utf-8", errors="replace")
+    errors = re.findall(r"^(?:SCRIPT ERROR:|ERROR:|WARNING:.*leaked).*", text, re.M)
+    if errors:
+        raise AssertionError(f"Godot renderer reported errors: {errors[:3]}")
+
+
 def verify_transcript(transcript: str, info: dict) -> None:
     stages = [
         line.split("stage=", 1)[1]
@@ -108,10 +176,14 @@ def run(args: argparse.Namespace) -> None:
         json.dumps(info, indent=2) + "\n", encoding="utf-8"
     )
     try:
-        with (output / "load.log").open("w", encoding="utf-8") as log:
+        with (
+            godot_session(args, output) as environment,
+            (output / "load.log").open("w", encoding="utf-8") as log,
+        ):
             subprocess.run(
                 command,
                 cwd=runtime,
+                env=environment,
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 check=True,
@@ -142,8 +214,14 @@ def main() -> None:
         type=Path,
         help="Optional x86 CDB: uncap rendering; no game-state writes",
     )
+    parser.add_argument(
+        "--godot", type=Path, help="Godot executable; needed by the Godot build"
+    )
+    parser.add_argument(
+        "--assets", type=Path, help="Prepared Godot content: also draw the 3D scene"
+    )
     args = parser.parse_args()
-    for key in ("exe", "disc", "save", "debugger"):
+    for key in ("exe", "disc", "save", "debugger", "godot", "assets"):
         value = getattr(args, key)
         if value is not None:
             setattr(args, key, value.resolve(strict=True))
