@@ -54,7 +54,8 @@ enum {
     MGS_VR_VIEW_TORTURE_SCENE = 1024u, /* anywhere in the torture scene (cinema too): no hands */
     MGS_VR_VIEW_PAL_HOT = 2048u,   /* the PAL key's shape (GM_ShapeKeyState, menu/item.c): hot ... */
     MGS_VR_VIEW_PAL_COLD = 4096u,  /* ... or cold; neither = normal. The VR card follows it. */
-    MGS_VR_VIEW_BOSS = 8192u       /* a boss that Snake can grab (Ninja, Liquid) is here: a grab throws, never chokes */
+    MGS_VR_VIEW_BOSS = 8192u,      /* a boss that Snake can grab (Ninja, Liquid) is here: a grab throws, never chokes */
+    MGS_VR_VIEW_C4_SET = 16384u    /* C4 is set somewhere and has not gone off: its remote is still of use */
 };
 /* PAL key shape in the view flags: (flags >> MGS_VR_VIEW_PAL_SHIFT) & 3 = SHAPE_STATE_* (0 normal, 1 hot, 2 cold). */
 #define MGS_VR_VIEW_PAL_SHIFT 11

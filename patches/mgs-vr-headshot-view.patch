@@ -1,0 +1,96 @@
+diff --git a/source/game/g_extern.h b/source/game/g_extern.h
+--- a/source/game/g_extern.h
++++ b/source/game/g_extern.h
+@@ -201,6 +201,7 @@ void    GM_SetC4Target(TARGET *target, MATRIX *body) ;
+ void    GM_SetHeadTarget(TARGET *target, MATRIX *head);
+ void    GM_SetHeadshotBullet(TARGET *bullet, const int *from, const int *to);
+ int     GM_HeadshotOnlineCheck(SVECTOR *from, SVECTOR *to, int map, SVECTOR *hit, int struck);
++int     GM_HeadshotBoxes(int (*corners)[24], int max); /* the heads those checks see, to look at */
+ #endif
+ int     GM_OnlineTargetCheck(SVECTOR *from, SVECTOR *to, int map, SVECTOR *hit, int side);
+ int     GM_OnlineTargetCheckAny(SVECTOR *from, SVECTOR *to, int map, SVECTOR *hit);
+diff --git a/source/game/target.c b/source/game/target.c
+--- a/source/game/target.c
++++ b/source/game/target.c
+@@ -84,25 +84,33 @@ void GM_SetHeadTarget(TARGET *target, MATRIX *head)
+         GM_TargetHeads[slot] = head;
+ }
+ 
+-/* Whether the segment goes through the head of iter: the box of his head model. */
+-static int SegmentHitsHead(TARGET *iter, const int *from, const int *to, double *at)
++/* The head of iter as a shot sees it now: the box of his head model and where the part is. */
++static DG_OBJ *HeadBox(TARGET *iter, int pos[3], int lo[3], int hi[3])
+ {
+     unsigned slot = (unsigned)(iter - GM_TargetDatas);
+     DG_OBJ  *head;
+     DG_MDL  *model;
+-    int      pos[3], lo[3], hi[3];
+ 
+     if (slot >= TARGET_MAX || !GM_TargetHeads[slot])
+-        return 0;
++        return NULL;
+     /* The registered matrix is the world matrix of objs[6], the first member of its DG_OBJ. */
+     head = (DG_OBJ *)GM_TargetHeads[slot];
+     model = head->model;
+     if (!model)
+-        return 0;
++        return NULL;
+     pos[0] = head->world.t[0]; pos[1] = head->world.t[1]; pos[2] = head->world.t[2];
+     lo[0] = model->lx; lo[1] = model->ly; lo[2] = model->lz;
+     hi[0] = model->ux; hi[1] = model->uy; hi[2] = model->uz;
+-    return MgsHeadshotSegmentHitsBox(from, to, head->world.m, pos, lo, hi, at);
++    return head;
++}
++
++/* Whether the segment goes through the head of iter. */
++static int SegmentHitsHead(TARGET *iter, const int *from, const int *to, double *at)
++{
++    int     pos[3], lo[3], hi[3];
++    DG_OBJ *head = HeadBox(iter, pos, lo, hi);
++
++    return head && MgsHeadshotSegmentHitsBox(from, to, head->world.m, pos, lo, hi, at);
+ }
+ 
+ /*
+@@ -256,6 +264,31 @@ int GM_NativeSolidBodies(int (*out)[2], int max, int floor, int low)
+ #endif
+ 
+ #ifdef MGS_NATIVE
++/* Whether a player's bullet on `map` looks for the head of iter. */
++static int HeadCanBeHit(TARGET *iter, int map)
++{
++    return iter->side == ENEMY_SIDE &&
++           (iter->class & (TARGET_POWER | TARGET_SEEK)) == (TARGET_POWER | TARGET_SEEK) && MapConflict(iter->map, map);
++}
++
++/*
++ * Debugging picture (vr_head_boxes.gd): the 8 corners of every head box a bullet of the player
++ * would be tested against now. Returns how many; none with the option off.
++ */
++int GM_HeadshotBoxes(int (*corners)[24], int max)
++{
++    TARGET *iter = GM_TargetDatas;
++    DG_OBJ *head;
++    int     pos[3], lo[3], hi[3], i, count = 0;
++
++    if (!MgsModern(MGS_MODERN_HEADSHOT))
++        return 0;
++    for (i = GM_TargetCount; i > 0 && count < max; iter++, i--)
++        if (HeadCanBeHit(iter, GM_PlayerMap) && (head = HeadBox(iter, pos, lo, hi)) != NULL)
++            MgsHeadshotCorners(head->world.m, pos, lo, hi, corners[count++]);
++    return count;
++}
++
+ /*
+  * Modern VR head shot: a guard's body box (0.6 m wide, upright on his feet) does not hold his
+  * head when he leans, runs or looks around a corner, and a bullet only stops at the box. For
+@@ -288,8 +321,7 @@ int GM_HeadshotOnlineCheck(SVECTOR *from, SVECTOR *to, int map, SVECTOR *hit, in
+     }
+     for (i = GM_TargetCount; i > 0; iter++, i--)
+     {
+-        if (iter->side != ENEMY_SIDE || (iter->class & (TARGET_POWER | TARGET_SEEK)) != (TARGET_POWER | TARGET_SEEK) ||
+-            !MapConflict(iter->map, map) || !SegmentHitsHead(iter, a, b, &at) || at >= body ||
++        if (!HeadCanBeHit(iter, map) || !SegmentHitsHead(iter, a, b, &at) || at >= body ||
+             (GM_HeadshotOutside && at >= best))
+             continue;
+         best = at;

@@ -11,6 +11,31 @@ SVECTOR DG_ZeroVector;
 DG_CHANL DG_Chanls[3];
 int GV_Time;
 short linkvarbuf[96];
+int GV_PauseLevel;
+int GM_GameStatus;
+int GM_PlayerStatus;
+int GM_AlertMode;
+int psycho_chair_state, psycho_statue_state, psycho_pot_state;
+int psycho_ox_state, psycho_picture_state, psycho_book_state;
+static int sounds;
+static int destroyed;
+/* What the pause routine reaches in the rest of the actor. */
+void s07b_800CAD54(PsychoWork *work, int value) {}
+void s07b_800CB224(PsychoWork *work) {}
+void s07b_800CBD4C(PsychoWork *work) {}
+void s07b_800CF130(PsychoWork *work, int time) {}
+void s07b_800CB9E8(PsychoWork *work, int value)
+{
+    work->destination.vx = 1234;
+    work->destination.vz = -567;
+}
+#undef GM_SetSound
+#undef GM_ConfigObjectAction
+#undef GV_DestroyOtherActor
+#define GM_SetSound(code, mode) (++sounds)
+#define GM_ConfigObjectAction(object, value, frame, interp) ((object)->action = (value))
+#define GV_DestroyOtherActor(actor) (++destroyed)
+void s07b_800CC174(PsychoWork *work, int time);
 #include "mantis_helpers.inc"
 #include "mantis_memory.inc"
 
@@ -146,6 +171,49 @@ static void TestHideoChannel(void)
     }
 }
 
+/* The "HIDEO" screen must not come back: it paused the game for 256, then 128 ticks. */
+static void TestNoHideoPause(void)
+{
+    PsychoWork work = {0};
+    TARGET target = {0};
+    DG_OBJS objects = {0};
+    GV_ACT effect;
+    OT_TYPE tables[3][2] = {0};
+    for (int channel = 0; channel < 3; ++channel)
+        for (int bank = 0; bank < 2; ++bank)
+            DG_Chanls[channel].ot[bank] = &tables[channel][bank];
+    work.target = &target;
+    work.body.objs = &objects;
+    GV_PauseLevel = GM_GameStatus = GM_PlayerStatus = 0;
+    for (int round = 0; round < 2; ++round) {
+        int time = 0;
+        sounds = destroyed = 0;
+        work.effect = &effect;
+        work.field_854 = s07b_800CED04;
+        work.body.is_end = 0;
+        s07b_800CED04(&work, time++);
+        assert(work.field_854 == s07b_800CED04);
+        work.body.is_end = 1;
+        while (work.field_854 == s07b_800CED04 && time < 4) {
+            s07b_800CED04(&work, time++);
+            assert(GV_PauseLevel == 0);
+            assert(!(GM_GameStatus & 0x10000000));
+            assert(!(GM_PlayerStatus & 0x4000000));
+        }
+        assert(work.field_854 == s07b_800CF130);
+        assert(work.field_a58 == round + 1);
+        assert(work.control.mov.vx == 1234 && work.control.mov.vz == -567);
+        assert(work.field_A64 == 0 && work.field_A66 == 0);
+        assert(!(work.flags_850 & 0x80));
+        assert(!(GM_GameStatus & 0x100A2000));
+        assert(sounds == 0 && destroyed == 1 && work.effect == NULL);
+        assert(psycho_chair_state == -1 && psycho_book_state == -1);
+    }
+    for (int channel = 0; channel < 3; ++channel)
+        for (int bank = 0; bank < 2; ++bank)
+            assert(!getaddr(&tables[channel][bank]));
+}
+
 static void TestMemoryProfile(void)
 {
     MEMCARD first, repeat, other;
@@ -187,6 +255,7 @@ int main(void)
         VerifyFixture(&helper_fixtures[i]);
     puts("58 original MIPS Meryl/Mantis movement, trap, damage and immunity cases match.");
     TestHideoChannel();
+    TestNoHideoPause();
     TestMemoryProfile();
     return 0;
 }

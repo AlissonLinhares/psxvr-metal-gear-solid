@@ -165,6 +165,9 @@ static void TestLethalRule(void)
     assert(!MgsHeadshotLethal(1, 0, 1, 1));
     assert(!MgsHeadshotLethal(1, 1, 0, 1));
     assert(!MgsHeadshotLethal(1, 1, 1, 0));
+    /* Ten pictures sent, two unanswered: the eighth was just taken, the seventh was on view. */
+    assert(MgsHeadshotSeenPicture(10, 2) == 7);
+    assert(MgsHeadshotSeenPicture(1, 0) == 0 && MgsHeadshotSeenPicture(0, 0) == 0 && MgsHeadshotSeenPicture(3, 5) == 0);
 }
 
 static void TestTargets(void)

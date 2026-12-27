@@ -1,0 +1,213 @@
+diff --git a/source/game/g_extern.h b/source/game/g_extern.h
+--- a/source/game/g_extern.h
++++ b/source/game/g_extern.h
+@@ -202,6 +202,11 @@ void    GM_SetHeadTarget(TARGET *target, MATRIX *head);
+ void    GM_SetHeadshotBullet(TARGET *bullet, const int *from, const int *to);
+ int     GM_HeadshotOnlineCheck(SVECTOR *from, SVECTOR *to, int map, SVECTOR *hit, int struck);
+ int     GM_HeadshotBoxes(int (*corners)[24], int max); /* the heads those checks see, to look at */
++/* The heads as a picture sent to the headset showed them (see game/target.c). */
++void    GM_RememberHeads(int picture);
++void    GM_SetSeenHeads(int picture);
++int     GM_SeenHeads(void);
++void    GM_SetHeadshotPicture(int picture);
+ #endif
+ int     GM_OnlineTargetCheck(SVECTOR *from, SVECTOR *to, int map, SVECTOR *hit, int side);
+ int     GM_OnlineTargetCheckAny(SVECTOR *from, SVECTOR *to, int map, SVECTOR *hit);
+diff --git a/source/game/target.c b/source/game/target.c
+--- a/source/game/target.c
++++ b/source/game/target.c
+@@ -76,12 +76,85 @@ static TARGET *GM_HeadshotBullet;
+ static int     GM_HeadshotFrom[3], GM_HeadshotTo[3];
+ static TARGET *GM_HeadshotOutside; /* guard hit in the head outside his body box */
+ 
++/*
++ * The heads as the last pictures sent to the headset showed them. The player aims at a picture and
++ * his shot is resolved a few frames later: a guard walking across has moved 10 cm or more by then,
++ * and a shot aimed at his head met only his body (Alisson 2026-12-26). Each player bullet keeps the
++ * picture it was aimed at (GM_SeenHeads), and looks for the heads where that picture had them.
++ * Deep enough for the reply and the whole flight (20 frames).
++ */
++#define HEAD_PICTURES 32
++static struct
++{
++    int    picture; /* 0: none */
++    char   known[ TARGET_MAX ];
++    MATRIX heads[ TARGET_MAX ];
++} GM_HeadPictures[ HEAD_PICTURES ];
++static int GM_HeadsSeen;       /* the picture in front of the player */
++static int GM_HeadshotPicture; /* the one the bullet being resolved was aimed at; 0: now */
++
++static void ForgetHeads(unsigned slot)
++{
++    int i;
++
++    for (i = 0; i < HEAD_PICTURES; i++)
++        GM_HeadPictures[i].known[slot] = 0;
++}
++
++/* The heads of now go into picture number `picture` (1, 2, 3...), sent to the headset. */
++void GM_RememberHeads(int picture)
++{
++    int i, at = picture % HEAD_PICTURES;
++
++    if (picture <= 0 || !MgsModern(MGS_MODERN_HEADSHOT))
++        return;
++    GM_HeadPictures[at].picture = picture;
++    for (i = 0; i < TARGET_MAX; i++)
++    {
++        GM_HeadPictures[at].known[i] = GM_TargetHeads[i] != NULL;
++        if (GM_TargetHeads[i])
++            GM_HeadPictures[at].heads[i] = *GM_TargetHeads[i];
++    }
++}
++
++/* The picture the player saw when he last answered, and what a bullet he fires now keeps of it. */
++void GM_SetSeenHeads(int picture)
++{
++    GM_HeadsSeen = picture;
++}
++
++int GM_SeenHeads(void)
++{
++    return MgsModern(MGS_MODERN_HEADSHOT) ? GM_HeadsSeen : 0;
++}
++
++/* Before the head checks of a bullet: the picture it was aimed at (0: the heads of now). */
++void GM_SetHeadshotPicture(int picture)
++{
++    GM_HeadshotPicture = picture;
++}
++
++/* The head of iter in that picture; NULL when it is not (or no longer) known. */
++static MATRIX *SeenHead(TARGET *iter)
++{
++    int slot = iter - GM_TargetDatas, at = GM_HeadshotPicture % HEAD_PICTURES;
++
++    if (GM_HeadshotPicture <= 0 || GM_HeadPictures[at].picture != GM_HeadshotPicture ||
++        !GM_HeadPictures[at].known[slot])
++        return NULL;
++    return &GM_HeadPictures[at].heads[slot];
++}
++
+ void GM_SetHeadTarget(TARGET *target, MATRIX *head)
+ {
+     unsigned slot = (unsigned)(target - GM_TargetDatas);
+ 
+     if (slot < TARGET_MAX)
++    {
++        if (GM_TargetHeads[slot] != head)
++            ForgetHeads(slot); /* another guard in this slot */
+         GM_TargetHeads[slot] = head;
++    }
+ }
+ 
+ /* The head of iter as a shot sees it now: the box of his head model and where the part is. */
+@@ -109,8 +182,15 @@ static int SegmentHitsHead(TARGET *iter, const int *from, const int *to, double
+ {
+     int     pos[3], lo[3], hi[3];
+     DG_OBJ *head = HeadBox(iter, pos, lo, hi);
++    MATRIX *world;
+ 
+-    return head && MgsHeadshotSegmentHitsBox(from, to, head->world.m, pos, lo, hi, at);
++    if (!head)
++        return 0;
++    world = SeenHead(iter);
++    if (!world)
++        world = &head->world;
++    pos[0] = world->t[0]; pos[1] = world->t[1]; pos[2] = world->t[2];
++    return MgsHeadshotSegmentHitsBox(from, to, world->m, pos, lo, hi, at);
+ }
+ 
+ /*
+@@ -346,6 +426,9 @@ void GM_InitTargetSystem(void)
+ 
+         for (i = 0; i < TARGET_MAX; i++)
+             GM_TargetHeads[i] = NULL;
++        for (i = 0; i < HEAD_PICTURES; i++)
++            GM_HeadPictures[i].picture = 0;
++        GM_HeadshotPicture = 0;
+         GM_HeadshotBullet = NULL;
+         GM_HeadshotOutside = NULL;
+     }
+diff --git a/source/okajima/bullet.c b/source/okajima/bullet.c
+--- a/source/okajima/bullet.c
++++ b/source/okajima/bullet.c
+@@ -54,6 +54,9 @@ typedef struct _Work
+     int      seg_flag;
+     int      hittest;
+     int      seg_atr;
++#ifdef MGS_NATIVE
++    int      picture; /* the headset picture the player aimed at (Modern VR head shot) */
++#endif
+ } Work;
+ 
+ /*---------------------------------------------------------------------------*/
+@@ -418,6 +421,7 @@ static void Act(Work *work)
+     }
+ 
+ #ifdef MGS_NATIVE
++    GM_SetHeadshotPicture(work->picture);
+     end = vec;
+     struck = GM_OnlineTargetCheck(&work->pos, &vec, map->index, &vec, work->side);
+     /* Modern VR head shot: a head outside its guard's body box stops the player's bullet. */
+@@ -813,6 +817,9 @@ void *NewBullet(MATRIX *world, int side, int color, int type)
+     if ( work )
+     {
+         GV_SetNamedActor(&work->actor, Act, Die, "bullet.c");
++#ifdef MGS_NATIVE
++        work->picture = side == PLAYER_SIDE ? GM_SeenHeads() : 0;
++#endif
+ 
+         setVector(&vec, world->m[0][0], world->m[1][0], world->m[2][0]);
+         work->scale = GV_VecLen3(&vec);
+@@ -886,6 +893,9 @@ void *NewBulletEx(int flag, MATRIX *world, int side, int color, int type, int si
+     }
+ 
+     GV_SetNamedActor(&work->actor, Act, Die, "bullet.c");
++#ifdef MGS_NATIVE
++    work->picture = side == PLAYER_SIDE ? GM_SeenHeads() : 0;
++#endif
+ 
+     work->flag = flag;
+     work->size = size / 2;
+diff --git a/source/overlays/s19b/takabe/jeep/jbullet.c b/source/overlays/s19b/takabe/jeep/jbullet.c
+--- a/source/overlays/s19b/takabe/jeep/jbullet.c
++++ b/source/overlays/s19b/takabe/jeep/jbullet.c
+@@ -35,6 +35,9 @@ typedef struct _Work
+     int         hit_type;
+     int         hit_test;
+     int         hit_flag;
++#ifdef MGS_NATIVE
++    int         picture; /* the headset picture the player aimed at (Modern VR head shot) */
++#endif
+ } Work;
+ 
+ static SVECTOR s19b_dword_800C3380[4] =
+@@ -293,6 +296,7 @@ static void Act(Work *work)
+     }
+ 
+ #ifdef MGS_NATIVE
++    GM_SetHeadshotPicture(work->picture);
+     end = pos;
+     struck = GM_OnlineTargetCheck(&work->pos, &pos, map->index, &pos, work->side);
+     /* Modern VR head shot, as for the ordinary bullet (okajima/bullet.c Act). */
+@@ -461,6 +465,9 @@ void *NewJeepBullet(MATRIX *world, int side, int mode, int mode2)
+     if (work != NULL)
+     {
+         GV_SetNamedActor(work, Act, Die, "jbullet.c");
++#ifdef MGS_NATIVE
++        work->picture = side == PLAYER_SIDE ? GM_SeenHeads() : 0;
++#endif
+ 
+         vec.vx = world->m[0][0];
+         vec.vy = world->m[1][0];
+@@ -512,6 +519,9 @@ void *NewJeepBullet2(MATRIX *world, int side, int mode, int mode2)
+     if (work != NULL)
+     {
+         GV_SetNamedActor(work, Act, Die, "jbullet.c");
++#ifdef MGS_NATIVE
++        work->picture = side == PLAYER_SIDE ? GM_SeenHeads() : 0;
++#endif
+ 
+         vec.vx = world->m[0][0];
+         vec.vy = world->m[1][0];

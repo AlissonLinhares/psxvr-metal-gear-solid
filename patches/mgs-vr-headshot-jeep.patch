@@ -1,0 +1,62 @@
+diff --git a/source/overlays/s19b/takabe/jeep/jbullet.c b/source/overlays/s19b/takabe/jeep/jbullet.c
+--- a/source/overlays/s19b/takabe/jeep/jbullet.c
++++ b/source/overlays/s19b/takabe/jeep/jbullet.c
+@@ -274,6 +274,10 @@ static void Act(Work *work)
+     MATRIX  inv;
+     SVECTOR pos;
+     MAP    *map;
++#ifdef MGS_NATIVE
++    SVECTOR end;
++    int     struck;
++#endif
+ 
+     GM_CurrentMap = work->map;
+     map = GM_GetMap(work->map);
+@@ -288,10 +292,34 @@ static void Act(Work *work)
+         GV_AddVec3(&work->pos, &work->step, &pos);
+     }
+ 
++#ifdef MGS_NATIVE
++    end = pos;
++    struck = GM_OnlineTargetCheck(&work->pos, &pos, map->index, &pos, work->side);
++    /* Modern VR head shot, as for the ordinary bullet (okajima/bullet.c Act). */
++    if (work->side == PLAYER_SIDE && GM_HeadshotOnlineCheck(&work->pos, &end, map->index, &pos, struck))
++    {
++        struck = 1;
++    }
++    if (struck)
++#else
+     if (GM_OnlineTargetCheck(&work->pos, &pos, map->index, &pos, work->side))
++#endif
+     {
+         GM_MoveTarget(&work->target, &pos);
++#ifdef MGS_NATIVE
++        {
++            int from[3] = { work->pos.vx, work->pos.vy, work->pos.vz }, to[3];
++
++            to[0] = work->hit ? work->hit_point.vx : from[0] + work->step.vx * 4;
++            to[1] = work->hit ? work->hit_point.vy : from[1] + work->step.vy * 4;
++            to[2] = work->hit ? work->hit_point.vz : from[2] + work->step.vz * 4;
++            GM_SetHeadshotBullet(work->side == PLAYER_SIDE ? &work->target : NULL, from, to);
++        }
++#endif
+         GM_PowerTarget(&work->target);
++#ifdef MGS_NATIVE
++        GM_SetHeadshotBullet(NULL, NULL, NULL);
++#endif
+         GV_DestroyActor(work);
+         return;
+     }
+diff --git a/source/overlays/s19b/takabe/jeep_emy/jeep_emy.c b/source/overlays/s19b/takabe/jeep_emy/jeep_emy.c
+--- a/source/overlays/s19b/takabe/jeep_emy/jeep_emy.c
++++ b/source/overlays/s19b/takabe/jeep_emy/jeep_emy.c
+@@ -454,6 +454,9 @@ void s19b_jbullet_800C5278(Work *work)
+ 
+     GM_SetTarget(trg, (TARGET_POWER | TARGET_SEEK), ENEMY_SIDE, &s19b_dword_800C32F0);
+     GM_SetPowerTarget(trg, POWER_DECREASE, -1, life, 7, &s19b_dword_800C32F8);
++#ifdef MGS_NATIVE
++    GM_SetHeadTarget(trg, &work->body.objs->objs[6].world); /* Modern VR head shot */
++#endif
+ 
+     trg = work->target2;
+     GM_SetTarget(trg, (TARGET_POWER | TARGET_SEEK), ENEMY_SIDE, &s19b_dword_800C32F0);

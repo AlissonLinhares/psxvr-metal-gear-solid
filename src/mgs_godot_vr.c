@@ -5,6 +5,7 @@
 #include "mgs_bonus_items.h"
 #include "mgs_vr_m60.h"
 #include "mgs_vr_ride.h"
+#include "mgs_vr_headshot.h"
 #include "mgs_game_options.h"
 #include "transport.h"
 #include "game/game.h"
@@ -15,6 +16,11 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+
+/* target.c: g_extern.h only declares them under MGS_NATIVE, which this target does not set. */
+extern int GM_HeadshotBoxes(int (*corners)[24], int max);
+extern void GM_RememberHeads(int picture);
+extern void GM_SetSeenHeads(int picture);
 
 /*
  * Wire layout (protocol command MGS_GODOT_VR):
@@ -35,7 +41,8 @@
  *                   escape jeep (mgs_vr_ride.h): 1 = eye, facing and body are the seat's, and how far
  *                   the world went past the jeep this frame (3),
  *                   Stinger lock: half the side of the game's square (0 = no lock), target centre (3),
- *                   gas over the view: colour at the middle (rgb | 1 << 24, 0 = none) and at the rim
+ *                   gas over the view: colour at the middle (rgb | 1 << 24, 0 = none) and at the rim,
+ *                   head shot boxes (debugging picture): count, then 16 x 8 corners (3)
  *   Godot -> native: schema, pose flags, head forward (3), move reference (2), stick (2),
  *                   room-scale body shift (2), right-hand aim (3) and muzzle (3), grab facing (2), punch fist (3),
  *                   requests: weapon, item, use item, magazine count (-2 = none),
@@ -45,6 +52,8 @@
  *                   fired, its barrel direction (3) and muzzle (3)
  * Both directions use native world axes; Godot converts to and from its own space.
  */
+#define HEAD_BOXES 16
+
 typedef struct {
     uint32_t schema, flags;
     int32_t eye[3];
@@ -80,6 +89,8 @@ typedef struct {
     int32_t lock;                     /* Stinger: half side of the locked target's square; 0 = no lock */
     int32_t lock_at[3];               /* its centre */
     uint32_t gas[2];                  /* MgsVrGetGas: middle colour | 1 << 24, rim colour; 0 = none */
+    int32_t head_count;               /* head shot boxes (GM_HeadshotBoxes), drawn by vr_head_boxes.gd */
+    int32_t heads[HEAD_BOXES][24];
 } VrState;
 
 /* The line from Snake to the headset crosses a wall, a floor or a closed door. */
@@ -112,7 +123,7 @@ typedef struct {
 } VrReply;
 
 /* The reply fills the transport's whole deferred result buffer (MGS_GODOT_REPLY_WORDS). */
-_Static_assert(sizeof(MgsVrLabel) == 44 && sizeof(VrState) == 696 && sizeof(VrReply) == 180 &&
+_Static_assert(sizeof(MgsVrLabel) == 44 && sizeof(VrState) == 2236 && sizeof(VrReply) == 180 &&
                    sizeof(VrReply) == MGS_GODOT_REPLY_WORDS * sizeof(uint32_t),
                "VR wire layout");
 /* vr_wall_blackout.gd reads the head-against-map result at bytes 624..647. */
@@ -123,6 +134,8 @@ _Static_assert(offsetof(VrState, ride) == 656 && offsetof(VrState, ride_scroll) 
 _Static_assert(offsetof(VrState, lock) == 672 && offsetof(VrState, lock_at) == 676, "VR lock offset");
 /* vr_overlays.gd reads the gas at bytes 688..695. */
 _Static_assert(offsetof(VrState, gas) == 688, "VR gas offset");
+/* vr_head_boxes.gd reads the head shot boxes from byte 696 on. */
+_Static_assert(offsetof(VrState, head_count) == 696 && offsetof(VrState, heads) == 700, "VR head box offset");
 /* vr_rig.gd reads the stage fog at byte 588. */
 _Static_assert(offsetof(VrState, fog) == 588, "VR fog offset");
 /* vr_rig.gd reads the scrolling wall textures at bytes 592..623. */
@@ -130,6 +143,8 @@ _Static_assert(offsetof(VrState, tex_scroll) == 592 && MGS_VR_TEX_SCROLLS == 8, 
 
 /* Scene captures can repeat before the next exchange (loading); keep one request in flight. */
 static int pending;
+/* Pictures sent so far, for the head shots (GM_RememberHeads). */
+static int pictures;
 
 static void ReceivePose(const void *data)
 {
@@ -138,6 +153,7 @@ static void ReceivePose(const void *data)
 
     if (pending > 0)
         --pending;
+    GM_SetSeenHeads(MgsHeadshotSeenPicture(pictures, pending));
     memcpy(&reply, data, sizeof(reply));
     if (reply.schema != 1)
     {
@@ -300,6 +316,7 @@ void MgsGodotPublishVr(void)
     if (pending >= (MgsGodotFramePipelining() ? 6 : 1))
         return;
     ++pending;
+    ++pictures;
     int body[3];
 
     MgsVrGetView(&flags, state.eye, state.facing);
@@ -385,6 +402,12 @@ void MgsGodotPublishVr(void)
         flags |= MGS_VR_VIEW_TORTURE_SCENE;
     if (MgsVrBoss())
         flags |= MGS_VR_VIEW_BOSS;
+    {
+        extern int bakudan_count_8009F42C; /* charges set (bullet/bakudan.c) */
+
+        if (bakudan_count_8009F42C > 0)
+            flags |= MGS_VR_VIEW_C4_SET;
+    }
     /* The M60 in the hands (all weapons, the M60T1 box or the escape jeep: mgs_vr_m60.h). */
     flags |= MgsVrM60ViewFlags(GV_Time);
     /* The PAL key's shape exactly as the game keeps it (menu/item.c: warms and cools with the
@@ -400,7 +423,12 @@ void MgsGodotPublishVr(void)
         state.second_ammo = ammo;
     }
     if (flags & MGS_VR_VIEW_GAMEPLAY)
+    {
         state.lock = StingerLock(state.lock_at);
+        /* After this frame's poses: the same matrices the scene is captured with just below. */
+        state.head_count = GM_HeadshotBoxes(state.heads, HEAD_BOXES);
+        GM_RememberHeads(pictures);
+    }
     state.flags = flags;
     MgsGodotRequest(MGS_GODOT_VR, &state, sizeof(state), sizeof(VrReply), ReceivePose);
 }

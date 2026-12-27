@@ -1,0 +1,63 @@
+diff --git a/source/overlays/s07b/chara/psyco/psyco.c b/source/overlays/s07b/chara/psyco/psyco.c
+--- a/source/overlays/s07b/chara/psyco/psyco.c
++++ b/source/overlays/s07b/chara/psyco/psyco.c
+@@ -2389,12 +2389,17 @@
+   {
+     if ( work->field_A64 == 1 )
+     {
++#ifdef MGS_NATIVE
++      /* No "HIDEO" screen: it froze the whole game for 256 (then 128) ticks. */
++      v11 = 1;
++#else
+       v10 = work->field_A66;
+       GM_PlayerStatus |= 0x4000000u;
+       s07b_800CC174(work, v10);
+       v11 = 128;
+       if ( work->field_a58 == 0 )
+         v11 = 256;
++#endif
+       if ( work->field_A66 == 0 )
+         s07b_800CC6CC();
+       v12 = work->field_A66 + 1;
+@@ -2414,7 +2419,9 @@
+         GM_GameStatus &= 0xEFF5DFFF;
+         work->flags_850 = v15;
+         v16 = objs->flag | 0x80;
++#ifndef MGS_NATIVE
+         GV_PauseLevel &= ~4u;
++#endif
+         objs->flag = v16;
+         work->field_854 = s07b_800CF130;
+         work->field_858 = 0;
+@@ -2422,7 +2429,9 @@
+         work->field_A64 = 0;
+         work->control.turn.vz = 0;
+         work->control.turn.vx = 0;
++#ifndef MGS_NATIVE
+         GM_SetSound(33554179, 0);
++#endif
+         v17 = GM_PlayerStatus & 0xFBFFFFFF;
+         work->flags_850 &= ~0x80u;
+         GM_PlayerStatus = v17;
+@@ -2438,16 +2447,18 @@
+     vz = work->destination.vz;
+     work->field_a60 = 1;
+     work->field_A64 = 1;
++    work->control.mov.vx = vx;
++    work->control.mov.vz = vz;
++#ifndef MGS_NATIVE
+     GM_AlertMode = 10;
+     v6 = GM_GameStatus;
+-    work->control.mov.vx = vx;
+     v7 = GV_PauseLevel;
+-    work->control.mov.vz = vz;
+     GM_GameStatus = v6 | 0x100A2000;
+     GV_PauseLevel = v7 | 4;
+     GM_SetSound(33554182, 0);
++    work->flags_850 |= 0x80u;
++#endif
+     effect = work->effect;
+-    work->flags_850 |= 0x80u;
+     if ( effect != NULL )
+       GV_DestroyOtherActor(effect);
+     v9 = GM_GameStatus;

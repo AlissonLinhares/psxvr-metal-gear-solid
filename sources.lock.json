@@ -242,7 +242,11 @@
         "patches/mgs-vr-gas.patch",
         "patches/mgs-vr-guard-return.patch",
         "patches/mgs-vr-ammo-count.patch",
-        "patches/mgs-vr-cinema-blind.patch"
+        "patches/mgs-vr-cinema-blind.patch",
+        "patches/mgs-vr-headshot-view.patch",
+        "patches/mgs-mantis-no-hideo-pause.patch",
+        "patches/mgs-vr-headshot-jeep.patch",
+        "patches/mgs-vr-headshot-seen.patch"
       ]
     },
     {

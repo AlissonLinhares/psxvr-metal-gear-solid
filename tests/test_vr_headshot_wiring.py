@@ -72,11 +72,63 @@ for name, count in GUARDS.items():
 for name in NOT_ENEMIES:
     check("GM_SetHeadTarget" not in read(VENDOR / name), f"{name} must not register a head (not an enemy)")
 
+# Alisson 2026-12-26: the guards of the escape by jeep need the head shot too. They have their own
+# actor, and the gunner's rounds are the stage's own bullet.
+JEEP_PATCH = "patches/mgs-vr-headshot-jeep.patch"
+JEEP = "overlays/s19b/takabe/"
+emy = compact(read(VENDOR / JEEP / "jeep_emy/jeep_emy.c"))
+check("life,7,&s19b_dword_800C32F8);#ifdefMGS_NATIVEGM_SetHeadTarget(trg,&work->body.objs->objs[6].world);" in emy,
+      "jeep_emy.c: the target that holds the guard's life has no head")
+jeep_bullet = compact(read(VENDOR / JEEP / "jeep/jbullet.c"))
+check("work->side==PLAYER_SIDE&&GM_HeadshotOnlineCheck(&work->pos,&end,map->index,&pos,struck)" in jeep_bullet and
+      re.search(r"GM_SetHeadshotBullet\(work->side==PLAYER_SIDE\?&work->target:NULL,from,to\);\}"
+                r"#endif\s*GM_PowerTarget\(&work->target\);#ifdefMGS_NATIVEGM_SetHeadshotBullet\(NULL,NULL,NULL\);",
+                jeep_bullet) is not None,
+      "jbullet.c: the gunner's rounds do not look for heads")
+
+# Alisson 2026-12-26: a shot at a walking guard's head did not count. The shot is tested against the
+# head of the picture he aimed at: numbered as it is sent, kept by the bullet when it is fired.
+SEEN_PATCH = "patches/mgs-vr-headshot-seen.patch"
+KEEPS = "work->picture=side==PLAYER_SIDE?GM_SeenHeads():0;"
+for name, text in {"okajima/bullet.c": bullet, "jbullet.c": jeep_bullet}.items():
+    check(text.count(KEEPS) == 2, f"{name}: a bullet does not keep the picture it was aimed at")
+    check(re.search(r"GM_SetHeadshotPicture\(work->picture\);end=\w+;struck=GM_OnlineTargetCheck", text) is not None,
+          f"{name} does not look for the heads of that picture")
+sender = compact(read(ROOT / "src" / "mgs_godot_vr.c"))
+check("--pending;GM_SetSeenHeads(MgsHeadshotSeenPicture(pictures,pending));" in sender and
+      "++pending;++pictures;" in sender and
+      "state.head_count=GM_HeadshotBoxes(state.heads,HEAD_BOXES);GM_RememberHeads(pictures);" in sender,
+      "mgs_godot_vr.c does not number the pictures and their answers")
+
+# Alisson 2026-12-26, "show the collider in red": the headset draws the box the test uses, sent with
+# the scene of the same frame, and nothing else reads it.
+VIEW_PATCH = "patches/mgs-vr-headshot-view.patch"
+check("MgsHeadshotCorners(head->world.m,pos,lo,hi,corners[count++])" in target and
+      target.count("HeadBox(iter,pos,lo,hi)") == 2 and target.count("HeadCanBeHit(iter,") == 2,
+      "game/target.c does not draw and test the same head box")
+check(compact(read(ROOT / "src" / "mgs_vr_headshot.c")).count("MgsHeadshotBounds(lo,hi,") == 2,
+      "the drawn box and the tested one do not share their bounds")
+publish = read(ROOT / "src" / "mgs_godot_vr.c")
+check("state.head_count = GM_HeadshotBoxes(state.heads, HEAD_BOXES);" in publish and
+      "offsetof(VrState, head_count) == 696" in publish and "#define HEAD_BOXES 16" in publish,
+      "mgs_godot_vr.c does not send the head boxes")
+godot = ROOT / "renderers" / "godot" / "project"
+boxes = read(godot / "vr_head_boxes.gd")
+check("const STATE_OFFSET := 696" in boxes and "const LIMIT := 16" in boxes and "const SHOW := " in boxes,
+      "vr_head_boxes.gd does not read the boxes where they are sent")
+rig = read(godot / "vr_rig.gd")
+for line in ["head_boxes.setup(VR_LAYER)", "head_boxes.read_state(payload)", "head_boxes.update(gameplay and not theater)",
+             "camera_update_requested.connect(head_boxes.scene_posed)"]:
+    check(line in rig, f"vr_rig.gd lacks {line}")
+
 # Recorded in the patch stack, and built into the game.
 lock = json.loads(read(ROOT / "sources.lock.json"))
 stacks = [entry.get("patches", []) for entry in lock.get("repositories", [])]
 check(any(PATCH in stack for stack in stacks), f"{PATCH} is not in sources.lock.json")
 check(any(BOX_PATCH in stack for stack in stacks), f"{BOX_PATCH} is not in sources.lock.json")
+check(any(VIEW_PATCH in stack for stack in stacks), f"{VIEW_PATCH} is not in sources.lock.json")
+check(any(JEEP_PATCH in stack for stack in stacks), f"{JEEP_PATCH} is not in sources.lock.json")
+check(any(SEEN_PATCH in stack for stack in stacks), f"{SEEN_PATCH} is not in sources.lock.json")
 box = read(ROOT / BOX_PATCH) if (ROOT / BOX_PATCH).exists() else ""
 for name in ["game/target.c", "game/g_extern.h", "okajima/bullet.c"]:
     check(f"+++ b/source/{name}" in box, f"{BOX_PATCH} does not record source/{name}")
