@@ -136,7 +136,25 @@ static void CheckLamp(DG_CHANL *channel, DG_PRIM *prim)
     assert(ReadFloat(data, 32) == 1 && ReadFloat(data, 36) == 1 && ReadFloat(data, 40) == 1);
     assert(ReadFloat(data, 44) == (2 | 8 | 16));
     assert(ReadFloat(data, 240) == (2 | 8 | 16));
+    /* The elevator's floor display and the door signs lie in the wall: a step towards the eye,
+       only in VR and never for a lamp the game pushes back. */
+    prim->raise = 250;
+    assert(MgsGodotAppendEffects(channel, 0, data, sizeof(data)) == 396);
+    assert(ReadFloat(data, 20) == 0 && ReadFloat(data, 216) == 0);
+    vr_enabled = 1;
+    assert(MgsGodotAppendEffects(channel, 0, data, sizeof(data)) == 396);
+    for (int corner = 0; corner < 4; ++corner)
+        assert(ReadFloat(data, 20 + corner * 48) == 0.002f && ReadFloat(data, 216 + corner * 48) == 0.002f);
+    prim->raise = 0;
+    assert(MgsGodotAppendEffects(channel, 0, data, sizeof(data)) == 396 && ReadFloat(data, 20) == 0.002f);
+    prim->raise = -100;
+    assert(MgsGodotAppendEffects(channel, 0, data, sizeof(data)) == 396 && ReadFloat(data, 20) == 0);
+    prim->raise = 250;
     prim->type &= ~DG_PRIM_ONESIDE;
+    MgsGodotRegisterLamp(prim, 42);
+    assert(MgsGodotAppendEffects(channel, 0, data, sizeof(data)) == 396 && ReadFloat(data, 20) == 0);
+    prim->raise = 0;
+    vr_enabled = 0;
     packets[0].code = 0x2e;
     packets[0].r0 = 64;
     packets[0].u0 = 16;

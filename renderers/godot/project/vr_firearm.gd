@@ -229,6 +229,26 @@ var support_view: MeshInstance3D
 ## touches the grip of a two-handed gun (it takes the gun there). Built once per gun.
 var grip_views: Array = []
 var grip_views_built := false
+## Guns whose magazine slides into the well with the hand (vr_guns "mag_travel": SOCOM), like the
+## slide under _update_rack: from the mouth it runs on the well's axis as far as the hand has
+## pushed. Past half of the way it locks and the reload counts; before that the hand can pull it
+## back out, and letting go drops it.
+const MAG_LOCK := 0.5
+## How far off the axis the hand may meet the well, and where it takes the magazine out again
+## (past the mouth, or far off to the side), metres.
+const MAG_SIDE := 0.07
+const MAG_LEAVE := 0.02
+const MAG_LEAVE_SIDE := 0.15
+## Seconds to line up with the well (or go back to the hand), and to run home once locked.
+const MAG_ALIGN := 0.08
+const MAG_HOME := 0.06
+var mag_sliding := false
+## How far out of its seated place the hand holds the magazine, along the well (metres).
+var mag_out := 0.0
+## Where the magazine was (gun frame) when it met or left the well, or locked.
+var mag_from := Transform3D.IDENTITY
+var mag_align := 0.0
+var mag_home := 0.0
 ## Changing hands (set_main): the gun glides from where it was to the new hand's grip.
 const SWAP_TIME := 0.12
 var swap_from := Transform3D.IDENTITY
@@ -261,6 +281,7 @@ func set_main(side: String) -> void:
 		_to_floor(hand_magazine, hand_rounds, Time.get_ticks_usec() / 1000000.0)
 		hand_magazine = null
 		hand_rounds = 0
+	_end_mag_slide()
 	# Let go of the grip with the support held: the support hand keeps the gun there. Taken
 	# back at the grip from there: the old support hand goes on holding the support.
 	var to_front: bool = support and settings.get("two_handed", false) and left_hand != null
@@ -797,7 +818,9 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 		regrip = false
 		if racking: _finish_rack()
 		pulled_out = false
-		if hand_magazine != null and _near_pouch(hand):
+		# The last stretch of the push counts: past half of the well it locks.
+		if hand_magazine != null and settings.has("mag_travel"): _slide_magazine(hand, 0.0)
+		if hand_magazine != null and not mag_sliding and _near_pouch(hand):
 			# Let go at the pouch: the magazine (picked up, pulled out or unused) goes back in.
 			_stow_magazine()
 		elif hand_magazine != null:
@@ -805,6 +828,7 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 			_to_floor(hand_magazine, hand_rounds, now)
 			hand_magazine = null
 			hand_rounds = 0
+			_end_mag_slide()
 	# PSG1: the front hand's trigger steps the scope zoom (1x, 2x, 3x).
 	var off_trigger := left.get_float(&"trigger") > 0.6 and not off_busy
 	if off_trigger and not off_trigger_was and zoom_hand(off_side()):
@@ -837,23 +861,19 @@ func update(active: bool, now: float, delta: float, b_pressed: bool) -> void:
 		else:
 			var palm: Vector3 = (left_hand.palm_in_controller if left_hand != null else Vector3.ZERO) * world_scale
 			hand_magazine.global_transform = left.global_transform * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * world_scale), palm) * Transform3D(Basis.IDENTITY, -(settings.well as Vector3))
-		# Push it into the well.
-		var in_gun := gun.global_transform.affine_inverse() * hand
-		var well_in := _collider_depth(hand, "well")
-		var at_well := well_in < 1.0 if well_in >= 0.0 else in_gun.distance_to(settings.well) < SEAT_DISTANCE
-		# Just pulled out: it goes back in only after the hand has left the well.
-		if pulled_out and not at_well: pulled_out = false
-		if seated == null and not settings.has("rail") and at_well and not pulled_out:
-			seated = hand_magazine
-			seated_rounds = hand_rounds
-			hand_magazine = null
-			hand_rounds = 0
-			seated.get_parent().remove_child(seated)
-			gun.add_child(seated)
-			seated.transform = Transform3D.IDENTITY
-			left.trigger_haptic_pulse(&"haptic", 0.0, 0.6, 0.06, 0.0)
-			right.trigger_haptic_pulse(&"haptic", 0.0, 0.6, 0.06, 0.0)
-			_sync()
+		if settings.has("mag_travel"):
+			_slide_magazine(hand, delta)
+		else:
+			# Push it into the well.
+			var in_gun := gun.global_transform.affine_inverse() * hand
+			var well_in := _collider_depth(hand, "well")
+			var at_well := well_in < 1.0 if well_in >= 0.0 else in_gun.distance_to(settings.well) < SEAT_DISTANCE
+			# Just pulled out: it goes back in only after the hand has left the well.
+			if pulled_out and not at_well: pulled_out = false
+			if seated == null and not settings.has("rail") and at_well and not pulled_out:
+				_seat_magazine()
+				_seat_haptic()
+	elif mag_home > 0.0: _run_magazine_home(delta)
 	if pouch != null:
 		pouch.visible = pouch_shown and _reserve() > 0 and hand_magazine == null
 		pouch.global_transform = _pouch_transform().scaled_local(Vector3.ONE * world_scale)
@@ -1004,6 +1024,7 @@ func _drop_gun() -> void:
 	hand_magazine = null
 	hand_rounds = 0
 	seated = null
+	_end_mag_slide()
 	launcher.reset()
 	round_view = null
 	suppressor_part = null
@@ -1206,6 +1227,87 @@ func _finish_rack() -> void:
 	right.trigger_haptic_pulse(&"haptic", 0.0, 0.7, 0.08, 0.0)
 	_sync()
 
+## The hand's magazine goes over to the gun, seated: its rounds are the gun's now.
+func _seat_magazine() -> void:
+	seated = hand_magazine
+	seated_rounds = hand_rounds
+	hand_magazine = null
+	hand_rounds = 0
+	seated.get_parent().remove_child(seated)
+	gun.add_child(seated)
+	seated.transform = Transform3D.IDENTITY
+	_sync()
+
+func _seat_haptic() -> void:
+	left.trigger_haptic_pulse(&"haptic", 0.0, 0.6, 0.06, 0.0)
+	right.trigger_haptic_pulse(&"haptic", 0.0, 0.6, 0.06, 0.0)
+
+## Where the free hand's touch ball is (gun frame) with the magazine it holds fully seated.
+func _seated_hand() -> Vector3:
+	var palm: Vector3 = left_hand.palm_in_controller if left_hand != null else Vector3.ZERO
+	var touch := VrGrips.hand_touch(off_side(), palm)
+	var pose := grip_pose("magazine")
+	if pose.is_empty() or left_hand == null: return (settings.well as Vector3) + touch - palm
+	return VrGrips.hand(pose) * ((left_hand.rest as Transform3D).affine_inverse() * touch)
+
+## The magazine in the free hand (already placed in it this frame) at the well: caught at the
+## mouth, it follows the hand along the well's axis until it locks or comes out again.
+func _slide_magazine(hand: Vector3, delta: float) -> void:
+	var axis: Vector3 = settings.mag_axis
+	var travel: float = settings.mag_travel
+	var off := gun.global_transform.affine_inverse() * hand - _seated_hand()
+	var before := mag_out
+	mag_out = off.dot(axis)
+	var side := (off - axis * mag_out).length()
+	var lock_at := travel * MAG_LOCK
+	if not mag_sliding:
+		# From the mouth only: met in the outer half (or pushed right through it in one frame).
+		if seated == null and side <= MAG_SIDE and mag_out <= travel and maxf(mag_out, before) > lock_at:
+			mag_sliding = true
+			mag_from = gun.global_transform.affine_inverse() * hand_magazine.global_transform
+			mag_align = MAG_ALIGN
+			left.trigger_haptic_pulse(&"haptic", 0.0, 0.25, 0.03, 0.0)
+	elif mag_out > travel + MAG_LEAVE or side > MAG_LEAVE_SIDE:
+		mag_sliding = false
+		mag_from = Transform3D(Basis.IDENTITY, axis * clampf(before, 0.0, travel))
+		mag_align = MAG_ALIGN
+	mag_align = maxf(mag_align - delta, 0.0)
+	if not mag_sliding and mag_align <= 0.0: return
+	var place := gun.global_transform.affine_inverse() * hand_magazine.global_transform
+	if mag_sliding: place = Transform3D(Basis.IDENTITY, axis * clampf(mag_out, 0.0, travel))
+	if mag_align > 0.0: place = mag_from.interpolate_with(place, smoothstep(0.0, 1.0, 1.0 - mag_align / MAG_ALIGN))
+	hand_magazine.global_transform = gun.global_transform * place
+	_hold_magazine(hand_magazine)
+	if mag_sliding and mag_out < lock_at:
+		_end_mag_slide()
+		_seat_magazine()
+		seated.transform = place
+		mag_from = place
+		mag_home = MAG_HOME
+
+## The glove stays on the magazine it pushes.
+func _hold_magazine(magazine: Node3D) -> void:
+	var pose := grip_pose("magazine")
+	if left_hand == null or pose.is_empty(): return
+	left_hand.hold_fingers(magazine.global_transform * VrGrips.hand(pose), VrGrips.fingers(pose, off_side()))
+
+## Locked: the magazine covers the rest of the way by itself and clicks home.
+func _run_magazine_home(delta: float) -> void:
+	mag_home = maxf(mag_home - delta, 0.0)
+	if seated == null:
+		mag_home = 0.0
+		return
+	seated.transform = mag_from.interpolate_with(Transform3D.IDENTITY, 1.0 - mag_home / MAG_HOME)
+	if left_grip_was: _hold_magazine(seated)
+	if mag_home <= 0.0: _seat_haptic()
+
+func _end_mag_slide() -> void:
+	mag_sliding = false
+	mag_out = 0.0
+	mag_align = 0.0
+	if mag_home > 0.0 and seated != null: seated.transform = Transform3D.IDENTITY
+	mag_home = 0.0
+
 ## Launchers: the hand's missile goes over to the gun, running home (vr_launcher.gd).
 func seat_missile() -> void:
 	seated = hand_magazine
@@ -1260,6 +1362,7 @@ func _stow_magazine() -> void:
 	hand_magazine = null
 	hand_rounds = 0
 	pulled_out = false
+	_end_mag_slide()
 	_show_ghost_magazine(false)
 	left.trigger_haptic_pulse(&"haptic", 0.0, 0.3, 0.04, 0.0)
 
@@ -1398,7 +1501,7 @@ func _update_outline(hand: Vector3, gripping: bool) -> void:
 	var cupped: bool = region == "grip" and not settings.get("two_handed", false)
 	# One-handed gun (SOCOM): a green hand where the cupping hand sits; others light the part.
 	_show_ghost_hand(cupped)
-	_show_ghost_magazine(hand_magazine != null and seated == null and not settings.has("rail"))
+	_show_ghost_magazine(hand_magazine != null and seated == null and not mag_sliding and not settings.has("rail"))
 	if region == outlined_region: return
 	_clear_outline()
 	outlined_region = region

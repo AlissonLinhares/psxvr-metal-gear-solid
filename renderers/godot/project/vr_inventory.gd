@@ -10,8 +10,9 @@ extends Node3D
 ##    screen off.
 ##  - Backpack: either hand anywhere else behind the body and the grip; the backpack stays
 ##    in that hand and its screen shows owned items and weapons in 3D, six
-##    per page. With the other hand, hold the trigger and drag sideways to turn pages; touch
-##    an item with the fingers and grip to take it.
+##    per page. With the other hand, touch a page arrow with the tip of the index finger, or
+##    hold the trigger and drag sideways, to turn pages; touch an item with the fingers and
+##    grip to take it.
 ##  - Slots: one on each hip, both alike: any weapon or item fits in either. While an object is
 ##    held their green edges blink. Dropping it in a slot keeps it there (replacing what was
 ##    in it, which goes back to the backpack). Let go in the air (away from the backpack, the
@@ -60,10 +61,16 @@ const VrHolsterSaves = preload("res://vr_holster_saves.gd")
 const VrManual = preload("res://vr_manual.gd")
 ## VR-only objects (never in the game's inventory): the field manual (vr_manual.gd).
 const MANUAL := VrManual.SIDE
+# The C4 remote put away after the last charge was set (vr_ordnance.gd): VR's own, as the manual.
+const REMOTE := 3
+const REMOTE_ID := 0
 const WEAPON := 1
 const REACH := 0.16
 const PAGE_SIZE := 6
 const PAGE_DRAG := 0.06
+# The tip of the index finger turns no page until the finger has been off the trigger this long
+# (seconds): straightening after a drag pushes it forward. Nor this soon after it turned one.
+const ARROW_REST := 0.25
 const MOUTH_REACH := 0.11
 const FACE_REACH := 0.16
 # Physical lens (MGS_VR_LENS): leaves the eye a little further out than it comes on.
@@ -118,6 +125,7 @@ const KETCHUP_PRESS := 0.2
 const MINE_DETECTOR := 19
 ## Weapon id of the claymore (WEAPON_NAMES).
 const CLAYMORE := 5
+const C4 := 6
 const ROPE := 21
 # On while held, off when let go: mine detector, rope, PAL key.
 const HELD_ON := [MINE_DETECTOR, ROPE, VrItems.PAL_KEY]
@@ -333,6 +341,12 @@ var keep_weapon := Callable()
 # Hand to hand: the free hand grips the held object (an item, or the gun at its support), then
 # the holding hand lets go and the object passes over; that hand becomes the main one. Set by
 # the rig: true while the gun's support grip is held by the hand `side` (vr_firearm.gd).
+## The kept C4 remote (vr_ordnance.gd): the hand it is in ("" for none), putting it away, whether it
+## is put away, and taking it into a hand.
+var remote_side := Callable()
+var remote_put_away := Callable()
+var remote_waits := Callable()
+var remote_take := Callable()
 # Grenades, C4 and claymores never change hands (their pin / remote use the free hand).
 var weapon_taker := Callable()
 # Set by the rig: true while the hand `side` holds its gun only at the support (the grip let go,
@@ -644,6 +658,15 @@ func _drop_spent() -> void:
 		hand.state = "empty"
 		if object_side == ITEM and _equipped(ITEM) == id and not _kept_on(id): _queue("equip", ITEM, _back_on(id))
 
+## Whether the game lists C4: 1 yes, 0 no, -1 not known (a scripted scene lists nothing).
+func c4_owned() -> int:
+	var known := -1
+	for entry in _snapshot().get("entries", []):
+		if int(entry.id) < 0: continue
+		if int(entry.side) == WEAPON and int(entry.id) == C4 and int(entry.quantity) >= 0: return 1
+		known = 0
+	return known
+
 func _unstow(object_side: int, id: int) -> void:
 	for index in 2:
 		if _slot_of(object_side, id) == index: holster[index] = {}
@@ -838,6 +861,37 @@ func _fingertips(side: String, position: Vector3) -> Vector3:
 	var ahead: Vector3 = glove.fingertips_in_controller - VrGrips.hand_touch(side, (palms[side] as Vector3) / scale)
 	return position + (controllers[side] as XRController3D).transform.basis * (ahead * scale)
 
+## The tip of the glove's index finger as posed now (origin-local); null without the glove, while it
+## holds something and while the finger is bent on the trigger.
+func _index_tip(side: String) -> Variant:
+	var glove: Node3D = gloves.get(side)
+	if not (glove is VrHand) or not glove.is_inside_tree() or glove.skeleton == null or glove.holding: return null
+	if glove.trigger > VrHand.INDEX_ON_TRIGGER + 0.05: return null
+	var bone: int = glove.skeleton.find_bone("Index_Tip" + ("_L" if side == "left" else "_R"))
+	return _local_of_point(glove.skeleton.global_transform * glove.skeleton.get_bone_global_pose(bone).origin) if bone >= 0 else null
+
+## The page arrow the free hand's index fingertip just touched: 1 the right one (next page), -1 the
+## left one, 0 none. One touch is one page: the finger must come back out in front of the screen
+## before it can touch again, so staying in, sliding about or pulling out turns nothing.
+func _touched_arrow(side: String, now: float) -> int:
+	var hand: Dictionary = hands[side]
+	var tip: Variant = _index_tip(side) if hand.state == "empty" and not hand.trigger else null
+	if tip == null or not backpack.visible:
+		hand.erase("arrow_from")
+		hand["arrow_after"] = now + ARROW_REST
+		return 0
+	var at := _on_backpack(tip)
+	if not hand.has("arrow_from"):
+		if at.z > VrBackpackPanel.ARROW_FRONT + VrBackpackPanel.ARROW_OUT and now >= float(hand.get("arrow_after", 0.0)): hand["arrow_from"] = at
+		return 0
+	var from: Vector3 = hand.arrow_from
+	hand["arrow_from"] = at
+	if at.z > VrBackpackPanel.ARROW_FRONT: return 0
+	hand.erase("arrow_from")
+	var arrow: int = backpack.arrow_between(from, at)
+	if arrow != 0: hand["arrow_after"] = now + ARROW_REST
+	return arrow
+
 ## The card on the open backpack whose item that hand touches, or -1.
 func _touched_card(side: String, position: Vector3) -> int:
 	return backpack.touched(_on_backpack(_fingertips(side, position)), _on_backpack(position), hover_card)
@@ -919,6 +973,7 @@ func _make_view(side: int, id: int) -> Node3D:
 	root.set_meta("key", key)
 	var model: Node3D = null
 	if side == MANUAL: model = manual.make_model(layer)
+	if side == REMOTE: model = ordnance_models.display_remote(layer)
 	if side == ITEM and VrItems.has_model(id): model = items.item(id, layer)
 	if side == ITEM and id == VrItems.CARD and model != null:
 		VrItems.show_card_level(model, card_level)
@@ -974,6 +1029,7 @@ func set_pal_shape(shape: int) -> void:
 
 static func _name(side: int, id: int) -> String:
 	if side == MANUAL: return VrManual.NAME
+	if side == REMOTE: return "C4 REMOTE"
 	if side == WEAPON and id == 1 and VrGuns.very_easy: return "MP5 SD"
 	if side == WEAPON: return WEAPON_NAMES[id] if id >= 0 and id < WEAPON_NAMES.size() else "?"
 	return ITEM_NAMES[id] if id >= 0 and id < ITEM_NAMES.size() else "?"
@@ -1135,6 +1191,8 @@ func _owned() -> Array:
 	# the game lists its inventory (scripted scenes list nothing).
 	if manual.owned and not (_snapshot().get("entries", []) as Array).is_empty():
 		owned.append({"side": MANUAL, "id": VrManual.ID, "quantity": 1})
+	if remote_waits.is_valid() and bool(remote_waits.call()) and not (_snapshot().get("entries", []) as Array).is_empty():
+		owned.append({"side": REMOTE, "id": REMOTE_ID, "quantity": 1})
 	# The M60 (vr_guns.gd) is never in the backpack: it hangs on the chest on the jeep alone.
 	return owned
 
@@ -1357,6 +1415,7 @@ func _update_hand(side: String, now: float, delta: float, backpack_hand: String,
 		hand["tick_again_at"] = -1.0
 	hand["zone"] = zone
 	var other := "left" if side == "right" else "right"
+	if hand.state == "empty" and grip_released and remote_side.is_valid() and String(remote_side.call()) == side: _put_remote_away(side, position)
 	if hand.state == "empty" and hands[other].state == "grab" and (grip_pressed or trigger_pressed):
 		# The second hand joins the grab: both hands hold the guard.
 		hand.state = "assist"
@@ -1732,6 +1791,8 @@ func native_hand() -> String:
 ## two items (not the same one), or a firearm with any weapon (not the same gun).
 func _can_hold(side: String, object_side: int, id: int) -> bool:
 	if object_side == MANUAL: return not _in_hand(MANUAL, id)
+	# The remote is never out beside a drawn weapon (vr_ordnance.gd puts it aside).
+	if object_side == REMOTE: return not holding_weapon()
 	if not _allowed(object_side, id): return false
 	var other := "left" if side == "right" else "right"
 	var hand: Dictionary = hands[other]
@@ -1745,6 +1806,12 @@ func _can_hold(side: String, object_side: int, id: int) -> bool:
 
 func _hold(side: String, object_side: int, id: int, source: String) -> void:
 	var hand: Dictionary = hands[side]
+	if object_side == REMOTE:
+		# vr_ordnance.gd holds it in the hand, which counts as empty but busy (claims).
+		_unstow(REMOTE, id)
+		remote_take.call(side)
+		(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.3, 0.05, 0.0)
+		return
 	# Taken again (slot, backpack or the copy itself): its loose copy is gone.
 	loose.remove(object_side, id)
 	var other := "left" if side == "right" else "right"
@@ -1773,6 +1840,15 @@ func _hold(side: String, object_side: int, id: int, source: String) -> void:
 		var other_on: bool = hands[other].state == "object" and int(hands[other].get("side", -1)) == ITEM and HELD_ON.has(int(hands[other].get("id", -1)))
 		if not other_on: _queue("equip", ITEM, id)
 	(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.3, 0.05, 0.0)
+
+## GRIP opened with the kept C4 remote in the hand: over a hip slot it goes there, behind the body
+## or at the open backpack into the backpack. Anywhere else it stays in the hand.
+func _put_remote_away(side: String, position: Vector3) -> void:
+	var slot := _slot_near(position)
+	if slot < 0 and not _into_backpack(side, position): return
+	remote_put_away.call()
+	if slot >= 0: holster[slot] = {"side": REMOTE, "id": REMOTE_ID}
+	(controllers[side] as XRController3D).trigger_haptic_pulse(&"haptic", 0.0, 0.35, 0.06, 0.0)
 
 ## The empty hand `side` touches the item the other hand holds.
 func _can_take(side: String, position: Vector3) -> bool:
@@ -2222,8 +2298,9 @@ func _local_of(node: Node3D) -> Vector3:
 func _on_backpack(position: Vector3) -> Vector3:
 	return backpack.transform.affine_inverse() * position
 
-## Backpack held in one hand, used with the other. Holding the trigger and dragging the hand
-## sideways turns the page (left = next page). Touching an item lights it, and the grip takes it.
+## Backpack held in one hand, used with the other. Touching a page arrow with the tip of the index
+## finger turns the page (right arrow = next page), and so does holding the trigger and dragging the
+## hand sideways (left = next page). Touching an item lights it, and the grip takes it.
 func _update_backpack(side: String, now: float) -> void:
 	var other := "left" if side == "right" else "right"
 	var other_hand: Dictionary = hands[other]
@@ -2244,6 +2321,8 @@ func _update_backpack(side: String, now: float) -> void:
 				other_hand["drag_x"] = at.x
 	elif not other_hand.trigger:
 		other_hand.erase("drag_x")
+	var arrow := _touched_arrow(other, now)
+	if arrow != 0: _turn_page(arrow, pages, other)
 	# The item the free hand touches lights up, with a light tick (not while it drags a page).
 	var card := _touched_card(other, _hand_position(other)) if free and not other_hand.trigger else -1
 	if card != hover_card and card >= 0: controller.trigger_haptic_pulse(&"haptic", 0.0, 0.12, 0.02, 0.0)

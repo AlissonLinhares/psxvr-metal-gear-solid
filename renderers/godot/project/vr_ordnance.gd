@@ -114,14 +114,31 @@ var circle_until := 0.0
 var remote: Node3D
 var remote_cover_open := false
 ## The last C4 was set: the game drops the C4 weapon (none left), but the charges on the walls
-## still go off with the remote. It stays in the free left hand until it is fired.
+## still go off with the remote, one per press (bakudan.c). It stays in the free left hand until
+## none is left, or the hand puts it in the backpack or a hip slot (put_remote_away).
 var remote_only := false
 ## The kept remote while another weapon is drawn ({"remote", "parts"}, {} for none): it comes back
 ## to the free hand once that weapon is put away, or the last charges could never be fired.
 var stashed_remote: Dictionary = {}
+## The hand put it away itself: it only comes back when it is taken (take_remote).
+var remote_put_away := false
+var no_remote_since := -1.0
 ## The game's stage load (inventory epoch): the charges on the walls do not outlive it.
 var epoch := -1
 const REMOTE_KEEP_AFTER_SET := 3.0
+## The game has charges set that have not gone off (MGS_VR_VIEW_C4_SET, vr_rig.gd). Without any,
+## the kept remote has nothing to fire and leaves the hand.
+var charges_set := true
+## The game lists C4 (vr_inventory.gd c4_owned): 1 yes, 0 no, -1 not known.
+var c4_owned := -1
+const C4_WEAPON := 6
+## The kept remote leaves once its reason has been gone this long: the weapon, the charges and
+## the list of what is owned reach the hands in different messages.
+const REMOTE_SETTLE := 0.5
+var no_charges_since := -1.0
+var still_owned_since := -1.0
+## The C4 was seen used up after its last charge: more found later does not take the remote.
+var c4_was_out := false
 var flying: Array = []
 ## The pulled pin, its ring still pinched by the free hand: it falls once that hand opens.
 var pin_carried: Node3D
@@ -208,28 +225,28 @@ func update(active: bool, native_weapon: int, left_free: bool, now: float, delta
 	_update_flying(delta)
 	_update_pin_carried()
 	if native_weapon != weapon:
-		var last_c4_set: bool = MODELS.has(weapon) and MODELS[weapon].kind == C4 and native_weapon < 0 and remote != null and now - square_until < REMOTE_KEEP_AFTER_SET
+		var last_c4_set: bool = MODELS.has(weapon) and MODELS[weapon].kind == C4 and native_weapon < 0 and remote != null and (now - square_until < REMOTE_KEEP_AFTER_SET or (charges_set and c4_owned == 0))
 		if native_weapon >= 0:
 			# New charges come with their own remote, a fired one is done with; any other weapon
 			# only puts it aside.
 			if MODELS.has(native_weapon) and MODELS[native_weapon].kind == C4: _forget_remote()
-			elif remote_only and remote_cover_open: _end_remote()
 			elif remote_only: _stash_remote()
 		# Put away or swapped: a grenade already in the air keeps its arc until it has left.
 		if last_c4_set:
-			remote_only = true
-			# The cover may still be open from firing earlier charges: that press does not count
-			# for this one, or the remote would go away at once.
-			remote_cover_open = false
+			_keep_remote()
 			_clear(true)
 		elif not (state == "thrown" and now < throw_until): _clear()
 		weapon = native_weapon
 		if state != "thrown": state = "safe"
-	if native_weapon < 0 and state != "thrown" and not stashed_remote.is_empty(): _restore_remote()
+	_check_kept_remote(now)
+	_find_lost_remote(now)
+	if native_weapon < 0 and state != "thrown" and not stashed_remote.is_empty() and not remote_put_away: _restore_remote()
 	if remote_only:
 		held = false
 		_update_remote(left_free and gameplay, now)
-		if remote_cover_open and now > circle_until + 0.5: _end_remote()
+		# One press sets off one charge: the cover shuts for the next one. The remote leaves when
+		# the game says that none is left (_check_kept_remote).
+		if remote_cover_open and now > circle_until + 0.5: remote_cover_open = false
 		return
 	if state == "thrown" and now >= throw_until:
 		state = "safe"
@@ -748,20 +765,90 @@ func _stash_remote() -> void:
 	parts = {}
 	remote_only = false
 
+## The hand the kept remote is in, "" for none (or while that hand holds something else).
+func remote_side() -> String:
+	return off_side() if remote_only and remote != null and remote.visible else ""
+
+## The hand puts the kept remote into the backpack or a hip slot.
+func put_remote_away() -> void:
+	if not remote_only: return
+	_stash_remote()
+	remote_put_away = true
+	print("MGS_VR C4 remote put away")
+
+## The kept remote is put away, or waits until the drawn weapon is.
+func remote_waits() -> bool:
+	return not stashed_remote.is_empty()
+
+## The empty hand `side` takes the kept remote again.
+func take_remote(side: String) -> void:
+	if stashed_remote.is_empty(): return
+	set_main("left" if side == "right" else "right")
+	# Still drawn in the game for a moment: the remote comes once that weapon is gone.
+	remote_put_away = false
+	if weapon >= 0 or state == "thrown": return
+	_restore_remote()
+	remote.visible = true
+	print("MGS_VR C4 remote taken by the %s hand" % side)
+
+## Charges are set and no C4 is left, but there is no remote (the last one was set as a gun was
+## drawn...): there is always one to fire them.
+func _find_lost_remote(now: float) -> void:
+	if not charges_set or c4_owned != 0 or weapon >= 0 or remote_only or remote != null or model != null or not stashed_remote.is_empty() or state != "safe":
+		no_remote_since = -1.0
+		return
+	if no_remote_since < 0.0: no_remote_since = now
+	if now - no_remote_since <= REMOTE_SETTLE: return
+	no_remote_since = -1.0
+	weapon = C4_WEAPON
+	_build()
+	weapon = -1
+	if remote == null: return
+	_clear(true)
+	_keep_remote()
+
+func _keep_remote() -> void:
+	remote_only = true
+	remote_cover_open = false
+	no_charges_since = -1.0
+	still_owned_since = -1.0
+	c4_was_out = false
+	print("MGS_VR C4 remote kept in the hand")
+
 func _restore_remote() -> void:
 	_clear()
 	remote = stashed_remote.remote
 	parts = stashed_remote.parts
 	stashed_remote = {}
 	remote_only = true
+	remote_put_away = false
 	remote_cover_open = false
 	# A trigger still held from the other weapon does not fire the charges.
 	left_trigger_was = left != null and left.get_float(&"trigger") > 0.6
+
+## The kept remote (in the hand or put aside) is only for the last charges, until they are gone:
+## it leaves when none is set (fired just before the C4 ran out, blown up with the guard that
+## carried it, lost by a continue, or never set: the trigger pulled with nothing in reach), and
+## when the C4 was only put away: taking it again brings its own remote.
+func _check_kept_remote(now: float) -> void:
+	if not remote_only and stashed_remote.is_empty(): return
+	if charges_set: no_charges_since = -1.0
+	elif no_charges_since < 0.0: no_charges_since = now
+	if c4_owned == 0: c4_was_out = true
+	if c4_owned != 1 or c4_was_out: still_owned_since = -1.0
+	elif still_owned_since < 0.0: still_owned_since = now
+	var why := ""
+	if no_charges_since >= 0.0 and now - no_charges_since > REMOTE_SETTLE: why = "no charge is set"
+	elif still_owned_since >= 0.0 and now - still_owned_since > REMOTE_SETTLE: why = "the C4 was only put away"
+	if why.is_empty(): return
+	print("MGS_VR C4 remote gone: %s" % why)
+	_forget_remote()
 
 ## The kept remote goes away for good, in the hand or put aside.
 func _forget_remote() -> void:
 	if not stashed_remote.is_empty(): (stashed_remote.remote as Node3D).queue_free()
 	stashed_remote = {}
+	remote_put_away = false
 	if remote_only: _end_remote()
 
 ## A stage load clears the charges, and with them their remote.
@@ -854,6 +941,14 @@ func display(id: int, view_layer: int) -> Node3D:
 		mesh.material_override = material
 		mesh.layers = view_layer
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return copy
+
+## Display copy of the C4's remote alone (put away without any charge left).
+func display_remote(view_layer: int) -> Node3D:
+	var copy := display(C4_WEAPON, view_layer)
+	if copy == null: return null
+	for mesh in copy.find_children("*", "MeshInstance3D", true, false):
+		if not String(mesh.name).begins_with("Remote"): mesh.free()
 	return copy
 
 func _clear(keep_remote := false) -> void:

@@ -134,13 +134,102 @@ def _rope_strands(name, path, radius, color):
         out.append(kit.tube(name, strand, radius * 0.50, color))
     return out
 
+CIGS_ART = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cigs_art", "cigs_print.png")
+CIGS_ATLAS = (2048, 1408)
+CIGS_RECTS = {      # pixel rectangles in cigs_print.png (see cigs_art/make_cigs_art.py)
+    "front": (0, 0, 660, 1056), "back": (660, 0, 1320, 1056), "left": (1320, 0, 1584, 1056),
+    "right": (1584, 0, 1848, 1056), "top": (0, 1080, 660, 1344), "filter": (700, 1080, 1000, 1380),
+}
+
+def _atlas_uv(rect, s, t):
+    """Atlas UV of a point (s, t in 0..1 from the rectangle's top left)."""
+    x0, y0, x1, y1 = rect
+    return ((x0 + s * (x1 - x0)) / CIGS_ATLAS[0], 1.0 - (y0 + t * (y1 - y0)) / CIGS_ATLAS[1])
+
 def cigs():
-    pack = kit.box("Pack", (-0.0275, -0.011, 0.0), (0.0275, 0.011, 0.088), "white", bevel=0.001)
-    band = kit.box("Band", (-0.0277, -0.0112, 0.050), (0.0277, 0.0112, 0.075), "red")
-    lid = kit.box("Lid", (-0.0277, -0.0112, 0.082), (0.0277, 0.0112, 0.089), "white", bevel=0.0008)
-    stick = kit.cylinder("Cigarette", (0.012, 0.0, 0.080), (0.012, 0.0, 0.102), 0.0039, "white", segments=10)
-    filt = kit.cylinder("Filter", (0.012, 0.0, 0.102), (0.012, 0.0, 0.110), 0.004, "warning", segments=10)
-    return [kit.join("Cigs", pack, band, lid, stick, filt)]
+    """Soft cigarette pack (55 x 22 x 88 mm) with printed sides (atlas cigs_art/cigs_print.png,
+    material "CigsPrint"): foil top torn open on one side, three filters inside and one cigarette
+    pulled up. Front faces +Y, origin at the middle of the bottom."""
+    W, D, H = 0.055, 0.022, 0.088
+    pack = kit.box("Pack", (-W / 2, -D / 2, 0.0), (W / 2, D / 2, H), "white")
+    mod = pack.modifiers.new("round", 'BEVEL')
+    mod.width, mod.segments, mod.limit_method = 0.0016, 3, 'NONE'
+    kit.apply_modifiers(pack)
+    hole = (0.0088, 0.0255, -0.0088, 0.0088)                       # torn opening (x0, x1, y0, y1)
+    kit.cut(pack, kit.box("Opening", (hole[0], hole[2], H - 0.016), (hole[1], hole[3], H + 0.01), "white"))
+    # Print on the outside by the way each face looks; the opening's inside is foil (palette).
+    mesh = pack.data
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    uv = bm.loops.layers.uv.active
+    inside = []
+    for f in bm.faces:
+        c, n = f.calc_center_median(), f.normal
+        if hole[0] - 1e-5 < c.x < hole[1] + 1e-5 and abs(c.y) < hole[3] + 1e-5 and H - 0.0161 < c.z < H - 1e-5:
+            inside.append(f)
+            continue
+        for loop in f.loops:
+            p = loop.vert.co
+            v = 1.0 - p.z / H
+            if n.z > 0.8:
+                loop[uv].uv = _atlas_uv(CIGS_RECTS["top"], 0.5 - p.x / W, 0.5 + p.y / D)
+            elif abs(n.y) >= abs(n.x):
+                name = "front" if n.y > 0 else "back"
+                loop[uv].uv = _atlas_uv(CIGS_RECTS[name], 0.5 + (-p.x if n.y > 0 else p.x) / W, v)
+            else:
+                name = "right" if n.x > 0 else "left"
+                loop[uv].uv = _atlas_uv(CIGS_RECTS[name], 0.5 + (p.y if n.x > 0 else -p.y) / D, v)
+    lining = bm.copy()
+    keep = {f.index for f in inside}
+    bmesh.ops.delete(bm, geom=inside, context='FACES')
+    bmesh.ops.delete(lining, geom=[f for f in lining.faces if f.index not in keep], context='FACES')
+    bm.to_mesh(mesh)
+    bm.free()
+    foil = bpy.data.objects.new("Lining", bpy.data.meshes.new("Lining"))
+    bpy.context.scene.collection.objects.link(foil)
+    lining.to_mesh(foil.data)
+    lining.free()
+    kit.paint(foil, "graphite")
+    kit._smooth(pack)
+
+    printed = bpy.data.materials.new("CigsPrint")
+    printed.use_nodes = True
+    bsdf = printed.node_tree.nodes.get("Principled BSDF")
+    tex = printed.node_tree.nodes.new("ShaderNodeTexImage")
+    tex.image = bpy.data.images.load(CIGS_ART, check_existing=True)
+    printed.node_tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    bsdf.inputs["Roughness"].default_value = 0.5
+
+    # Torn foil lip round the opening: thin flaps bent up and outwards, uneven.
+    dull = [foil]
+    x0, x1, y0, y1 = hole
+    edges = (((x0, y0), (x1, y0), (0, -1)), ((x1, y1), (x0, y1), (0, 1)), ((x0, y1), (x0, y0), (-1, 0)))
+    heights = (0.0022, 0.0034, 0.0016, 0.0040, 0.0024, 0.0030, 0.0014)
+    for e, (a, b, out) in enumerate(edges):
+        def flap(u, v, a=a, b=b, out=out, e=e):
+            tall = heights[(int(round(u * 8)) * 3 + e) % 7] * (0.35 if u in (0.0, 1.0) else 1.0)
+            lean = (0.0005 + 0.0010 * v) * v
+            return (a[0] + (b[0] - a[0]) * u + out[0] * lean, a[1] + (b[1] - a[1]) * u + out[1] * lean, H - 0.0006 + tall * v)
+        dull.append(kit.sheet("Foil", 8, 2, flap, "engrave", thickness=0.00015))
+
+    sticks, ends = [pack], []
+    r = 0.0038
+    for x, y, tip, lean in ((0.0130, -0.0043, 0.0895, 0.0), (0.0211, -0.0043, 0.0888, 0.0), (0.0211, 0.0043, 0.0892, 0.0), (0.0130, 0.0040, 0.1100, 0.0012)):
+        filt = kit.cylinder("Filter", (x, y, H - 0.0159), (x + lean, y, tip), r, "white", segments=24)
+        layer = filt.data.uv_layers.active.data
+        for poly in filt.data.polygons:
+            wrap = [math.atan2(filt.data.vertices[filt.data.loops[i].vertex_index].co.y - y,
+                               filt.data.vertices[filt.data.loops[i].vertex_index].co.x - x - lean * (filt.data.vertices[filt.data.loops[i].vertex_index].co.z - H + 0.0159) / (tip - H + 0.0159)) for i in poly.loop_indices]
+            if max(wrap) - min(wrap) > math.pi:
+                wrap = [w + 2 * math.pi if w < 0 else w for w in wrap]
+            for i, w in zip(poly.loop_indices, wrap):
+                z = filt.data.vertices[filt.data.loops[i].vertex_index].co.z
+                layer[i].uv = _atlas_uv(CIGS_RECTS["filter"], min(max(w / (2 * math.pi) * 0.96 + 0.5, 0.0), 0.999) if max(wrap) <= math.pi else (w - math.pi) / (2 * math.pi) * 0.96, min((tip - z) / 0.025, 1.0))
+        sticks.append(filt)
+        ends.append(kit.cylinder("FilterEnd", (x + lean, y, tip - 0.0002), (x + lean, y, tip + 0.00005), r * 0.88, "white", segments=24))
+    front = kit.join("PackPrint", *sticks)
+    _own(front, printed)
+    return [front, kit.join("Cigs", *dull, *ends)]
 
 def binoculars():
     """Military binoculars: rubber-armoured barrels, recessed coated lenses, ribbed eyecups, two
@@ -928,136 +1017,275 @@ def goggles(thermal):
         parts += [kit.tube("Cable", kit.curve((0.0350, 0.0350, body_z - 0.004), (0.0300, 0.0130, body_z - 0.012), (0.0160, 0.0290, body_z - 0.0170), 8), 0.0016, "rubber")]
     return [kit.join("Goggles", *parts)]
 
-def _gas_mask_shell():
-    """Low-poly rigid face mask whose edge follows a human face: from just above the brows,
-    around the temples in front of the ears, along the cheekbones and jaw to under the chin.
-    Round goggles in brass rims, a front respirator canister with a grille, two side filters,
-    a rubber seal on the edge and head straps."""
-    parts = []
-    shell = kit.sphere("Shell", (0, 0.0, 0.010), 0.110, "polymer", segments=14, rings=10, scale=(0.84, 1.00, 1.12), flat=True)
-    kit.cut(shell, kit.sphere("Inside", (0, 0.0, 0.010), 0.100, "polymer", segments=14, rings=10, scale=(0.84, 1.00, 1.12), flat=True))
-    # Front view outline of a face (x across, z up; eyes at z 0.022): forehead, temples,
-    # cheekbones, jaw, chin. Extruded along depth and kept only where the face is.
-    face = [(0.000, 0.064), (0.030, 0.062), (0.055, 0.052), (0.070, 0.034), (0.076, 0.012), (0.074, -0.012),
-            (0.068, -0.040), (0.056, -0.068), (0.040, -0.090), (0.020, -0.104), (0.000, -0.108)]
-    outline = face + [(-x, z) for x, z in reversed(face[1:-1])]
-    # prism takes (y, z) points extruded along x; build it and turn it so it extrudes along y.
-    keep = kit.prism("FaceOutline", outline, 0.15, "polymer", bevel=0.0)
-    keep.data.transform(kit.Matrix(((0, 1, 0, 0), (1, 0, 0, 0.10), (0, 0, 1, 0), (0, 0, 0, 1))))
-    _intersect(shell, keep)
-    kit.cut(shell, _box("BehindEars", (-0.3, -0.3, -0.3), (0.3, 0.012, 0.3), "polymer"))
-    parts.append(shell)
-    seal = []
-    for x, z in outline + [outline[0]]:
-        r = math.hypot(x / 0.084, (z - 0.010) / 0.112)
-        y = max(0.0, 1 - min(r, 1.0) ** 2) ** 0.5 * 0.100 + 0.004
-        seal.append((x * 1.02, y, z * 1.0 + (0.002 if z > 0 else -0.002)))
-    parts.append(kit.tube("Seal", seal, 0.0045, "rubber"))
-    for s in (-1, 1):
-        x, z = s * 0.033, 0.024
-        parts.append(kit.cylinder("GoggleCup", (x, 0.080, z), (x, 0.104, z), 0.024, "polymer", segments=36))
-        parts.append(kit.cylinder("GoggleRim", (x, 0.100, z), (x, 0.108, z), 0.027, "brass", segments=36))
-        parts.append(kit.cylinder("Lens", (x, 0.107, z), (x, 0.109, z), 0.020, "glass", segments=36))
-        for k in range(8):
-            a = k * 2 * math.pi / 8
-            parts.append(kit.cylinder("Rivet", (x + math.cos(a) * 0.024, 0.108, z + math.sin(a) * 0.024),
-                                      (x + math.cos(a) * 0.024, 0.111, z + math.sin(a) * 0.024), 0.0017, "brass", segments=14))
-    parts.append(kit.cylinder("Snout", (0, 0.088, -0.050), (0, 0.118, -0.060), 0.025, "polymer", segments=32))
-    parts.append(kit.cylinder("Canister", (0, 0.116, -0.060), (0, 0.156, -0.072), 0.029, "olive", segments=36))
-    parts.append(kit.cylinder("CanisterCap", (0, 0.154, -0.071), (0, 0.162, -0.074), 0.031, "brass", segments=36))
-    for k in range(4):
-        parts.append(_box("Grille", (-0.019, 0.161, -0.084 + k * 0.007), (0.019, 0.164, -0.081 + k * 0.007), "polymer"))
-    for s in (-1, 1):
-        parts.append(kit.cylinder("SideFilter", (s * 0.055, 0.068, -0.052), (s * 0.083, 0.073, -0.062), 0.017, "olive", segments=32))
-        parts.append(kit.cylinder("SideCap", (s * 0.082, 0.073, -0.062), (s * 0.087, 0.074, -0.064), 0.019, "brass", segments=32))
-        for z0 in (0.040, -0.050):
-            # Anchored on the mask's side edge, then around the back of the head.
-            pts = [(s * 0.060, 0.040, z0), (s * 0.074, 0.012, z0 + 0.002), (s * 0.088, -0.030, z0 + 0.006), (s * 0.080, -0.075, z0 + 0.010), (s * 0.045, -0.100, z0 + 0.012)]
-            parts.append(kit.strap("HeadStrap", pts, 0.014, 0.003, "rubber", across=(0, 0, 1)))
-    for s in (-1, 1):
-        x, z = s * 0.033, 0.024
-        parts += [kit.torus("RimInner", (x, 0.1085, z), (0, 1, 0), 0.0208, 0.0010, "slide", segments=40, ring=6), kit.torus("CupSeal", (x, 0.0990, z), (0, 1, 0), 0.0246, 0.0016, "rubber", segments=40, ring=8)]
-        # Threaded side filters: ribs along the body, vent holes in the cap.
-        p0, p1 = Vector((s * 0.055, 0.068, -0.052)), Vector((s * 0.083, 0.073, -0.062))
-        axis = (p1 - p0).normalized()
-        u = axis.cross(Vector((0, 0, 1))).normalized()
-        w = axis.cross(u)
-        for k in range(16):
-            a = 2 * math.pi * k / 16
-            off = (u * math.cos(a) + w * math.sin(a)) * 0.0170
-            parts.append(kit.cylinder("FilterRib", tuple(p0.lerp(p1, 0.45) + off), tuple(p0.lerp(p1, 0.92) + off), 0.0010, "olive", segments=6))
-        tip = Vector((s * 0.0871, 0.0740, -0.0640))
-        for k in range(7):
-            a = 2 * math.pi * k / 6
-            off = (u * math.cos(a) + w * math.sin(a)) * (0.0100 if k < 6 else 0.0)
-            parts.append(kit.cylinder("FilterHole", tuple(tip + off - axis * 0.0010), tuple(tip + off + axis * 0.0004), 0.0026, "bore", segments=14))
-    # Canister: pressed bands and a wing grip around the front.
-    c0, c1 = Vector((0, 0.116, -0.060)), Vector((0, 0.156, -0.072))
-    axis = (c1 - c0).normalized()
-    for t in (0.18, 0.34, 0.50, 0.80):
-        parts.append(kit.torus("CanBand", tuple(c0.lerp(c1, t)), tuple(axis), 0.0290, 0.0010, "olive", segments=40, ring=6))
-    parts.append(kit.torus("SnoutRing", tuple(c0), tuple(axis), 0.0285, 0.0022, "rubber", segments=40, ring=8))
-    return [kit.join("GasMask", *parts)]
+# Front view outline of a face (x across, z up; eyes at z 0.024): forehead, temples, cheekbones,
+# jaw, chin. The mask covers it like a rubber facepiece.
+MASK_FACE = [(0.000, 0.064), (0.030, 0.062), (0.055, 0.052), (0.070, 0.034), (0.076, 0.012), (0.074, -0.012),
+             (0.068, -0.040), (0.056, -0.068), (0.040, -0.090), (0.020, -0.104), (0.000, -0.108)]
+MASK_CENTRE = (0.0, -0.012)
+MASK_EYE = (0.0335, 0.024)               # lens centre (x, z), mirrored
+MASK_EYE_TILT = 11.0                     # degrees each lens looks outwards
+MASK_LENS = 0.0215                       # clear radius of a lens
 
-def _gas_mask_face():
-    """The face mask with a face silhouette moulded into it: brow ridge over the goggles,
-    a nose bridge running down to the respirator, cheekbone plates, and a chin cup."""
-    mask = _gas_mask_shell()[0]
-    parts = [mask]
-    # Brow ridge: a low faceted bar arching over both goggles.
-    brow = [(-0.064, 0.070, 0.044), (-0.034, 0.092, 0.054), (0.0, 0.098, 0.056), (0.034, 0.092, 0.054), (0.064, 0.070, 0.044)]
-    parts.append(kit.strap("Brow", brow, 0.010, 0.008, "polymer", across=(0, 0.3, 1)))
-    # Nose bridge: from between the goggles down to the respirator snout.
-    nose = kit.prism("Nose", [(0.090, 0.040), (0.100, 0.034), (0.108, -0.010), (0.106, -0.030), (0.090, -0.040), (0.086, 0.000)],
-                     0.010, "polymer", bevel=0.002, resolution=1)
-    parts.append(nose)
-    # Cheekbone plates under each goggle.
-    for s in (-1, 1):
-        plate = kit.prism("Cheek", [(0.070, -0.004), (0.090, -0.004), (0.094, -0.022), (0.082, -0.036), (0.066, -0.030)],
-                          0.012, "polymer", bevel=0.002, resolution=1, x=s * 0.050)
-        parts.append(plate)
-    # Chin cup under the respirator.
-    parts.append(kit.sphere("Chin", (0.0, 0.070, -0.090), 0.030, "polymer", segments=10, rings=6, scale=(1.0, 0.6, 0.6), flat=True))
-    return [kit.join("GasMask", *parts)]
+def _smoothstep(a, b, x):
+    t = min(max((x - a) / (b - a), 0.0), 1.0)
+    return t * t * (3.0 - 2.0 * t)
 
-def gas_mask():
-    """The face mask with its face silhouette; only the upper strap remains, running from
-    one side of the mask round the back of the head to the other side like a belt."""
-    # Rebuild round 6's mask without round 5's straps: build the round-5 mask parts, then
-    # drop the strap objects before joining.
-    joined = _gas_mask_face()[0]
-    # The straps are joined in; remove their faces by colour + position (rubber, behind y 0.03).
-    mesh = joined.data
-    import bmesh
+def _mask_edge(count):
+    """MASK_FACE as a closed smooth outline: radius from MASK_CENTRE for each of count angles."""
+    pts = MASK_FACE + [(-x, z) for x, z in reversed(MASK_FACE[1:-1])]
+    for _ in range(3):                    # Chaikin
+        pts = [tuple(p * w + q * (1 - w) for p, q in zip(pts[i], pts[(i + 1) % len(pts)])) for i in range(len(pts)) for w in (0.75, 0.25)]
+    polar = sorted((math.atan2(z - MASK_CENTRE[1], x - MASK_CENTRE[0]) % (2 * math.pi), math.hypot(x - MASK_CENTRE[0], z - MASK_CENTRE[1])) for x, z in pts)
+    polar = [(polar[-1][0] - 2 * math.pi, polar[-1][1])] + polar + [(polar[0][0] + 2 * math.pi, polar[0][1])]
+    radii = []
+    for i in range(count):
+        a = 2 * math.pi * i / count
+        k = next(k for k in range(1, len(polar)) if polar[k][0] >= a)
+        (a0, r0), (a1, r1) = polar[k - 1], polar[k]
+        radii.append(r0 + (r1 - r0) * (a - a0) / max(a1 - a0, 1e-9))
+    return radii
+
+def _mask_depth(x, z, dome):
+    """Depth (y) of the facepiece in front of (x, z): dome plus the moulded brow, eye sockets,
+    nose bridge, cheeks and chin."""
+    def bump(cx, cz, wx, wz, height):
+        return height * math.exp(-((abs(x) - cx) / wx) ** 2 - ((z - cz) / wz) ** 2)
+    y = dome
+    y += bump(0.033, 0.053, 0.026, 0.0055, 0.0075)       # brow over each eye
+    y += bump(0.0, -0.004, 0.0075, 0.026, 0.0170)        # nose bridge
+    y += bump(0.0, 0.050, 0.0045, 0.016, 0.0050)         # moulded seam up the forehead
+    y -= bump(0.024, -0.016, 0.0100, 0.0110, 0.0060)     # hollows beside the nose
+    for s in (-1, 1):                                    # flat, tilted seats for the lenses
+        dx, dz = x - s * MASK_EYE[0], z - MASK_EYE[1]
+        w = 1.0 - _smoothstep(0.0255, 0.0350, math.hypot(dx, dz))
+        seat = 0.0950 - s * dx * math.tan(math.radians(MASK_EYE_TILT))
+        y += (seat - y) * w
+    return y
+
+def _mask_surface(x, z, edge):
+    """Depth (y) of the finished facepiece at (x, z); edge = _mask_edge(n)."""
+    dx, dz = x - MASK_CENTRE[0], z - MASK_CENTRE[1]
+    at = (math.atan2(dz, dx) % (2 * math.pi)) / (2 * math.pi) * len(edge)
+    k = int(at) % len(edge)
+    radius = edge[k] + (edge[(k + 1) % len(edge)] - edge[k]) * (at - int(at))
+    up = math.sqrt(max(0.0, 1.0 - min(math.hypot(dx, dz) / radius, 1.0) ** (2 / 0.92)))      # cos(phi)
+    dome = 0.0120 + 0.0850 * up ** 0.62
+    return dome + (_mask_depth(x, z, dome) - dome) * _smoothstep(0.0, 0.25, up)
+
+def _mask_side(y, z, edge):
+    """Half width (x) of the facepiece at depth y and height z."""
+    lo, hi = 0.030, 0.080
+    for _ in range(24):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if _mask_surface(mid, z, edge) > y else (lo, mid)
+    return lo
+
+def _mask_facepiece():
+    """Smooth rubber shell, open at the back and at the two lenses, 3 mm thick, with a rolled
+    edge and the inner face seal."""
+    count, rings, thick = 88, 32, 0.0030
+    edge = _mask_edge(count)
+    def surface(i, j, inner):
+        phi = math.pi / 2 * (j / rings)
+        shrink = thick if inner else 0.0
+        a, r = 2 * math.pi * i / count, (edge[i % count] - shrink) * math.sin(phi) ** 0.92
+        x, z = MASK_CENTRE[0] + math.cos(a) * r, MASK_CENTRE[1] + math.sin(a) * r
+        up = max(math.cos(phi), 0.0)
+        dome = 0.0120 + 0.0850 * up ** 0.62
+        return (x, dome + (_mask_depth(x, z, dome) - dome) * _smoothstep(0.0, 0.25, up) - shrink, z)
     bm = bmesh.new()
-    bm.from_mesh(mesh)
-    uv_layer = bm.loops.layers.uv.active
-    rubber = kit.cell_uv("rubber")
-    doomed = []
-    for f in bm.faces:
-        c = f.calc_center_median()
-        uv = f.loops[0][uv_layer].uv
-        is_rubber = abs(uv[0] - rubber[0]) < 1e-4 and abs(uv[1] - rubber[1]) < 1e-4
-        if is_rubber and c.y < 0.036 and abs(c.x) > 0.040:
-            doomed.append(f)
-    bmesh.ops.delete(bm, geom=doomed, context='FACES')
+    layers = []
+    for inner in (False, True):
+        hub = bm.verts.new(surface(0, 0, inner))
+        grid = [[bm.verts.new(surface(i, j, inner)) for i in range(count)] for j in range(1, rings + 1)]
+        for i in range(count):
+            n = (i + 1) % count
+            quads = [(hub, grid[0][i], grid[0][n])] + [(grid[j][i], grid[j + 1][i], grid[j + 1][n], grid[j][n]) for j in range(rings - 1)]
+            for quad in quads:
+                bm.faces.new(quad if inner else tuple(reversed(quad)))
+        layers.append(grid)
+    for i in range(count):
+        n = (i + 1) % count
+        bm.faces.new((layers[0][-1][i], layers[0][-1][n], layers[1][-1][n], layers[1][-1][i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    mesh = bpy.data.meshes.new("Facepiece")
     bm.to_mesh(mesh)
     bm.free()
-    parts = [joined]
-    # One belt-like strap at brow height: from the mask's side edges round the back of the head.
-    z = 0.040
-    pts = []
-    for i in range(19):
-        a = math.radians(31 - 242 * i / 18)          # right side edge, round the back, left side edge
-        pts.append((math.cos(a) * 0.080, math.sin(a) * 0.100 + 0.012, z + 0.004 * math.sin(math.pi * i / 18)))
-    parts.append(kit.strap("HeadBelt", pts, 0.018, 0.004, "rubber", across=(0, 0, 1)))
-    for end in (pts[0], pts[-1]):
-        parts.append(kit.cylinder("Rivet", (end[0] * 0.92, end[1], z), (end[0] * 1.04, end[1], z), 0.0045, "brass", segments=24))
-    parts.append(_box("BackPad", (-0.030, -0.094, z - 0.016), (0.030, -0.086, z + 0.016), "rubber", bevel=0.003))
-    for s in (-1, 1):       # slide buckles on the strap
-        parts += [_box("StrapSlide", (s * 0.0800 - 0.0045, -0.0300, z - 0.0100), (s * 0.0800 + 0.0045, -0.0180, z + 0.0130), "steel", bevel=0.0015)]
-    parts += [_box("PadStitch", (-0.0250, -0.0948, z + dz - 0.0008), (0.0250, -0.0936, z + dz + 0.0008), "polymer") for dz in (-0.0110, 0.0110)]
-    return [kit.join("GasMask", *parts)]
+    shell = bpy.data.objects.new("Facepiece", mesh)
+    bpy.context.scene.collection.objects.link(shell)
+    kit.paint(shell, "black_rubber")
+    for s in (-1, 1):
+        centre, axis = _mask_lens(s)
+        kit.cut(shell, kit.cylinder("LensHole", tuple(centre - axis * 0.03), tuple(centre + axis * 0.03), MASK_LENS + 0.0015, "black_rubber", segments=48))
+    shell.data.set_sharp_from_angle(angle=math.radians(50))
+    for poly in shell.data.polygons:
+        poly.use_smooth = True
+    rim = [surface(i, rings, False) for i in range(count)]
+    rim = [(x * 0.985, y, z * 0.985) for x, y, z in rim]
+    seal = kit.tube("Seal", rim + rim[:2], 0.0042, "rubber")
+    return shell, seal
+
+def _mask_lens(s):
+    """Centre and outward axis of a lens (s = -1 or 1)."""
+    t = math.radians(MASK_EYE_TILT)
+    return Vector((s * MASK_EYE[0], 0.0950, MASK_EYE[1])), Vector((s * math.sin(t), math.cos(t), 0.0))
+
+def _lathe_along(name, profile, start, axis, color, segments=48):
+    """kit.lathe turned so that its height runs from start along axis."""
+    obj = kit.lathe(name, profile, color, segments=segments)
+    bm = bmesh.new()                      # one vertex on the axis, not a ring of them (shading)
+    bm.from_mesh(obj.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-6)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.set_sharp_from_angle(angle=math.radians(40))
+    turn = Vector((0, 0, 1)).rotation_difference(Vector(axis).normalized()).to_matrix().to_4x4()
+    obj.data.transform(Matrix.Translation(Vector(start)) @ turn)
+    return obj
+
+def _around(axis, count, phase=0.0):
+    """count unit vectors around axis."""
+    axis = Vector(axis).normalized()
+    u = axis.cross(Vector((0, 0, 1))).normalized()
+    w = axis.cross(u)
+    return [u * math.cos(2 * math.pi * (k + phase) / count) + w * math.sin(2 * math.pi * (k + phase) / count) for k in range(count)]
+
+def _mask_eyepiece(s):
+    """Rubber socket, blackened retaining ring with screws, and the lens itself (own material)."""
+    c, axis = _mask_lens(s)
+    R = MASK_LENS
+    parts = [
+        _lathe_along("Socket", [(R + 0.0010, -0.0060), (R + 0.0075, -0.0045), (R + 0.0078, 0.0015), (R + 0.0060, 0.0040), (R + 0.0010, 0.0045), (R + 0.0010, -0.0060)], c, axis, "rubber"),
+        _lathe_along("Ring", [(R, -0.0020), (R + 0.0056, 0.0030), (R + 0.0056, 0.0066), (R + 0.0046, 0.0076), (R + 0.0014, 0.0076), (R, 0.0062), (R, -0.0020)], c, axis, "watch_steel", segments=64)]
+    for d in _around(axis, 6, 0.5):
+        at = c + d * (R + 0.0030)
+        parts.append(kit.cylinder("RingScrew", tuple(at + axis * 0.0070), tuple(at + axis * 0.0084), 0.0015, "steel", segments=12))
+    for d in _around(axis, 24):                          # grip notches round the ring
+        at = c + d * (R + 0.0056)
+        parts.append(kit.cylinder("RingKnurl", tuple(at + axis * 0.0034), tuple(at + axis * 0.0064), 0.0008, "watch_steel", segments=6))
+    lens = _lathe_along("Lens", [(R + 0.0004, 0.0010), (R + 0.0004, 0.0032), (R * 0.80, 0.0046), (R * 0.45, 0.0056), (0.0, 0.0060), (0.0, 0.0034), (R * 0.6, 0.0026), (R + 0.0004, 0.0010)], c, axis, "glass", segments=48)
+    return parts, lens
+
+def _mask_canister():
+    """Front filter: threaded collar, pressed olive drum with a label, knurled cap with inlet
+    holes. Same place and size as always (the hand pose in vr_grips.json holds the mask here)."""
+    c0, c1 = Vector((0, 0.116, -0.060)), Vector((0, 0.162, -0.0738))
+    axis = (c1 - c0).normalized()
+    parts = [
+        _lathe_along("Collar", [(0.0, -0.034), (0.0270, -0.034), (0.0265, -0.012), (0.0240, -0.009), (0.0240, -0.006), (0.0262, -0.005), (0.0262, 0.001), (0.0, 0.001)], c0, axis, "rubber"),
+        _lathe_along("Drum", [(0.0, 0.0), (0.0262, 0.0), (0.0288, 0.0020), (0.0288, 0.0070), (0.0276, 0.0082), (0.0276, 0.0098), (0.0288, 0.0110), (0.0288, 0.0280),
+                              (0.0276, 0.0292), (0.0276, 0.0308), (0.0288, 0.0320), (0.0288, 0.0385), (0.0, 0.0385)], c0, axis, "olive", segments=64),
+        _lathe_along("Cap", [(0.0, 0.0380), (0.0302, 0.0380), (0.0310, 0.0390), (0.0310, 0.0450), (0.0298, 0.0466), (0.0262, 0.0470), (0.0250, 0.0452), (0.0, 0.0452)], c0, axis, "parkerized", segments=64)]
+    for d in _around(axis, 36):
+        parts.append(kit.cylinder("CapKnurl", tuple(c0 + axis * 0.0394 + d * 0.0310), tuple(c0 + axis * 0.0448 + d * 0.0310), 0.0009, "parkerized", segments=5))
+    face = c0 + axis * 0.0452
+    for count, radius in ((1, 0.0), (6, 0.0075), (12, 0.0145), (18, 0.0212)):
+        for d in _around(axis, count):
+            parts.append(kit.cylinder("Inlet", tuple(face + d * radius - axis * 0.001), tuple(face + d * radius + axis * 0.0002), 0.0020, "bore", segments=12))
+    parts.append(kit.torus("CapRing", tuple(face), tuple(axis), 0.0180, 0.0005, "parkerized", segments=48, ring=6))
+    # Label plate on the drum's upper right, three printed lines.
+    ring = lambda a, h, r: c0 + axis * h + (Vector((1, 0, 0)) * math.cos(a) + axis.cross(Vector((-1, 0, 0))).normalized() * math.sin(a)) * r
+    def patch(name, a0, a1, h0, h1, r, color):
+        return kit.sheet(name, 10, 1, lambda u, v: tuple(ring(a0 + (a1 - a0) * u, h0 + (h1 - h0) * v, r)), color, thickness=0.0001)
+    for turn in (0.35, math.pi - 1.45):
+        parts.append(patch("Label", turn, turn + 1.1, 0.0125, 0.0265, 0.02895, "cloth"))
+        for k, wide in enumerate((0.92, 0.70, 0.80)):
+            parts.append(patch("LabelLine", turn + 0.09, turn + 0.09 + wide, 0.0150 + k * 0.0036, 0.0164 + k * 0.0036, 0.02915, "bore"))
+    return parts
+
+def _mask_side_filter(s):
+    """Side inlet valve: ribbed body and a slotted cap."""
+    p0, p1 = Vector((s * 0.050, 0.067, -0.050)), Vector((s * 0.0865, 0.0738, -0.0632))
+    axis = (p1 - p0).normalized()
+    length = (p1 - p0).length
+    parts = [
+        _lathe_along("SideBody", [(0.0, 0.0), (0.0200, 0.0), (0.0200, 0.0120), (0.0168, 0.0150), (0.0168, length - 0.009), (0.0, length - 0.009)], p0, axis, "black_rubber", segments=40),
+        _lathe_along("SideCap", [(0.0, length - 0.0100), (0.0182, length - 0.0100), (0.0190, length - 0.0090), (0.0190, length - 0.0020), (0.0176, length), (0.0140, length), (0.0130, length - 0.0012), (0.0, length - 0.0012)], p0, axis, "olive", segments=48)]
+    for d in _around(axis, 20):
+        parts.append(kit.cylinder("SideRib", tuple(p0 + axis * 0.0150 + d * 0.0168), tuple(p0 + axis * (length - 0.0105) + d * 0.0168), 0.0009, "black_rubber", segments=6))
+    face = p0 + axis * (length - 0.0012)
+    for count, radius in ((1, 0.0), (6, 0.0050), (12, 0.0098)):
+        for d in _around(axis, count):
+            parts.append(kit.cylinder("SideHole", tuple(face + d * radius - axis * 0.001), tuple(face + d * radius + axis * 0.0002), 0.0015, "bore", segments=10))
+    return parts
+
+def _mask_strap():
+    """One belt-like strap at brow height, from the tabs on the mask's sides round the back of
+    the head: the only strap (the user's choice)."""
+    z, edge = 0.040, _mask_edge(88)
+    path = []
+    for i in range(49):
+        a = math.radians(6 - 192 * i / 48)               # right buckle, round the back, left buckle
+        path.append((math.cos(a) * 0.080, math.sin(a) * 0.100 + 0.012, z + 0.004 * math.sin(math.pi * i / 48)))
+    belt = kit.strap("HeadBelt", path, 0.018, 0.0028, "rubber", across=(0, 0, 1))
+    kit._smooth(belt)
+    parts = [belt]
+    for dz in (-0.0065, 0.0065):                         # stitched edges
+        parts.append(kit.tube("Stitch", [(x * 1.018, 0.012 + (y - 0.012) * 1.015, h + dz) for x, y, h in path[4:-4]], 0.0005, "graphite"))
+    for s in (-1, 1):
+        # Tab moulded on the mask, following its side, held by a stud; the buckle behind it.
+        x0 = _mask_side(0.0580, z, edge) + 0.0014
+        tab = []
+        for k in range(8):
+            t = k / 7
+            y = 0.0580 - 0.0380 * t
+            tab.append((s * max(x0 + (0.0800 - x0) * t ** 0.8, _mask_side(y, z, edge) + 0.0014), y, z))
+        strap = kit.strap("Tab", tab, 0.0220, 0.0040, "black_rubber", across=(0, 0, 1))
+        kit._smooth(strap)
+        parts.append(strap)
+        x, y, _ = tab[2]
+        parts.append(kit.cylinder("Stud", (x - s * 0.0010, y - 0.0005, z), (x + s * 0.0032, y + 0.0016, z), 0.0048, "steel", segments=24))
+        for lo, hi in (((0.0195, -0.0125), (0.0225, 0.0125)), ((0.0045, -0.0125), (0.0075, 0.0125)), ((0.0045, 0.0100), (0.0225, 0.0125)), ((0.0045, -0.0125), (0.0225, -0.0100)), ((0.0120, -0.0110), (0.0145, 0.0110))):
+            xs = sorted((s * 0.0800, s * 0.0840))
+            parts.append(_box("Buckle", (xs[0], lo[0], z + lo[1]), (xs[1], hi[0], z + hi[1]), "steel", bevel=0.0006))
+        tail = [(s * math.cos(a) * 0.0828, math.sin(a) * 0.1030 + 0.012, z) for a in (math.radians(-4 - 5 * k) for k in range(8))]
+        parts.append(kit.strap("StrapEnd", tail, 0.0160, 0.0022, "rubber", across=(0, 0, 1)))
+        kit._smooth(parts[-1])
+    def pad(u, v):
+        a = math.radians(-90 + (u - 0.5) * 48)
+        return (math.cos(a) * 0.080, math.sin(a) * 0.1035 + 0.012, z + 0.004 + (v - 0.5) * 0.034 * (1 - 0.35 * abs(2 * u - 1) ** 3))
+    parts.append(kit.sheet("BackPad", 16, 4, pad, "black_rubber", thickness=0.0050))
+    return parts
+
+def _mask_own_lens(lens):
+    """Tinted clear lens: its own material, made transparent in vr_items.gd ("MaskLens")."""
+    tint = bpy.data.materials.new("MaskLens")
+    tint.use_nodes = True
+    bsdf = tint.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Base Color"].default_value = (0.05, 0.08, 0.07, 1.0)
+    bsdf.inputs["Roughness"].default_value = 0.05
+    bsdf.inputs["Alpha"].default_value = 0.55
+    tint.surface_render_method = 'BLENDED'
+    return _own(lens, tint)
+
+def gas_mask():
+    """Full-face military gas mask: smooth rubber facepiece that follows a face, two tilted
+    round lenses to see through, a front filter canister, two side valves, an outlet valve
+    under the chin and one strap round the back of the head."""
+    parts = [*_mask_facepiece(), *_mask_canister(), *_mask_strap()]
+    lenses = []
+    for s in (-1, 1):
+        eye, lens = _mask_eyepiece(s)
+        parts += [*eye, *_mask_side_filter(s)]
+        lenses.append(lens)
+    # Outlet valve below the canister.
+    c = Vector((0, 0.074, -0.0880))
+    axis = Vector((0, 0.72, -0.69)).normalized()
+    parts.append(_lathe_along("Outlet", [(0.0, -0.005), (0.0165, -0.005), (0.0165, 0.0030), (0.0140, 0.0056), (0.0, 0.0056)], c, axis, "rubber", segments=40))
+    for k in range(-2, 3):
+        half = math.sqrt(0.0115 ** 2 - (k * 0.0042) ** 2)
+        up = axis.cross(Vector((1, 0, 0))).normalized()
+        slot = _box("OutletSlot", (-half, -0.0007, -0.0002), (half, 0.0007, 0.0004), "bore")
+        slot.data.transform(Matrix.Translation(c + axis * 0.0056 + up * k * 0.0042) @ Matrix((Vector((1, 0, 0)), -up, axis)).transposed().to_4x4())
+        parts.append(slot)
+    # Inner nose cup: covers the backs of the canister and the side valves.
+    def cup(u, v):
+        a, b = 2 * math.pi * u, math.pi / 2 * v
+        return (math.cos(a) * 0.0500 * math.sin(b) ** 0.8, 0.0830 - 0.0400 * math.cos(b), -0.0500 + math.sin(a) * 0.0360 * math.sin(b) ** 0.8)
+    parts.append(kit.sheet("NoseCup", 32, 10, cup, "rubber", thickness=0.0015))
+    clear = _mask_own_lens(kit.join("Lenses", *lenses))
+    return [kit.join("GasMask", *parts), clear]
 
 def rope():
     """Military rope hank, three-strand laid rope: half as many loops under the binding, the

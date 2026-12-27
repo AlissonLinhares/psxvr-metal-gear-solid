@@ -77,7 +77,10 @@ var preparing_scene := false
 var render_schedule := preload("res://render_schedule.gd").new()
 const VrRig = preload("res://vr_rig.gd")
 const VrPerf = preload("res://vr_perf.gd")
+const VrLoading = preload("res://vr_loading.gd")
 var vr: VrRig
+## The startup screen in the headset, until the rig is ready.
+var vr_loading: SubViewport
 # VR composes with the latest world render instead of waiting for a whole OpenXR frame;
 # this records the world viewport state that render belongs to.
 var vr_world_key := []
@@ -121,6 +124,9 @@ func _ready() -> void:
 	if scene_enabled:
 		startup_screen = StartupScreen.new()
 		add_child(startup_screen)
+		if VrRig.requested():
+			vr_loading = VrLoading.open(get_viewport().get_texture())
+			if vr_loading != null: add_child(vr_loading)
 		await get_tree().process_frame
 		session_gate.capabilities |= session_gate.DISPLAY | session_gate.INPUT_CAPTURE
 		session_gate.capabilities |= session_gate.SCENE_MESHES | session_gate.RETAINED_PALETTES | session_gate.MODEL_SOURCES | session_gate.ELEVATOR_ACTORS | session_gate.DISC_IDENTITY | session_gate.CINEMATIC_CONTEXT | session_gate.INDEPENDENT_VIEW | session_gate.WORLD_SNOW | session_gate.WORLD_SURFACES | session_gate.OBJECT_APPEARANCE | session_gate.VISION_CONTEXT | session_gate.THERMAL_VISION
@@ -156,6 +162,8 @@ func _ready() -> void:
 			return
 		startup_screen.update_phase(1, "Preparing presentation…")
 		await get_tree().process_frame
+		# The headset shows the window one frame later: draw it before the scene blocks this thread.
+		if vr_loading != null: await get_tree().process_frame
 		var scene_error := scene_view.initialize(true)
 		print("MGS_STARTUP phase=scene_initialize ms=%d" % (Time.get_ticks_msec() - startup_phase))
 		startup_phase = Time.get_ticks_msec()
@@ -275,6 +283,7 @@ func _ready() -> void:
 			fail(vr_error)
 			return
 		_apply_vr_eye_profile()
+		if vr_loading != null: vr_loading.free()
 		add_child(vr)
 	var port := int(OS.get_environment("MGS_GODOT_PORT"))
 	var token_error := session_gate.configure_token(OS.get_environment("MGS_GODOT_SESSION_TOKEN"))

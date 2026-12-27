@@ -12,13 +12,13 @@ assets/vr_models/
     weapons/                one script per weapon
       socom_mk23.py famas_f1.py mp5sd.py psg1.py nikita.py stinger.py
       grenades.py c4.py claymore.py m60.py
-    tests/m60_glb_test.py   checks the built M60 .glb (parts, markers, length, trigger, seamless fire loop)
     items/items.py          all inventory items + tablet + backpack + wrist watch (one function each)
     items/manual.py         VR field manual (magazine: hinged cover, loose page, page surfaces)
     items/manual_pages/     its page images (00 cover, 02..21 inside, 22 back), copied into the game
     items/vr_item_watch_display.png   capture of the live watch display, used by its preview renders
     items/disc_art/         optical disc prints: disc_print.png atlas (cover, label, back inlay,
                             Meryl's note) and make_disc_art.py, the Pillow script that draws it
+    items/cigs_art/         cigarette pack prints: cigs_print.png atlas and make_cigs_art.py (Pillow)
     hands/                  glove mesh/texture scripts (see hands/README.md)
     body/                   Snake's body behind the gloves (see body/README.md)
   build/                    output, ignored by git: .glb, palette .png, .blend, previews, logs
@@ -65,8 +65,7 @@ powershell -File assets/vr_models/build.ps1 -Install -Preview
 - Animated models (so far the M60) export one glTF animation per NLA track name (`fire_cycle`,
   `trigger_pull`, `idle`). Godot's importer drops tracks that never leave the rest pose unless
   `remove_immutable_tracks` is off, so `idle` only resets anything with that setting off.
-  Check the M60 after a build with
-  `blender -b --factory-startup --python blender/tests/m60_glb_test.py -- build/vr_gun_m60.glb <rifle .glb>...`.
+  `vr_m60_test.gd` (Godot tests) checks the parts, markers and animations the game looks up in the M60.
 - Guns keep their trigger and grip where the godot-nxr hand poses expect them (pistol:
   Glock grip; rifles and launchers: M4A1 trigger), so the existing hand poses fit.
 
@@ -86,6 +85,8 @@ powershell -File assets/vr_models/build.ps1 -Install -Preview
 | M60 (unlock M60T1) | vr_gun_m60 | m60.py | belt-fed, infinite ammo, no reload |
 | Items (vr_items.gd FILES) | vr_item_* | items.py | held / worn / used as before |
 | Radar tablet | vr_item_tablet | items.py | the radar shows on its screen |
+| Item 0 cigarettes | vr_item_cigs | items.py | soft pack; mesh `PackPrint` keeps its printed material (`CigsPrint`, atlas in the .glb), the foil uses the palette |
+| Item 7 gas mask | vr_item_gas_mask | items.py | mesh `Lenses` keeps its own clear material (`MaskLens`, set up in vr_items.gd) |
 | Item 20 optical disc | vr_item_disc | items.py | CD jewel case; printed surfaces (material `DiscPrint`, atlas in the .glb) and the clear case (`DiscCaseClear`) keep their own material in vr_items.gd; `Lid` hinges on Z |
 | Wrist watch | vr_item_watch | items.py | on the left glove (vr_watch.gd); live display on its `Screen` mesh |
 | VR field manual (VR only, not a game item) | vr_item_manual | manual.py | lies at the docks start; GRIP picks it up, backpack first card; the other hand turns pages (vr_manual.gd) |

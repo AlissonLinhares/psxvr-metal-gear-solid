@@ -86,8 +86,9 @@ static func tablet_screen(model: Node3D) -> Dictionary:
 ## Surfaces that keep a material of their own instead of the palette (items.py marks them
 ## own_material): the optical disc's printed inserts, label and note ("DiscPrint", texture in the
 ## .glb) and its clear jewel case ("DiscCaseClear", made transparent here: glTF transmission is
-## not imported).
-const OWN_MATERIALS := ["DiscPrint", "DiscCaseClear"]
+## not imported). Likewise the cigarette pack's print ("CigsPrint") and the gas mask's tinted
+## lenses ("MaskLens").
+const OWN_MATERIALS := ["DiscPrint", "DiscCaseClear", "CigsPrint", "MaskLens"]
 
 func _own_material(mesh: MeshInstance3D) -> Material:
 	var imported := mesh.get_active_material(0)
@@ -102,6 +103,12 @@ func _own_material(mesh: MeshInstance3D) -> Material:
 		material.roughness = 0.06
 		material.metallic_specular = 0.8
 		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	elif imported.resource_name == "MaskLens":
+		material = StandardMaterial3D.new()
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.albedo_color = Color(0.05, 0.08, 0.07, 0.55)
+		material.roughness = 0.05
+		material.metallic_specular = 0.8
 	else:
 		material = imported.duplicate() as StandardMaterial3D
 		if material == null: material = StandardMaterial3D.new()

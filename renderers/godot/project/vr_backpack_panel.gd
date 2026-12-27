@@ -26,6 +26,14 @@ const REACH_BACK := 0.08
 const TOUCH_LEAST := Vector3.ONE * 0.025
 const TOUCH_HAND := 0.02
 const TOUCH_HOLD := 0.01
+# Page arrows: the tip of the index finger turns the page where it goes in through the screen, this
+# close to an arrow's middle (half sizes, a little past the arrow itself). It counts just in front of
+# the plate, and only again once the finger has come back out this far.
+const ARROW_TOUCH := Vector2(0.026, 0.022)
+const ARROW_FRONT := 0.008
+const ARROW_OUT := 0.015
+# A longer jump than this in one frame is the tracking, not the finger.
+const ARROW_JUMP := 0.25
 
 # MGS-style palette: dark green-black plates, phosphor green lines and text, amber weapons.
 const PLATE := Color(0.025, 0.04, 0.035)
@@ -74,6 +82,8 @@ var dots: Array = []
 var grid := Node3D.new()
 var shown_page := -1
 var slide := 0.0
+# Which way the page is being turned (flash_arrow), 0 when it changed by itself.
+var turning := 0
 var _materials: Dictionary = {}
 # Thumbnails already built, by "side:id": turning pages does not reload the models.
 var _views: Dictionary = {}
@@ -102,7 +112,7 @@ func setup(view_layer: int) -> void:
 		arrow.rotation.z = deg_to_rad(-90.0 * direction)
 		add_child(arrow)
 		arrows.append(arrow)
-	_label(hint, "HOLD TRIGGER AND DRAG: PAGE     TOUCH AND GRIP: TAKE ITEM", Vector3(0, ARROW_Y - 0.012, 0.002), 0.00042, DIM, HORIZONTAL_ALIGNMENT_CENTER)
+	_label(hint, "TOUCH ARROW OR TRIGGER+DRAG: PAGE     TOUCH+GRIP: TAKE", Vector3(0, ARROW_Y - 0.012, 0.002), 0.00042, DIM, HORIZONTAL_ALIGNMENT_CENTER)
 	# Page dots between the arrows, under the hint.
 	for index in 8:
 		var dot := _plate(self, Vector2(0.008, 0.008), Vector3(0, ARROW_Y + 0.008, 0.002), DIM)
@@ -157,7 +167,10 @@ func show_page(entries: Array, page: int, pages: int, equipped: Array, hover: in
 		var forward := page > shown_page
 		if shown_page == pages - 1 and page == 0: forward = true
 		elif shown_page == 0 and page == pages - 1: forward = false
+		# With two pages both ways lead to the other one: the arrow or the drag tells which it was.
+		if turning != 0: forward = turning > 0
 		slide = PAGE_SLIDE if forward else -PAGE_SLIDE
+	turning = 0
 	shown_page = page
 	slide = move_toward(slide, 0.0, delta * 0.6)
 	grid.position.x = slide
@@ -310,7 +323,18 @@ func touched(tips: Vector3, palm: Vector3, lit := -1) -> int:
 static func near(local: Vector3) -> bool:
 	return local.z < REACH_FRONT and local.z > -REACH_BACK and absf(local.x) < WIDTH / 2 + 0.06 and absf(local.y) < HEIGHT / 2 + 0.06
 
+## The page arrow a fingertip goes in through on its way between two points (panel frame, metres):
+## 1 the right one, -1 the left one, 0 none.
+func arrow_between(from: Vector3, to: Vector3) -> int:
+	if from.z <= ARROW_FRONT or to.z > ARROW_FRONT or from.distance_to(to) > ARROW_JUMP: return 0
+	var through := from.lerp(to, (from.z - ARROW_FRONT) / (from.z - to.z))
+	for direction in [-1, 1]:
+		var arrow: Node3D = arrows[0 if direction < 0 else 1]
+		if arrow.visible and absf(through.x - arrow.position.x) < ARROW_TOUCH.x and absf(through.y - arrow.position.y) < ARROW_TOUCH.y: return direction
+	return 0
+
 func flash_arrow(direction: int) -> void:
+	turning = direction
 	var arrow: Node3D = arrows[0 if direction < 0 else 1]
 	arrow.scale = Vector3.ONE * 1.4
 	create_tween().tween_property(arrow, "scale", Vector3.ONE, 0.15)

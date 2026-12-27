@@ -338,8 +338,18 @@ static const DG_TEX *PacketTexture(const unsigned char *packet, int kind) {
    numbers and call lamp (evpanel.c) are in the very plane of the wall behind them. The PS1 and
    the flat window draw them over it; with a depth buffer the two flickered in the headset, so
    they get the same small step towards the eye as the floor decals. */
-static float VrSurfaceBias(const DG_PRIM *prim) {
-    return prim->raise > 0 && (prim->type & DG_PRIM_ONESIDE) && !(prim->type & DG_PRIM_RECTANGLE) ? 0.002f : 0.0f;
+static int VrOnWall(const DG_PRIM *prim) {
+    return prim->raise > 0 && (prim->type & DG_PRIM_ONESIDE) && !(prim->type & DG_PRIM_RECTANGLE);
+}
+
+/* The same for the registered texture lamps (lamp.c): the elevator's floor display, the signs
+   beside the doors. Some have no raise at all and still lie in their wall. */
+static int VrLampOnWall(const DG_PRIM *prim, unsigned flags) {
+    return (flags & EFFECT_ONE_SIDED) && prim->raise >= 0 && !(prim->type & DG_PRIM_RECTANGLE);
+}
+
+static void StepTowardsEye(EffectVertex vertices[4]) {
+    for (int corner = 0; corner < 4; ++corner) vertices[corner].position[3] = 0.002f;
 }
 
 static uint32_t AppendVrSprites(DG_CHANL *channel, int buffer_index, unsigned char *destination,
@@ -376,9 +386,7 @@ static uint32_t AppendVrSprites(DG_CHANL *channel, int buffer_index, unsigned ch
             const DG_TEX *texture = PacketTexture(packet, kind);
             if (!texture) continue;
             EffectQuad(vertices, channel, prim, face, packet, texture, EFFECT_VR);
-            const float bias = VrSurfaceBias(prim);
-            if (bias > 0)
-                for (int corner = 0; corner < 4; ++corner) vertices[corner].position[3] = bias;
+            if (VrOnWall(prim)) StepTowardsEye(vertices);
             PushQuad(destination, capacity, bytes, texture->id, vertices);
             ++count;
         }
@@ -461,8 +469,11 @@ uint32_t MgsGodotAppendEffects(DG_CHANL *channel, int buffer_index,
             quad.texture = identity;
             if (identity == MGS_GODOT_EFFECT_SNOW)
                 SnowQuad(quad.vertices, channel, prim, face, (const TILE *)packet);
-            else
-                EffectQuad(quad.vertices, channel, prim, face, packet, DG_GetTexture(identity), FindEffect(prim, face)->flags);
+            else {
+                const unsigned flags = FindEffect(prim, face)->flags;
+                EffectQuad(quad.vertices, channel, prim, face, packet, DG_GetTexture(identity), flags);
+                if (MgsVrEnabled() && VrLampOnWall(prim, flags)) StepTowardsEye(quad.vertices);
+            }
             memcpy(destination + bytes, &quad, sizeof(quad));
             bytes += sizeof(quad);
             ++count;
