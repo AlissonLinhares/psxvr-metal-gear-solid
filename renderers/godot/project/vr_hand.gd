@@ -204,14 +204,6 @@ func visible_frame() -> Transform3D:
 		node = node.get_parent()
 	return global_transform * (model * skeleton.get_bone_global_pose(wrist) * skeleton.get_bone_global_rest(wrist).affine_inverse() * model.affine_inverse())
 
-## Turns the glove where it holds something, about the line through its palm. hold_fingers() puts it
-## back every frame.
-func turn_on_grip(angle: float) -> void:
-	var at := visible_frame()
-	var axis := at.basis.x.normalized()
-	var palm := at * (rest.affine_inverse() * palm_in_controller)
-	global_transform = Transform3D(Basis.IDENTITY, palm) * Transform3D(Basis(axis, angle), Vector3.ZERO) * Transform3D(Basis.IDENTITY, -palm) * global_transform
-
 func begin_frame() -> void:
 	claimed = false
 

@@ -41,6 +41,9 @@ const MODELS := {
 		"slide_grab": Vector3(0.0, 0.042, 0.06),
 		# Palm 3.6 cm under the magazine base (as on the nxr Glock).
 		"magazine": "Magazine", "well": Vector3(0.0, -0.121, 0.069), "mag_anim": "mag",
+		# The magazine slides in with the hand (vr_firearm.gd _slide_magazine): "mag_axis" is the way
+		# out of the well (the grip's 17 degree rake), "mag_travel" from the mouth to seated.
+		"mag_axis": Vector3(0.0, -0.9563, 0.2924), "mag_travel": 0.11,
 		"support": Vector3(0.0, -0.06, 0.02),
 		# The suppressor is a separate item in the game: hidden until it is fitted.
 		"hidden": ["Suppressor"],
@@ -77,7 +80,7 @@ const MODELS := {
 	# Stinger: the missile goes in tail first through the muzzle ("hold" = where the hand takes it).
 	3: {"file": "res://vr_models/weapons/vr_gun_nikita.glb", "grips": "weapon/nikita", "poses": "res://vr_hand_poses_rifle.res", "palette": true,
 		"albedo": "res://vr_models/weapons/vr_gun_nikita_albedo.png", "roughness": "res://vr_models/weapons/vr_gun_nikita_roughness.png", "metallic": "res://vr_models/weapons/vr_gun_nikita_metallic.png",
-		"grab_point": Transform3D.IDENTITY,
+		"grab_point": Transform3D.IDENTITY, "shoulder_tube": true,
 		"primary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.0576804, -0.0226481)), "primary_anim": "grip", "trigger_anim": "trigger",
 		"secondary_pose": Transform3D(Basis.IDENTITY, Vector3(0, -0.05, -0.19)), "secondary_anim": "secondary",
 		"two_handed": true, "chambers_on_seat": true, "locks_open": false,
@@ -250,7 +253,7 @@ static func config(weapon: int) -> Dictionary:
 	var scaled := base.duplicate()
 	for name in SCALED_POINTS:
 		if scaled.has(name): scaled[name] = (scaled[name] as Vector3) * scale
-	for name in ["slide_travel", "bolt_travel", "trigger_offset", "trigger_travel"]:
+	for name in ["slide_travel", "bolt_travel", "trigger_offset", "trigger_travel", "mag_travel"]:
 		if scaled.has(name): scaled[name] = float(scaled[name]) * scale
 	if scaled.has("slide_frame"): scaled.slide_frame = Transform3D((scaled.slide_frame as Transform3D).basis, (scaled.slide_frame as Transform3D).origin * scale)
 	scaled.model_xform = (base.get("model_xform", Transform3D.IDENTITY) as Transform3D).scaled(Vector3.ONE * scale)

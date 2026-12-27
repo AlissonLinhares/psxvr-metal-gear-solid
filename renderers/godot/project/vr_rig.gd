@@ -52,6 +52,8 @@ const VIEW_TORTURE_SCENE := 1024
 const VIEW_PAL_SHIFT := 11
 # A boss that Snake can grab (Ninja, Liquid) is here: a grab throws him, never chokes (MGS_VR_VIEW_BOSS).
 const VIEW_BOSS := 8192
+# C4 is set and has not gone off yet: its remote stays (vr_ordnance.gd).
+const VIEW_C4_SET := 16384
 # The M60 may be held now: Snake mans the escape jeep (include/mgs_vr_m60.h).
 const VIEW_M60 := 1 << 20
 ## The jeep's tunnel (s19b) is built at half size (mgs_vr_m60.h MGS_VR_VIEW_M60_HALF).
@@ -98,6 +100,7 @@ const VrPerf = preload("res://vr_perf.gd")
 const VrTorture = preload("res://vr_torture.gd")
 const VrMenuNav = preload("res://vr_menu_nav.gd")
 const VrWallBlackout = preload("res://vr_wall_blackout.gd")
+const VrHeadBoxes = preload("res://vr_head_boxes.gd")
 const VrBody = preload("res://vr_body.gd")
 const VrTrackingWatch = preload("res://vr_tracking_watch.gd")
 const VrRide = preload("res://vr_ride.gd")
@@ -170,6 +173,8 @@ var tracking_watch := VrTrackingWatch.new()
 var overlays := VrOverlays.new()
 ## Black view while the real head is behind or inside a wall or an object (vr_wall_blackout.gd).
 var wall_blackout := VrWallBlackout.new()
+## The guards' head shot colliders in red, to check them by eye (vr_head_boxes.gd SHOW).
+var head_boxes := VrHeadBoxes.new()
 ## Snake's body under the head and behind the gloves; null when the launcher turns it off (vr_body.gd).
 var body: VrBody
 
@@ -403,6 +408,10 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 	viewport.add_child(overlays)
 	overlays.setup(VR_LAYER, head)
 	wall_blackout.setup(VR_LAYER, head)
+	head_boxes.name = "HeadBoxes"
+	viewport.add_child(head_boxes)
+	head_boxes.setup(VR_LAYER)
+	scene_view.mod_api.camera_update_requested.connect(head_boxes.scene_posed)
 	effects.setup(VR_LAYER)
 	viewport.add_child(torture)
 	torture.setup(VR_LAYER, head)
@@ -420,6 +429,11 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 	inventory.inventory_art = inventory_art
 	# A readied grenade keeps the weapon drawn until it has left the hand.
 	inventory.keep_weapon = ordnance.keeps_weapon
+	# The C4 remote kept after the last charge: put into the backpack or a hip slot, and taken again.
+	inventory.remote_side = ordnance.remote_side
+	inventory.remote_put_away = ordnance.put_remote_away
+	inventory.remote_waits = ordnance.remote_waits
+	inventory.remote_take = ordnance.take_remote
 	# Hand to hand: the gun passes to the hand at its grip (or support) when the other lets go.
 	inventory.weapon_taker = func(side: String) -> bool: return weapon_handler.takes_over(side) or weapon_second.takes_over(side)
 	# Let go of the grip with the other hand on the support: the gun stays in that hand, which
@@ -435,7 +449,7 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 	inventory.set_palms(left_hand.palm_in_controller, right_hand.palm_in_controller)
 	inventory.set_gloves(left_hand, right_hand)
 	inventory.set_radar_texture(radar_texture if radar_texture != null else flat_texture)
-	_build_screen(screen, flat_texture, 2.4)
+	build_screen(screen, flat_texture, 2.4)
 	origin.add_child(screen)
 	recorder = VrRecorder.new()
 	add_child(recorder)
@@ -457,7 +471,7 @@ func initialize(world_viewport: SubViewport, view: Node3D, flat_texture: Texture
 func set_status_bars(state: Dictionary, hud: bool) -> void:
 	if watch != null: watch.set_status(state, hud)
 
-func _build_screen(target: MeshInstance3D, flat_texture: Texture2D, width: float) -> void:
+static func build_screen(target: MeshInstance3D, flat_texture: Texture2D, width: float) -> void:
 	var size := Vector2(flat_texture.get_size())
 	var quad := QuadMesh.new()
 	quad.size = Vector2(width, width * size.y / maxf(size.x, 1.0))
@@ -481,6 +495,7 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		# One VR state per native game frame: grab taps last a few of them (vr_inventory.gd TAP_TICKS).
 		inventory.native_ticks += 1
 		native_flags = payload.decode_u32(4)
+		ordnance.charges_set = (native_flags & VIEW_C4_SET) != 0
 		# VERY EASY swaps the FA-MAS for the MP5 SD (vr_guns.gd VERY_EASY_MODELS).
 		VrGuns.very_easy = (native_flags & VIEW_VERY_EASY) != 0
 		VrGuns.both_rifles = (native_flags & VIEW_BOTH_RIFLES) != 0
@@ -502,6 +517,7 @@ func exchange(payload: PackedByteArray) -> PackedByteArray:
 		# Whole-screen flash and texts beside objects, read in any view (shown in gameplay only).
 		overlays.read_state(payload, 404)
 		wall_blackout.read_state(payload)
+		head_boxes.read_state(payload)
 		# Snowfield (s12a-s12c): the game's fog is off, reference.gdshader draws a light one.
 		var fog := payload.decode_u32(588) if payload.size() >= 592 else 0
 		if fog != native_fog:
@@ -1094,6 +1110,7 @@ func _process_rig(delta: float) -> void:
 		center = head.transform.origin - Vector3(horizontal.x, offset.y, horizontal.y)
 	_update_follow(gameplay, basis, anchor, Vector3(horizontal.x, 0, horizontal.y))
 	VrPerf.add("follow", t)
+	if gameplay: anchor += up * _floor_lift(now)
 	origin.global_transform = Transform3D(basis, anchor - basis * center)
 	# Ocelot's torture: the view keeps inside Snake's field of view (soft limit, vr_torture.gd).
 	if gameplay and torture_active:
@@ -1109,6 +1126,7 @@ func _process_rig(delta: float) -> void:
 	head.cull_mask = VR_LAYER if theater else (world_mask | VR_LAYER | vision.extra_layers())
 	torture.update(gameplay and torture_active and not theater, head.global_transform, facing, up, origin.world_scale)
 	overlays.update(gameplay and not theater, up)
+	head_boxes.update(gameplay and not theater)
 	wall_blackout.update(gameplay and not theater and not torture_active,
 		_to_native(head.global_transform.origin) * 1000.0, delta)
 	VrPerf.add("torture", t)
@@ -1143,6 +1161,40 @@ func build_theater() -> void:
 static func body_floor(stance: int, standing: float, offset: float) -> float:
 	return (standing * (0.8 if stance == 2 else 0.42 if stance == 1 else 0.0) - offset) / 1000.0
 
+## The view is lowered for a standing player. One who sits or lies down as well would have the eyes under
+## Snake's floor (a black view): it is raised by what is missing. Then the head moves freely again, between
+## just above the floor and a little over the eye height of Snake's stance.
+const EYE_OVER_FLOOR := 0.16
+## At the change of stance itself: where a standing player's eyes are when Snake lies.
+const EYE_LYING := 0.29
+const EYE_OVER_STANCE := 0.25
+## What the view is raised by now, and how far Snake's floor still is from its place (_update_body).
+var floor_lift := 0.0
+var floor_lag := 0.0
+var lift := 0.0
+var lift_stance := 0
+## A change of stance: from these two, along with the view's own way down or up (_smoothed_eye).
+var change_from := Vector2.ZERO
+var change_time := -INF
+var change_interval := 0.0
+
+func _floor_lift(now: float) -> float:
+	var stance: int = 0 if native_flags & VIEW_M60_GUNNER or torture_active else inventory.stance
+	if stance != lift_stance:
+		lift = maxf(EYE_LYING - head.transform.origin.y + body_floor(stance, standing_height, height_offset), 0.0)
+		change_from = Vector2(floor_lift, body_floor(lift_stance, standing_height, height_offset) + floor_lag)
+		change_time = eye_time if eye_previous != eye_current else -INF
+		change_interval = eye_interval
+	lift_stance = stance
+	var ground := body_floor(stance, standing_height, height_offset)
+	var eye := head.transform.origin.y - ground
+	var missing := maxf(EYE_OVER_FLOOR - eye, 0.0)
+	lift = clampf(lift, missing, maxf(missing, standing_height / 1000.0 - body_floor(stance, standing_height, 0.0) + EYE_OVER_STANCE - eye)) if stance != 0 else 0.0
+	var part := clampf((now - change_time) / maxf(change_interval, 0.001), 0.0, 1.0)
+	floor_lift = lerpf(change_from.x, lift, part)
+	floor_lag = (change_from.y - ground) * (1.0 - part)
+	return floor_lift
+
 ## Snake's body, unless the launcher turned it off. The game plays without it: a model that does not
 ## load leaves the gloves alone, as with the option off.
 func build_body() -> void:
@@ -1161,6 +1213,12 @@ func _watch_gun() -> String:
 	if weapon_handler == null or not weapon_handler.support or weapon_handler.off_side() != "left" or not left_hand.claimed: return ""
 	return weapon_handler.settings.get("grips", "")
 
+## The hand on the grip of a long gun that the other hand supports, else null.
+func _long_gun_hand() -> VrHand:
+	if weapon_handler == null or not weapon_handler.support or not weapon_handler.settings.get("two_handed", false): return null
+	if not left_hand.visible or not right_hand.visible: return null
+	return left_hand if weapon_handler.main_side == "left" else right_hand
+
 ## Snake's body, after the head and both gloves have their place for this frame. `cinema`: menus,
 ## Codec and cutscenes on the virtual screen. The player stands there on their own floor, whatever
 ## Snake does in the scene.
@@ -1171,16 +1229,18 @@ func _update_body(shown: bool, delta: float, cinema := false) -> void:
 	body.cinema = cinema
 	var gloves := {}
 	var to_origin := origin.global_transform.affine_inverse()
-	# The glove on a gun's handguard turns a little towards its arm.
-	if shown and weapon_handler != null and weapon_handler.support:
-		var helper := left_hand if weapon_handler.off_side() == "left" else right_hand
-		if helper.visible and helper.claimed: helper.turn_on_grip(body.grip_turn("L" if helper == left_hand else "R", to_origin * helper.visible_frame()))
 	for pair in [["left", left_hand], ["right", right_hand]]:
 		var hand: VrHand = pair[1]
 		if hand.visible: gloves[pair[0]] = to_origin * hand.visible_frame()
 	var aboard := not cinema and (native_flags & VIEW_M60_GUNNER) != 0
 	var stance: int = 0 if aboard or cinema else inventory.stance
-	var floor_y := 0.0 if cinema else body_floor(stance, standing_height, height_offset)
+	var floor_y := 0.0 if cinema else body_floor(stance, standing_height, height_offset) + floor_lag - floor_lift
+	# Both hands at a long gun: the chest turns for it.
+	var gun_hand := _long_gun_hand()
+	if gun_hand != null: body.gun_side = -1.0 if gun_hand == left_hand else 1.0
+	body.long_gun = Vector3.ZERO
+	body.shoulder_tube = weapon_handler != null and weapon_handler.settings.get("shoulder_tube", false)
+	if gun_hand != null: body.long_gun = to_origin * (left_hand if gun_hand == right_hand else right_hand).visible_frame().origin - to_origin * gun_hand.visible_frame().origin
 	body.update(shown, head.transform, -inventory._yaw_frame().basis.z, floor_y,
 		stance, gloves, origin.world_scale, delta)
 	if watch != null:
@@ -1424,6 +1484,7 @@ func _update_buttons(gameplay: bool, delta: float) -> void:
 	t = Time.get_ticks_usec()
 	_set_weapon_hand()
 	ordnance.set_epoch(int(inventory._snapshot().get("epoch", -1)))
+	ordnance.c4_owned = inventory.c4_owned()
 	ordnance.update(hands and inventory.holding_weapon(), weapon_handler.weapon, inventory.hand_empty(ordnance.off_side()), now, delta, hands)
 	hand_bits = ordnance.filter(hand_bits, now)
 	# A thrown grenade leaves the hand empty: the next one must be taken again.

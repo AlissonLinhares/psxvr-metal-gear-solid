@@ -13,6 +13,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+import { AIMS, HEIGHTS, gunFrame, readLimits, solveArm, watchBehind } from './arm.js';
 
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
@@ -268,7 +269,8 @@ async function loadGlove(side, ghost) {
 	const rest = {};
 	for (const name in bones) rest[name] = bones[name].quaternion.clone();
 	scene.add(node);
-	const glove = { side, node, mesh, bones, rest, material };
+	node.updateMatrixWorld(true);
+	const glove = { side, node, mesh, bones, rest, material, wristRest: node.matrixWorld.clone().invert().multiply(bones.Wrist.matrixWorld).invert() };
 	if (!ghost) prepareGloveGeometry(glove);
 	return glove;
 }
@@ -571,6 +573,7 @@ function placeTrigger(grip, pull) {
 async function loadTriggerAngles() {
 	try {
 		const source = await fetch('/res/vr_guns.gd').then((r) => (r.ok ? r.text() : ''));
+		readLimits(await fetch('/res/vr_body.gd').then((r) => (r.ok ? r.text() : '')));
 		const chunks = source.split('"grips": "').slice(1);
 		for (const chunk of chunks) {
 			const key = chunk.slice(0, chunk.indexOf('"'));
@@ -679,6 +682,72 @@ function updateMarkers() {
 	}
 	updateHandBalls();
 	scene.updateMatrixWorld(true);
+	updateArm();
+}
+
+// ---------------------------------------------------------------- arm at a support hand
+
+const FOREARM = new THREE.CylinderGeometry(0.036, 0.026, 1, 16, 1, true).rotateX(Math.PI / 2);
+const isSupport = () => !bodyMode && !handsMode && entry() && entry().kind === 'weapon' && current.pose.startsWith('secondary');
+
+// The hand that is seen (vr_hand.gd visible_frame): the glove node turned by its wrist bone.
+function visibleHand(glove) {
+	glove.node.updateMatrixWorld(true);
+	return glove.bones.Wrist.matrixWorld.clone().multiply(glove.wristRest);
+}
+
+// The arm of a support pose with the gun aimed level, then the worst of the game's eight test aims.
+function solveSupport(all = true) {
+	const side = pose().hand, hand = visibleHand(gloves[side]);
+	const pistol = (triggerSettings[current.key] || {}).twoHanded === false;
+	const result = [];
+	for (const [aimName, aim] of all ? AIMS : AIMS.slice(0, 1)) for (const [height, low] of all ? HEIGHTS : HEIGHTS.slice(0, 1)) {
+		const gun = gunFrame(aim, low, side, pistol);
+		result.push({ ...solveArm(side, gun.clone().multiply(hand)), gun, where: `${aimName}, ${height}` });
+	}
+	return result;
+}
+
+let armTimer = 0;
+$('arm-show').addEventListener('click', () => selectPose('secondary'));
+function updateArm() {
+	clearTimeout(armTimer);
+	const box = $('arm-section'), gun = !bodyMode && !handsMode && entry() && entry().kind === 'weapon' && 'secondary' in entry().poses;
+	box.style.display = gun ? '' : 'none';
+	box.style.borderColor = '';
+	$('arm-show').style.display = isSupport() ? 'none' : '';
+	$('arm-result').innerHTML = '';
+	placeWatch(null);
+	if (gun && !isSupport() && pose().hand === 'right' && gloves.left.node.visible) {
+		// The other glove shown is the one on the support.
+		const held = gunFrame(AIMS[0][1], HEIGHTS[0][1], 'left', (triggerSettings[current.key] || {}).twoHanded === false);
+		placeWatch(held.clone().invert().multiply(solveArm('left', held.clone().multiply(visibleHand(gloves.left))).watch));
+	}
+	if (!isSupport()) return;
+	const [level] = solveSupport(false);
+	const back = level.gun.clone().invert();
+	if (pose().hand === 'left') placeWatch(back.clone().multiply(level.watch));
+	const elbow = level.elbow.clone().applyMatrix4(back), wrist = level.wrist.clone().applyMatrix4(back);
+	const forearm = new THREE.Mesh(FOREARM, new THREE.MeshStandardMaterial({ color: level.strain < 1.01 ? 0x43a047 : 0xe53935, transparent: true, opacity: 0.55, roughness: 0.8, side: THREE.DoubleSide, depthWrite: false }));
+	forearm.position.copy(elbow).lerp(wrist, 0.5);
+	forearm.lookAt(elbow);
+	forearm.scale.set(1, 1, elbow.distanceTo(wrist));
+	markers.add(forearm);
+	forearm.updateMatrixWorld(true);
+	showArm(level, null);
+	// The eight aims take longer: once the hand stands still.
+	armTimer = setTimeout(() => { if (isSupport()) showArm(level, solveSupport()); }, 120);
+}
+
+function showArm(level, all) {
+	const line = (name, at) => `<div style="color:${at.strain < 1.01 ? '#66bb6a' : '#ef5350'}">${name}: dobra ${Math.round(at.flex)}° de 90°, lado ${Math.round(at.side)}° de 35° (${Math.round(at.strain * 100)}% do limite), giro na manga ${Math.round(at.twist)}°</div>`;
+	let text = line('Mira reta', level);
+	if (all) {
+		const worst = all.reduce((a, b) => (b.strain > a.strain ? b : a));
+		text += line(`Pior (${worst.where})`, worst) + `<div>${all.filter((at) => at.strain >= 1.01).length} de ${all.length} miras passam do limite</div>`;
+	}
+	$('arm-result').innerHTML = text;
+	$('arm-section').style.borderColor = (all || [level]).some((at) => at.strain >= 1.01) ? '#ef5350' : '#66bb6a';
 }
 
 // ---------------------------------------------------------------- gizmo and numbers
@@ -1335,7 +1404,7 @@ $('mode-rotate').onclick = () => setMode('rotate');
 $('mode-scale').onclick = () => setMode('scale');
 $('show-colliders').onchange = buildShapeMeshes;
 $('collider-defaults').onclick = createDefaultColliders;
-$('show-watch').onchange = () => { if (watch) watch.holder.visible = $('show-watch').checked; };
+$('show-watch').onchange = updateArm;
 $('space').onclick = toggleSpace;
 $('fit-fingers').onclick = () => { pushUndo(); fitAllFingers(); setDirty(); buildFingerPanel(); showClip(check(gloves[pose().hand])); };
 $('fit-palm').onclick = () => { pushUndo(); resolvePalm(); afterHandEdit(); showClip(check(gloves[pose().hand])); };
@@ -1498,17 +1567,81 @@ $('scale').addEventListener('change', () => setScale(parseFloat($('scale').value
 $('scale-reset').onclick = () => setScale(100);
 window.addEventListener('beforeunload', (event) => { if (dirty) { event.preventDefault(); event.returnValue = ''; } });
 
-// ---------------------------------------------------------------- watch on the left glove
+// ---------------------------------------------------------------- watch on the left sleeve
 
-// The game's wrist watch (vr_watch.gd): on the left glove's Wrist bone, BONE_BASIS and
-// DEFAULT_OFFSET (+ WRIST_HALF) of vr_watch.gd. Shown so poses keep it out of the gun.
+// The game's wrist watch where it is with Snake's body on: over the left sleeve's cuff
+// (vr_body.gd watch_frame, vr_watch.gd wear_on_sleeve), moving with the forearm, in the place round
+// the wrist of the gun that the hand supports. Shown so poses keep it out of the gun.
 let watch = null;
+// vr_watch.gd, read from the game's source: numbers, the strap's tables and each gun's place.
+const strap = { rooms: {}, places: {} };
+async function readWatch() {
+	const source = await fetch('/res/vr_watch.gd').then((r) => (r.ok ? r.text() : ''));
+	for (const [, name, value] of source.matchAll(/^const (\w+) := (-?[\d.]+)/gm)) strap[name] = parseFloat(value);
+	for (const [, name, x, y] of source.matchAll(/^const (STRAP_MIDDLE|CUFF_MIDDLE) := Vector2\((-?[\d.]+), (-?[\d.]+)\)/gm)) strap[name] = [parseFloat(x), parseFloat(y)];
+	for (const [, name, list] of source.matchAll(/^const (\w+)_ROOM: Array\[float\] = \[([^\]]+)\]/gm)) strap.rooms[name] = list.split(',').map(parseFloat);
+	const own = source.match(/const GUN_PLACES := \{([^}]+)\}/), turned = source.match(/const TURNED_GUNS := \[([^\]]+)\]/);
+	if (own) for (const [, key, part] of own[1].matchAll(/"([^"]+)": Vector2\((-?[\d.]+)/g)) strap.places[key] = parseFloat(part);
+	else if (turned) for (const [, key] of turned[1].matchAll(/"([^"]+)"/g)) strap.places[key] = 1;
+}
+
+const smoothstep = (from, to, v) => { const x = Math.min(1, Math.max(0, (v - from) / (to - from))); return x * x * (3 - 2 * x); };
+// A point of the strap closed round the cuff (vr_watch.gd on_cuff), `part` 0..1 of the way round the wrist.
+function onCuff(point, part) {
+	const rooms = strap.rooms[part > 0.75 ? 'TURNED' : part > 0.25 ? 'MIDDLE' : 'CUFF'];
+	const y = point.y - strap.STRAP_MIDDLE[0], z = point.z - strap.STRAP_MIDDLE[1], length = Math.hypot(y, z);
+	const angle = Math.atan2(z, y) / DEG, step = ((angle % 360 + 360) % 360) / 15, at = Math.floor(step), t = step - at;
+	const [pre, a, b, post] = [23, 0, 1, 2].map((i) => rooms[(at + i) % 24]);
+	const room = 0.5 * (2 * a + (b - pre) * t + (2 * pre - 5 * a + 4 * b - post) * t * t + (3 * a - pre - 3 * b + post) * t * t * t);
+	const to = Math.atan2(z, y) - Math.sign(angle) * strap.STRAP_TUCK * (1 - smoothstep(57, 90, Math.abs(angle))) * DEG, reach = length + room * 0.001;
+	const free = smoothstep(strap.STRAP_HINGE, strap.STRAP_FREE, Math.abs(angle));
+	const cuff = new THREE.Vector3(point.x, strap.CUFF_MIDDLE[0] - strap.TURNED_LIFT * part + Math.cos(to) * reach, strap.CUFF_MIDDLE[1] + Math.sin(to) * reach);
+	return point.clone().lerp(cuff, free);
+}
+
+function fitStrap(part) {
+	if (watch.part === part) return;
+	watch.part = part;
+	for (const { mesh, points, rigid } of watch.strap) {
+		const position = mesh.geometry.attributes.position, into = mesh.matrixWorld.clone().premultiply(watch.holder.matrixWorld.clone().invert()), out = into.clone().invert();
+		let move = null;
+		if (rigid) {
+			// The steel buckle keeps its shape and lies on the strap.
+			const middle = new THREE.Box3().setFromArray(points).getCenter(new THREE.Vector3()).applyMatrix4(into), along = new THREE.Vector3(0, 0, 0.004);
+			const side = onCuff(middle.clone().add(along), part).sub(onCuff(middle.clone().sub(along), part));
+			move = new THREE.Matrix4().makeRotationX(Math.atan2(-side.y, side.z)).multiply(new THREE.Matrix4().makeTranslation(middle.clone().negate()));
+			move.premultiply(new THREE.Matrix4().makeTranslation(onCuff(middle, part)));
+		}
+		for (let i = 0; i < position.count; i++) {
+			const point = new THREE.Vector3().fromArray(points, i * 3).applyMatrix4(into);
+			position.setXYZ(i, ...(move ? point.applyMatrix4(move) : onCuff(point, part)).applyMatrix4(out));
+		}
+		position.needsUpdate = true;
+		mesh.geometry.computeVertexNormals();
+		mesh.geometry.computeBoundingSphere();
+	}
+}
+
+// `sleeve`: the watch's place on a solved arm (object frame); null: behind a straight wrist.
+function placeWatch(sleeve) {
+	if (!watch) return;
+	watch.holder.visible = watchShown();
+	if (!watch.holder.visible) return;
+	const part = sleeve ? strap.places[current.key] || 0 : 0, middle = strap.CUFF_MIDDLE;
+	const round = new THREE.Matrix4().makeRotationX(strap.TURNED_ANGLE * part * DEG)
+		.multiply(new THREE.Matrix4().makeTranslation(0, strap.TURNED_LIFT * part - middle[0], -middle[1])).premultiply(new THREE.Matrix4().makeTranslation(0, middle[0], middle[1]));
+	watch.holder.matrix.copy(sleeve || watchBehind(visibleHand(gloves.left))).multiply(round);
+	watch.holder.updateMatrixWorld(true);
+	fitStrap(part);
+}
+
 async function loadWatch() {
 	try {
+		await readWatch();
 		const gltf = await loadGltf('/res/vr_models/items/vr_item_watch.glb');
 		const holder = new THREE.Group();
 		holder.matrixAutoUpdate = false;
-		holder.matrix.makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, -1)).setPosition(0.024, -0.035, -0.0025);
+		holder.visible = false;
 		const meshes = [];
 		gltf.scene.traverse((child) => {
 			if (!child.isMesh) return;
@@ -1516,8 +1649,15 @@ async function loadWatch() {
 			meshes.push(child);
 		});
 		holder.add(gltf.scene);
-		gloves.left.bones.Wrist.add(holder);
-		watch = { holder, meshes };
+		scene.add(holder);
+		holder.updateMatrixWorld(true);
+		const strapMeshes = [];
+		for (const mesh of meshes) {
+			let name = '';
+			for (let node = mesh; node && node !== holder; node = node.parent) name = name || (node.name.match(/^(StrapHoles|StrapBuckle|Keepers|Buckle)/) || [''])[0];
+			if (name) strapMeshes.push({ mesh, points: Float32Array.from(mesh.geometry.attributes.position.array), rigid: name === 'Buckle' });
+		}
+		watch = { holder, meshes, strap: strapMeshes, part: null };
 	} catch (error) {
 		console.warn('watch model not loaded', error);
 	}
@@ -2057,6 +2197,7 @@ async function selectBody() {
 	$('title').textContent = 'Zonas do corpo';
 	$('poses').innerHTML = '<p class="hint">Medidas em metros reais a partir dos olhos (o boneco tem os olhos a 1,70 m), viradas para onde o tronco olha; rosto e boca seguem a cabeça. Mantenha a base do rádio na mesma altura do topo da mochila para não sobrar um vão entre os dois. A mão pega uma zona quando a bola dela (branca, raio ' + (handReach() * 100).toFixed(1) + ' cm; ajuste em qualquer arma ou item, região Mão) toca a zona; as duas bolas brancas mostram esse tamanho. Coldres e munição ficam numa fração da altura dos olhos.</p>';
 	$('hand-panel').style.display = 'none';
+	updateArm();
 	$('hud').textContent = 'Zonas do corpo · clique em editar e arraste (G mover, T tamanho)';
 	buildColliderPanel();
 	buildShapeMeshes();
@@ -2121,6 +2262,7 @@ async function selectHands() {
 	$('title').textContent = 'Mãos';
 	$('poses').innerHTML = '<p class="hint">A bola branca é o que o jogo usa para tocar em tudo (armas, itens, zonas do corpo). Ajuste na mão direita (G mover, T tamanho, ou os números, em cm a partir do controle); a esquerda recebe o espelho. Os eixos marcam o controle de cada mão.</p>';
 	$('hand-panel').style.display = 'none';
+	updateArm();
 	$('hud').textContent = 'Mãos · clique na bola da mão direita ou em editar';
 	placeHandsView();
 	buildColliderPanel();
@@ -2163,7 +2305,7 @@ window.editor = {
 	xray: (on = true) => { $('xray').checked = on; $('xray').onchange(); },
 	clipBones: () => { const result = check(gloves[pose().hand]); const count = {}; for (const item of [...result.clipped, ...result.reverse]) count[item.bone] = Math.max(count[item.bone] || 0, Math.round(item.depth * 1000)); return count; },
 	look: async (key, name) => { if (key) await select(key, name); $('show-other').checked = false; await selectPose(current.pose); return summarize(check(gloves[pose().hand])); },
-	selectBody, editShape, createDefaultColliders, addSwappedPoses, shapeDepth, palmOf, touchOf, otherPose, get otherBall() { return otherBall; }, get activeBall() { return activeBall; }, get editTarget() { return editTarget; },
+	solveSupport, get watch() { return watch; }, selectBody, editShape, createDefaultColliders, addSwappedPoses, shapeDepth, palmOf, touchOf, otherPose, get otherBall() { return otherBall; }, get activeBall() { return activeBall; }, get editTarget() { return editTarget; },
 	camera, orbit, current, setQuad, placeQuadCameras, gloves, scene, models, skin, THREE,
 };
 

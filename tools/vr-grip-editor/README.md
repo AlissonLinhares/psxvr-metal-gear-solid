@@ -31,6 +31,14 @@ so the browser needs internet). The server only listens on 127.0.0.1.
   for one pose or all of them; red dots show where the glove goes through.
 - `4 lados` shows right, left, front and top views.
 
+## Wrist limits (support hand)
+
+On a gun's other poses that box has a button that opens the support pose. A support pose shows the forearm the game would draw with the gun aimed level, and the box over
+the 3D view says how far the wrist bends: green within the game's limits, red past them. The second line is the worst of
+the eight aims and heights of `rifles()` in `tests/vr_body_rig_test.gd` (a pistol is held further
+out). `arm.js` solves the arm as `vr_body.gd` does and reads the limits from it; the model's bones
+are copied there, so a change of the arm's solver or of the body model must be made there too.
+
 ## Swapped hand (left hand as the main one)
 
 When a gun or charge changes hands in the game, the left hand holds it with the right hand's
@@ -39,8 +47,10 @@ starting from that mirror: `primary_left` / `trigger_left` (+ `aim_left`, the le
 aim pose), `secondary_right`, `slide_right`, `magazine_right`; ordnance `left`, `pin_right`,
 `remote_right`. Edit them like any pose (e.g. to keep the watch out of the gun or straighten the
 trigger hand); `Copiar espelho da outra mão` resets one to the mirror, `Apagar esta pose` makes
-the game mirror again. The game's wrist watch is drawn on the left glove (`relógio`) and the
-clipping check reports watch points inside the object.
+the game mirror again. The game's wrist watch (`relógio`) is drawn where the
+game wears it with Snake's body on: on the left sleeve, moving with the forearm, in the gun's own place
+round the wrist (read from `vr_watch.gd` and `vr_body.gd`). The clipping check reports watch points
+inside the object.
 
 ## Colliders (grab regions)
 

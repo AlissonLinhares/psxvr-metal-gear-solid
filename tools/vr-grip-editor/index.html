@@ -20,6 +20,8 @@
 	#view { position: relative; }
 	#view canvas { display: block; }
 	#hud { position: absolute; left: 10px; top: 8px; pointer-events: none; color: var(--muted); font-size: 12px; text-shadow: 0 1px 2px #000; }
+	#arm-section { position: absolute; top: 30px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 94%; padding: 8px 12px; background: #1d2125e6; border: 2px solid var(--line); border-radius: 6px; font-size: 14px; pointer-events: none; }
+	#arm-section button { pointer-events: auto; }
 	#labels span { position: absolute; color: var(--muted); font-size: 11px; pointer-events: none; }
 	body.quad #view::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat, linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat; }
 	#status { position: absolute; left: 10px; bottom: 8px; color: var(--muted); font-size: 12px; }
@@ -61,6 +63,10 @@
 <main id="view">
 	<div id="hud"></div>
 	<div id="labels" style="display:none"><span style="left:8px;top:22px">Direita</span><span style="left:calc(50% + 8px);top:22px">Esquerda</span><span style="left:8px;top:calc(50% + 6px)">Frente</span><span style="left:calc(50% + 8px);top:calc(50% + 6px)">Cima</span></div>
+	<div id="arm-section" style="display:none">
+		<b>Pulso da mão de apoio</b> <button class="tool" id="arm-show" title="Abre a pose Apoio desta arma">Ver limites</button>
+		<div id="arm-result"></div>
+	</div>
 	<div id="status">Carregando…</div>
 </main>
 <aside id="side">
