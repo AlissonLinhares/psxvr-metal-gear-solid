@@ -5,8 +5,8 @@
 # PSXVR: Metal Gear Solid Integral
 
 > [!IMPORTANT]
-> **This project is in development.** A preview build is available in
-> [Releases](../../releases). To hear about the full release and follow the news,
+> **This project is currently in open testing.** A alpha build is available in
+> [Releases](../../releases). To learn more about the project,
 > subscribe to the [YouTube channel](https://www.youtube.com/@alissonlinhares).
 
 **PSXVR: Metal Gear Solid Integral** is a VR mod for the PlayStation version of
@@ -36,7 +36,7 @@ everyone who grew up sneaking through Shadow Moses. I hope you like it!
 
 ### 1. Download the launcher
 
-You need a Windows PC. Download `psxvr_mgs_preview.exe` from the **Preview Build** in
+You need a Windows PC. Download `psxvr_mgs.exe` from the **Latest Build** in
 [Releases](../../releases) and put it in a folder of its own. It is a single file,
 so there is nothing to install.
 
@@ -97,13 +97,13 @@ when you press **Play** and tells you if one is not accepted.
 
 ### 4. Put everything in the same folder
 
-Put the disc images next to `psxvr_mgs_preview.exe`. If you use CUE/BIN, keep each CUE
+Put the disc images next to `psxvr_mgs.exe`. If you use CUE/BIN, keep each CUE
 with its BIN. The folder should look like this (your file names can be
 different):
 
 ```text
 PSXVR/
-  psxvr_mgs_preview.exe
+  psxvr_mgs.exe
   Disc 1.cue
   Disc 1.bin
   Disc 2.cue
@@ -117,7 +117,7 @@ shows that the headset and both controllers are ready.
 
 ### 6. Open the launcher and play
 
-Double-click `psxvr_mgs_preview.exe`. The launcher finds the two discs by itself. If it
+Double-click `psxvr_mgs.exe`. The launcher finds the two discs by itself. If it
 does not, choose them with **Browse…** in the **Discs and display** tab. Then
 press **Play** and put on your headset.
 
