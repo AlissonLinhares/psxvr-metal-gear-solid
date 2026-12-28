@@ -5,9 +5,9 @@
 # PSXVR: Metal Gear Solid Integral
 
 > [!IMPORTANT]
-> **This project is in development and has not been released yet.** To hear about
-> the release and follow the news, subscribe to the
-> [YouTube channel](https://www.youtube.com/@alissonlinhares).
+> **This project is in development.** A preview build is available in
+> [Releases](../../releases). To hear about the full release and follow the news,
+> subscribe to the [YouTube channel](https://www.youtube.com/@alissonlinhares).
 
 **PSXVR: Metal Gear Solid Integral** is a VR mod for the PlayStation version of
 *Metal Gear Solid: Integral*.
@@ -36,8 +36,9 @@ everyone who grew up sneaking through Shadow Moses. I hope you like it!
 
 ### 1. Download the launcher
 
-Download `psxvr_mgs.exe` from [Releases](../../releases) and put it in a folder
-of its own. It is a single file, so there is nothing to install.
+You need a Windows PC. Download `psxvr_mgs_preview.exe` from the **Preview Build** in
+[Releases](../../releases) and put it in a folder of its own. It is a single file,
+so there is nothing to install.
 
 ### 2. Install SteamVR and connect your headset
 
@@ -48,6 +49,10 @@ runs on the PC, not on the headset.
 - **Quest 1, 2 or 3:** connect the headset to the PC with Steam Link, Meta Quest
   Link, Air Link or Virtual Desktop, whichever your Quest supports.
 - **Other headsets:** any headset that works with SteamVR will do.
+
+SteamVR is the simplest choice, but not the only one. The mod uses OpenXR, so you
+can also use Meta Quest Link, Air Link, Virtual Desktop or Windows Mixed Reality as
+the OpenXR runtime. In that case, start it instead of SteamVR in step 5.
 
 ### 3. Get your disc images
 
@@ -92,13 +97,13 @@ when you press **Play** and tells you if one is not accepted.
 
 ### 4. Put everything in the same folder
 
-Put the disc images next to `psxvr_mgs.exe`. If you use CUE/BIN, keep each CUE
+Put the disc images next to `psxvr_mgs_preview.exe`. If you use CUE/BIN, keep each CUE
 with its BIN. The folder should look like this (your file names can be
 different):
 
 ```text
 PSXVR/
-  psxvr_mgs.exe
+  psxvr_mgs_preview.exe
   Disc 1.cue
   Disc 1.bin
   Disc 2.cue
@@ -112,12 +117,13 @@ shows that the headset and both controllers are ready.
 
 ### 6. Open the launcher and play
 
-Double-click `psxvr_mgs.exe`. The launcher finds the two discs by itself. If it
+Double-click `psxvr_mgs_preview.exe`. The launcher finds the two discs by itself. If it
 does not, choose them with **Browse…** in the **Discs and display** tab. Then
 press **Play** and put on your headset.
 
-The first time you press **Play**, the launcher prepares your discs. This takes
-a few minutes, uses about 650 MB of disk space and happens only once.
+The first time you open the launcher, it unpacks about 290 MB of files. The first
+time you press **Play**, it also prepares your discs, which takes a few minutes and
+uses about 650 MB more. Each of these happens only once.
 
 </details>
 
@@ -152,8 +158,9 @@ a few minutes, uses about 650 MB of disk space and happens only once.
 | **Room-scale** | Snake follows you when you step physically. |
 | **Snake's body** | Shows your arms, chest and legs. When off, you see only the gloves. |
 
-**Gameplay** has two modes. **Nostalgic**, the default, makes minimal changes to
-the original gameplay. **Modern VR (Experimental)** lets you choose these changes:
+**Gameplay** has two modes. **Nostalgic (Recommended)**, the default, makes minimal
+changes to the original gameplay and is the best choice for beginners.
+**Modern VR (Experimental)** lets you choose these changes:
 
 | Modern VR option | What it does |
 | --- | --- |
@@ -227,6 +234,11 @@ the original gameplay. **Modern VR (Experimental)** lets you choose these change
     <td><img src="renderers/godot/project/vr_models/items/manual_pages/manual_page_21.png" alt="Menus and Codec"></td>
   </tr>
 </table>
+
+- **Skip a cutscene:** press A, B, X or Y.
+- **Turn the backpack pages:** hold the backpack in one hand. With the other, touch
+  an arrow with your index finger, or hold the trigger and drag sideways.
+- **MP5 SD:** it replaces the FA-MAS on the Very Easy difficulty.
 
 ## Gameplay
 

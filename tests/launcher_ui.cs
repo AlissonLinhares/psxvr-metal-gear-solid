@@ -108,7 +108,7 @@ internal static class LauncherUiTest
                 Hint(launcher, "vrRoomScale") == "Snake follows you when you step physically" &&
                 Hint(launcher, "vrBody") == "See your arms, chest and legs; off shows only the gloves", "An option lost its explanation");
             Require(All(launcher).OfType<RadioButton>().Select(box => box.Text).SequenceEqual(new[] {
-                "Nostalgic", "Modern VR (Experimental)" }), "Unexpected experience choices");
+                "Nostalgic (Recommended)", "Modern VR (Experimental)" }), "Unexpected experience choices");
             Require(Field<NeonCard>(launcher, "nostalgicExperience").Hint == "Minimal changes to the gameplay" &&
                 Field<NeonCard>(launcher, "modernExperience").Hint == "Choose the changes below", "Unexpected experience explanations");
             CheckIdentity(launcher);

@@ -223,7 +223,7 @@ namespace ReIntegral
         private void BuildExperience(Panel page)
         {
             LabelAt(page, "Gameplay", 0, 158, 300).Font = bold;
-            Card(page, nostalgicExperience, "Nostalgic", "Minimal changes to the gameplay", 0);
+            Card(page, nostalgicExperience, "Nostalgic (Recommended)", "Minimal changes to the gameplay", 0);
             Card(page, modernExperience, "Modern VR (Experimental)", "Choose the changes below", SecondColumn);
             CheckAt(page, modernHeadshot, "Headshots", "Enemies only", 0, 242);
             CheckAt(page, modernNoDamageCooldown, "No damage cooldown", "Enemies only", SecondColumn, 242);
