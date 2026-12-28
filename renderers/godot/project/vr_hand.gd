@@ -23,6 +23,9 @@ const FIT := Vector3(0.047, 0.024, 0.008)
 const REST_RIGHT := Transform3D(Basis(Vector3(0.96266, -0.132707, 0.235956), Vector3(0.0989945, 0.983804, 0.149432), Vector3(-0.251965, -0.120494, 0.960206)), Vector3(FIT.x, FIT.y - 0.048, FIT.z))
 const REST_LEFT := Transform3D(Basis(Vector3(0.96266, 0.132707, -0.235956), Vector3(-0.0989945, 0.983804, 0.149432), Vector3(0.251965, -0.120494, 0.960206)), Vector3(-FIT.x, FIT.y - 0.048, FIT.z))
 
+# Middle of the Touch controller's handle (controller frame, metres; the same for both hands).
+const HANDLE := Vector3(0.0, -0.0301, 0.095)
+
 # Finger curl blend per finger group (0 open .. 1 closed).
 enum { FINGER_OTHER, FINGER_INDEX, FINGER_THUMB }
 # Index resting on the trigger without pulling it; thumb resting on the controller's face,
@@ -38,6 +41,9 @@ var trigger := 0.0
 var grip := 0.0
 var thumb := 0.0
 var rest := Transform3D.IDENTITY
+# The empty glove's rest: `rest` turned about the controller's handle until the hand points where the controller does.
+# `rest` stays for whatever the hand holds (vr_grips.json is made with it).
+var empty_rest := Transform3D.IDENTITY
 var posed: Animation
 var hand_side := "right"
 # XROrigin world scale: the gloves keep their real size when the world is scaled.
@@ -68,6 +74,16 @@ var legacy_material: StandardMaterial3D
 func rest_local() -> Transform3D:
 	return Transform3D(rest.basis, rest.origin * world_scale).scaled_local(Vector3.ONE * world_scale)
 
+## The same for the empty hand.
+func empty_rest_local() -> Transform3D:
+	return Transform3D(empty_rest.basis, empty_rest.origin * world_scale).scaled_local(Vector3.ONE * world_scale)
+
+## `held` turned about the controller's handle, which stays in the closed hand, so that the hand points
+## along the controller.
+static func straightened(held: Transform3D, handle: Vector3) -> Transform3D:
+	var turn := Basis(Quaternion(held.basis.z.normalized(), Vector3.BACK))
+	return Transform3D(turn * held.basis, handle + turn * (held.origin - handle))
+
 ## How far FIT puts the glove of `side` from nxr's offset (controller frame, metres).
 static func fit(side: String) -> Vector3:
 	return Vector3(-FIT.x, FIT.y, FIT.z) if side == "left" else FIT
@@ -85,7 +101,6 @@ func load_hand(side: String, layer: int) -> String:
 	add_child(model)
 	hand_side = side
 	rest = REST_RIGHT if side == "right" else REST_LEFT
-	transform = rest
 	var skeletons := model.find_children("*", "Skeleton3D", true, false)
 	if skeletons.is_empty():
 		return "VR hand model has no skeleton: " + path
@@ -93,6 +108,8 @@ func load_hand(side: String, layer: int) -> String:
 	var palm := skeleton.find_bone("Palm_R" if side == "right" else "Palm_L")
 	var palm_point := model.transform * (skeleton.get_bone_global_rest(palm).origin if palm >= 0 else Vector3.ZERO)
 	palm_in_controller = rest * palm_point
+	empty_rest = straightened(rest, HANDLE)
+	transform = empty_rest
 	# The glove's own materials when the model has them; the old dark grey otherwise.
 	# glove_material is only the cloak's base tint.
 	var material := StandardMaterial3D.new()
@@ -143,7 +160,7 @@ func _fingertips(model: Node3D) -> Vector3:
 	var index := skeleton.find_bone("Index_Tip" + suffix)
 	var middle := skeleton.find_bone("Middle_Tip" + suffix)
 	if index < 0 or middle < 0: return palm_in_controller
-	return rest * (model.transform * ((skeleton.get_bone_global_pose(index).origin + skeleton.get_bone_global_pose(middle).origin) / 2.0))
+	return empty_rest * (model.transform * ((skeleton.get_bone_global_pose(index).origin + skeleton.get_bone_global_pose(middle).origin) / 2.0))
 
 ## Snap the hand onto an object's hand pose (global transform of nxr's HandPose node) with a
 ## finger pose animation (nxr poses library). Call every frame while held.
@@ -234,10 +251,10 @@ func set_cloak(on: bool, delta: float) -> void:
 func set_world_scale(value: float) -> void:
 	if is_equal_approx(value, world_scale): return
 	world_scale = value
-	if not holding: transform = rest_local()
+	if not holding: transform = empty_rest_local()
 
 func release_pose() -> void:
-	transform = rest_local()
+	transform = empty_rest_local()
 	if not holding: return
 	holding = false
 	posed = null

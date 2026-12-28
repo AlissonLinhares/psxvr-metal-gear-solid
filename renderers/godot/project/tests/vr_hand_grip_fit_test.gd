@@ -1,7 +1,7 @@
 extends SceneTree
 ## The glove holds the controller (its handle sits inside the closed hand), the touch ball sits in
 ## that palm, and every weapon and item comes to the hand: taking one never moves the glove off the
-## controller. Both hands, every gun, charge and item, at several world scales. (Reports of
+## controller (it only turns about the handle: empty, the hand points where the controller does). Both hands, every gun, charge and item, at several world scales. (Reports of
 ## 2026-12-15: the hand sat about 5 cm beside the controller; then it slid to what it took.)
 
 const Cleanup = preload("res://tests/vr_cleanup.gd")
@@ -75,6 +75,8 @@ func _holds_controller(side: String) -> void:
 	check(ball.distance_to(hand.palm_in_controller) < VrGrips.hand_reach(), "The %s touch ball is %.1f cm from the palm" % [side, 100.0 * ball.distance_to(hand.palm_in_controller)])
 	check(ball.distance_to(hollow) < VrGrips.hand_reach(), "The %s touch ball is not in the hand's hollow" % side)
 	hand.set_curl(0.0, 0.0)
+	check((-hand.transform.basis.z).angle_to(Vector3.FORWARD) < 0.001, "The empty %s hand does not point along the controller" % side)
+	check((hand.empty_rest.affine_inverse() * handle).distance_to(hand.rest.affine_inverse() * handle) < 0.0001, "The handle moves inside the %s hand" % side)
 
 ## The glove is exactly where the empty one is.
 func _stays(side: String, what: String, scale: float) -> void:
@@ -84,10 +86,10 @@ func _stays(side: String, what: String, scale: float) -> void:
 	check(hand.holding, "%s: the %s glove does not hold it" % [what, side])
 	check(at.origin.distance_to(rest.origin) < 0.001 * scale and at.basis.get_rotation_quaternion().angle_to(rest.basis.get_rotation_quaternion()) < 0.01,
 		"%s (world scale %.1f) moves the %s hand %.1f cm off the controller" % [what, scale, side, 100.0 * at.origin.distance_to(rest.origin)])
-	# Let go: the same place again.
+	# Let go: the empty hand again.
 	hand.begin_frame()
 	hand.end_frame()
-	check(not hand.holding and hand.global_transform.is_equal_approx(rest), "%s: the %s hand is not back on the controller" % [what, side])
+	check(not hand.holding and hand.global_transform.is_equal_approx((controllers[side] as Node3D).global_transform * hand.empty_rest_local()), "%s: the %s hand is not back on the controller" % [what, side])
 
 func _guns(origin: Node3D, head: XRCamera3D, scale: float) -> void:
 	var firearm = load("res://vr_firearm.gd").new()

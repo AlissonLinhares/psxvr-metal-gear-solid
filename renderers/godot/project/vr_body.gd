@@ -26,6 +26,18 @@ const MIN_EYES := 1.42
 const MAX_EYES := 2.05
 ## The wrist in the glove node's frame (vr_hand_*.gltf): the middle of the glove's opening.
 const GLOVE_WRIST := Vector3(0.0, 0.0, 0.1875)
+## An empty hand bends in the middle of the sleeve's cuff, this far behind the glove's opening, and has a cuff of
+## its own that bends in a curve (`_make_cuffs`). With something in the hand the arm stays as it is (`empty`).
+const EMPTY_BACK := 0.012
+const EMPTY_WRIST := Vector3(0.0, 0.0, 0.1875 + EMPTY_BACK)
+const CHEST_WRIST := Vector3(0.0, 0.0, 0.172)
+const EMPTY_TIME := 0.15
+## The part of that cuff that bends, from the glove's opening (metres, back to front: clear of the watch's strap),
+## where its rings begin, and their number.
+const CURVE_FROM := -0.030
+const CURVE_TO := 0.006
+const CURVE_START := -0.042
+const CURVE_RINGS := 17
 ## Towards the thumb at rest (right hand; the left one is its mirror image).
 const THUMB := Vector3(-0.24, 0.28, -0.31)
 ## Part of the hand's roll the forearm takes (the cuff and the elbow share the rest).
@@ -182,6 +194,8 @@ func setup(layer: int) -> String:
 		if material != null: material.albedo_color = (SUIT_SHADE if view.name.begins_with("Suit") else GEAR_SHADE).linear_to_srgb()
 		meshes.append(view)
 		if view.name.begins_with("Harness"): harness = view
+	var trouble := _make_cuffs()
+	if trouble != "": return trouble
 	visible = false
 	return ""
 
@@ -467,12 +481,18 @@ func _hand_rest(side: String) -> Basis:
 func _solve_arm(side: String, glove: Transform3D, delta: float) -> void:
 	var sign := 1.0 if side == "R" else -1.0
 	var hand := glove.basis.orthonormalized()
-	var wrist := glove * GLOVE_WRIST
+	var goal := 1.0 if empty.get(side, false) else 0.0
+	emptied[side] = move_toward(emptied.get(side, goal), goal, delta / EMPTY_TIME)
+	var bare: float = emptied[side]
+	var wrist := glove * GLOVE_WRIST.lerp(EMPTY_WRIST, bare)
 	var shoulder_rest := _at("arm" + side)
 	var elbow_rest := _at("fore" + side)
 	var wrist_rest := _at("hand" + side)
 	arm_upper = shoulder_rest.distance_to(elbow_rest)
-	arm_lower = elbow_rest.distance_to(wrist_rest)
+	var axis := (wrist_rest - elbow_rest).normalized()
+	# Where the empty wrist bends, along the same forearm.
+	var bend_rest := wrist_rest - axis * EMPTY_BACK * bare
+	arm_lower = elbow_rest.distance_to(bend_rest)
 	arm_sign = sign
 	arm_wrist = wrist
 	arm_hand = hand
@@ -487,7 +507,11 @@ func _solve_arm(side: String, glove: Transform3D, delta: float) -> void:
 	var held := _held(_elbow_at(out))
 	var elbow: Vector3 = held[0]
 	var cuff: Vector3 = held[1]
+	# The chest goes by the glove itself, wherever its wrist bends.
+	arm_wrist = glove * GLOVE_WRIST.lerp(CHEST_WRIST, bare)
+	arm_lower = elbow_rest.distance_to(wrist_rest)
 	chest_costs += _chest_costs(out, torso * shoulder_rest)
+	arm_lower = elbow_rest.distance_to(bend_rest)
 	arm_trunk = torso
 	arm_shoulder = shoulder
 	# The turn of the drawn upper arm about itself.
@@ -508,7 +532,6 @@ func _solve_arm(side: String, glove: Transform3D, delta: float) -> void:
 	var fore_turn := frame(fore, fore_pad) * frame(wrist_rest - elbow_rest, back).inverse()
 	# The hand's roll about the forearm goes to the forearm, the elbow and the cuff.
 	var hand_turn := hand * _hand_rest(side).inverse()
-	var axis := (wrist_rest - elbow_rest).normalized()
 	var rest_turn := (fore_turn.inverse() * hand_turn).get_rotation_quaternion()
 	var twist := wrapf(2.0 * atan2(Vector3(rest_turn.x, rest_turn.y, rest_turn.z).dot(axis), rest_turn.w), -PI, PI)
 	twist = clampf(move_toward(twists.get(side, twist), twist, ROLL_SPEED * delta), -FOREARM_TWIST, FOREARM_TWIST)
@@ -519,14 +542,236 @@ func _solve_arm(side: String, glove: Transform3D, delta: float) -> void:
 	_put("fore" + side, fore_turn, elbow)
 	_put("elbow" + side, _between(arm_turn, fore_turn), elbow)
 	# The glove keeps its own size whatever the body's scale.
-	_put("wrist" + side, _between(fore_turn, hand_turn.scaled(Vector3.ONE * hand_size)), wrist)
-	_put("hand" + side, hand_turn.scaled(Vector3.ONE * hand_size), wrist)
+	_put("wrist" + side, _between(fore_turn, hand_turn.scaled(Vector3.ONE * hand_size)), glove * GLOVE_WRIST)
+	_put("hand" + side, hand_turn.scaled(Vector3.ONE * hand_size), glove * GLOVE_WRIST)
+	_bend_cuff(side, bare, fore_turn, hand_turn, cuff, wrist, glove * GLOVE_WRIST, hand_size)
 	joints["shoulder" + side] = shoulder
 	joints["elbow" + side] = elbow
 	joints["wrist" + side] = wrist
 	joints["cuff" + side] = cuff
 	joints["stretch" + side] = maxf(elbow.distance_to(shoulder) / arm_upper, cuff.distance_to(elbow) / arm_lower)
-	joints["sleeve" + side] = Transform3D(fore_turn, cuff - fore_turn * wrist_rest)
+	joints["sleeve" + side] = Transform3D(fore_turn, cuff - fore_turn * bend_rest)
+
+# ---- the empty hand's cuff ----
+
+## side -> {"held" = the model's own cuff, "bare" = the empty hand's, "bones" = its rings, "at" = their rest
+## places from the glove's opening, "shares" = how much of the forearm's, the wrist's and the hand's movement the
+## model's own cuff has there}.
+var cuffs := {}
+
+## Takes both cuffs out of the gear's mesh, and makes from each the one an empty hand wears: the same shape and
+## texture, cut into more rings, each on its own bone. What holds something keeps the model's cuff.
+func _make_cuffs() -> String:
+	var gear: MeshInstance3D = null
+	for view in meshes: if (view as Node).name.contains("Gear") and (view as Node).name.contains("Upper"): gear = view
+	if gear == null or gear.skin == null: return "VR body model lost its gear"
+	var source := gear.mesh
+	var arrays := source.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var order: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var skin_bones = arrays[Mesh.ARRAY_BONES]
+	var weights = arrays[Mesh.ARRAY_WEIGHTS]
+	var per: int = skin_bones.size() / points.size()
+	# Which corners are one piece.
+	var places := {}
+	var piece := PackedInt32Array()
+	for i in points.size():
+		var key := Vector3i((points[i] * 100000.0).round())
+		if not places.has(key): places[key] = i
+		piece.append(places[key])
+	var root := func(i: int) -> int:
+		while piece[i] != i:
+			piece[i] = piece[piece[i]]
+			i = piece[i]
+		return i
+	for t in range(0, order.size(), 3):
+		var a: int = root.call(order[t])
+		for k in [1, 2]:
+			var b: int = root.call(order[t + k])
+			if a != b: piece[b] = a
+	var left_over := order
+	for side in ["R", "L"]:
+		var mine := -1
+		for i in points.size():
+			for k in per:
+				var bind := int(skin_bones[i * per + k])
+				var bone := gear.skin.get_bind_bone(bind)
+				if bone < 0: bone = skeleton.find_bone(gear.skin.get_bind_name(bind))
+				if bone == index["hand" + side] and weights[i * per + k] > 0.9: mine = root.call(i)
+			if mine >= 0: break
+		if mine < 0: return "VR body model lost its cuff"
+		var tube := PackedInt32Array()
+		var others := PackedInt32Array()
+		for t in range(0, left_over.size(), 3):
+			var to := tube if root.call(left_over[t]) == mine else others
+			for k in 3: to.append(left_over[t + k])
+		left_over = others
+		var held := _worn(gear, _part(source, arrays, tube), "CuffHeld" + side, gear.skin)
+		var rings := PackedFloat32Array()
+		for k in CURVE_RINGS: rings.append(lerpf(CURVE_START, CURVE_TO, float(k) / (CURVE_RINGS - 1)))
+		var skin := Skin.new()
+		var bones := PackedInt32Array()
+		var axis := (_at("hand" + side) - _at("fore" + side)).normalized()
+		for k in CURVE_RINGS:
+			bones.append(skeleton.add_bone("cuff%s%d" % [side, k]))
+			var place := Transform3D(Basis.IDENTITY, _at("hand" + side) + axis * rings[k])
+			skeleton.set_bone_rest(bones[k], place)
+			skin.add_bind(bones[k], place.affine_inverse())
+		var bare := _worn(gear, _ringed(source, arrays, tube, _at("hand" + side), axis, rings), "CuffBare" + side, skin)
+		bare.visible = false
+		cuffs[side] = {"held": held, "bare": bare, "bones": bones, "at": rings, "shares": _shares(gear, arrays, tube, side, axis, rings)}
+	gear.mesh = _part(source, arrays, left_over)
+	return ""
+
+## The weights of the model's cuff at these rings: the mean of its corners just behind and just before each.
+func _shares(gear: MeshInstance3D, arrays: Array, tube: PackedInt32Array, side: String, axis: Vector3, rings: PackedFloat32Array) -> PackedVector3Array:
+	var binds := {}
+	for i in gear.skin.get_bind_count():
+		var bone := gear.skin.get_bind_bone(i)
+		if bone < 0: bone = skeleton.find_bone(gear.skin.get_bind_name(i))
+		for k in 3: if bone == index[["fore", "wrist", "hand"][k] + side]: binds[i] = k
+	var per: int = arrays[Mesh.ARRAY_BONES].size() / arrays[Mesh.ARRAY_VERTEX].size()
+	# Millimetre along the cuff -> [the sum of the weights, how many].
+	var sums := {}
+	for i in tube:
+		var key := roundi(((arrays[Mesh.ARRAY_VERTEX][i] as Vector3) - _at("hand" + side)).dot(axis) * 1000.0)
+		if not sums.has(key): sums[key] = [Vector3.ZERO, 0]
+		for k in per:
+			var part: int = binds.get(int(arrays[Mesh.ARRAY_BONES][i * per + k]), -1)
+			if part >= 0: sums[key][0][part] += arrays[Mesh.ARRAY_WEIGHTS][i * per + k]
+		sums[key][1] += 1
+	var places := sums.keys()
+	places.sort()
+	var out := PackedVector3Array()
+	for at in rings:
+		var before: int = places[0]
+		var after: int = places[-1]
+		for key in places:
+			if key <= at * 1000.0: before = key
+			elif key < after: after = key
+		var a: Vector3 = sums[before][0] / sums[before][1]
+		var b: Vector3 = sums[after][0] / sums[after][1]
+		out.append(a.lerp(b, clampf((at * 1000.0 - before) / maxf(after - before, 1.0), 0.0, 1.0)))
+	return out
+
+func _worn(like: MeshInstance3D, mesh: Mesh, called: String, skin: Skin) -> MeshInstance3D:
+	var view := MeshInstance3D.new()
+	view.name = called
+	view.mesh = mesh
+	view.skin = skin
+	view.layers = like.layers
+	view.cast_shadow = like.cast_shadow
+	view.custom_aabb = like.custom_aabb
+	view.transform = like.transform
+	like.get_parent().add_child(view)
+	view.skeleton = view.get_path_to(skeleton) if view.is_inside_tree() else like.skeleton
+	meshes.append(view)
+	return view
+
+static func _part(source: Mesh, arrays: Array, order: PackedInt32Array) -> ArrayMesh:
+	var taken := arrays.duplicate()
+	taken[Mesh.ARRAY_INDEX] = order
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, taken, [], {}, source.surface_get_format(0) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
+	mesh.surface_set_material(0, source.surface_get_material(0))
+	return mesh
+
+## These triangles cut at every ring, and hung on the rings: a corner between two rings goes with both.
+static func _ringed(source: Mesh, arrays: Array, order: PackedInt32Array, from: Vector3, axis: Vector3, rings: PackedFloat32Array) -> ArrayMesh:
+	var corners := []
+	for i in order:
+		corners.append([arrays[Mesh.ARRAY_VERTEX][i], arrays[Mesh.ARRAY_NORMAL][i], arrays[Mesh.ARRAY_TEX_UV][i]])
+	for at in rings:
+		var cut := []
+		for t in range(0, corners.size(), 3):
+			var far := []
+			for k in 3:
+				var d := ((corners[t + k][0] as Vector3) - from).dot(axis) - at
+				far.append(0.0 if absf(d) < 0.0002 else d)
+			if maxf(maxf(far[0], far[1]), far[2]) <= 0.0 or minf(minf(far[0], far[1]), far[2]) >= 0.0:
+				cut.append_array(corners.slice(t, t + 3))
+				continue
+			# Each side of the ring keeps its polygon.
+			for part in [1.0, -1.0]:
+				var shape := []
+				for k in 3:
+					var a: Array = corners[t + k]
+					var b: Array = corners[t + (k + 1) % 3]
+					var da: float = far[k] * part
+					var db: float = far[(k + 1) % 3] * part
+					if da >= 0.0: shape.append(a)
+					if da * db < 0.0:
+						# The same corner from both of the edge's triangles.
+						var w := da / (da - db)
+						shape.append([(a[0] as Vector3).lerp(b[0], w), (a[1] as Vector3).lerp(b[1], w).normalized(), (a[2] as Vector2).lerp(b[2], w)])
+				for k in range(1, shape.size() - 1): cut.append_array([shape[0], shape[k], shape[k + 1]])
+		corners = cut
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for corner in corners:
+		var along := clampf((((corner[0] as Vector3) - from).dot(axis) - rings[0]) / (rings[1] - rings[0]), 0.0, rings.size() - 1.0)
+		var ring := mini(int(along), rings.size() - 2)
+		tool.set_normal(corner[1])
+		tool.set_uv(corner[2])
+		tool.set_bones(PackedInt32Array([ring, ring + 1, 0, 0]))
+		tool.set_weights(PackedFloat32Array([1.0 - along + ring, along - ring, 0.0, 0.0]))
+		tool.add_vertex(corner[0])
+	tool.index()
+	tool.generate_tangents()
+	var mesh := tool.commit()
+	mesh.surface_set_material(0, source.surface_get_material(0))
+	return mesh
+
+## The empty hand's cuff from the sleeve to the glove, along an arc that starts with the one's direction and ends
+## with the other's; the hand's roll that is left is spread along it. While a hand takes something or lets go
+## (`bare` between 0 and 1) it goes over from the shape of the model's own cuff.
+func _bend_cuff(side: String, bare: float, fore_turn: Basis, hand_turn: Basis, sleeve: Vector3, wrist: Vector3, opening: Vector3, hand_size: float) -> void:
+	var cuff: Dictionary = cuffs[side]
+	(cuff.held as Node3D).visible = bare <= 0.0
+	(cuff.bare as Node3D).visible = bare > 0.0
+	if bare <= 0.0: return
+	var axis := (_at("hand" + side) - _at("fore" + side)).normalized()
+	var back := EMPTY_BACK * bare
+	var from := fore_turn.orthonormalized()
+	var to := hand_turn.orthonormalized()
+	var half := _between(from, to.scaled(Vector3.ONE * hand_size))
+	var f := from * axis
+	var h := to * axis
+	var angle := f.angle_to(h)
+	var hinge := f.cross(h).normalized() if angle > 0.001 else from.x
+	var rest_turn := ((Basis(hinge, angle) * from).inverse() * to).get_rotation_quaternion()
+	var roll := wrapf(2.0 * atan2(Vector3(rest_turn.x, rest_turn.y, rest_turn.z).dot(axis), rest_turn.w), -PI, PI)
+	var start := f * (CURVE_FROM + back)
+	var end := h * (CURVE_TO + back) * hand_size
+	# An arc, as long as both ends are as far from the bend.
+	var pull := cos(angle * 0.5)
+	var over := smooth(bare)
+	for k in CURVE_RINGS:
+		var along: float = cuff.at[k]
+		var turn := from
+		var at := sleeve + f * (along + back)
+		var size := 1.0
+		if along > CURVE_FROM:
+			var u := (along - CURVE_FROM) / (CURVE_TO - CURVE_FROM)
+			var v := 1.0 - u
+			var sum := v * v + 2.0 * u * v * pull + u * u
+			var place := start * v * v + end * u * u
+			# Its direction there (the curve's derivative).
+			var way := ((end * u - start * v) * sum - place * ((u - v) + (v - u) * pull)).normalized()
+			turn = Basis(hinge, clampf(f.signed_angle_to(way, hinge), 0.0, angle)) * Basis(f, roll * smooth(u)) * from
+			at = sleeve.lerp(wrist, smooth(u)) + place / sum
+			size = lerpf(1.0, hand_size, u)
+		turn = turn.scaled(Vector3.ONE * size)
+		if over < 1.0:
+			# Where the model's cuff has this ring.
+			var share: Vector3 = cuff.shares[k]
+			var spot := (sleeve + f * (along + back)) * share.x + (opening + half * axis * along) * share.y + (opening + h * along * hand_size) * share.z
+			var held := from.scaled(Vector3.ONE * share.x)
+			for axis_of in 3: held[axis_of] += half[axis_of] * share.y + to[axis_of] * hand_size * share.z
+			var held_size := lerpf(lerpf(1.0, half.get_scale().x, share.y), hand_size, share.z)
+			at = spot.lerp(at, over)
+			turn = Basis(held.orthonormalized().get_rotation_quaternion().slerp(turn.get_rotation_quaternion(), over)).scaled(Vector3.ONE * lerpf(held_size, size, over))
+		skeleton.set_bone_global_pose(cuff.bones[k], Transform3D(turn, at))
 
 ## The shoulder that goes with this hand: the blade slides towards a far or a high one, away from a near one.
 func _shoulder_for(trunk: Transform3D, at: Vector3) -> Vector3:
@@ -601,6 +846,9 @@ func _missing() -> float:
 
 ## The arm being solved (_strain reads it at every try): body metres.
 var arm_sign := 1.0
+## Which gloves hold nothing ("R", "L"; vr_rig.gd), and how far each arm has gone over to that (0 to 1).
+var empty := {}
+var emptied := {}
 var arm_trunk := Transform3D.IDENTITY
 var arm_shoulder := Vector3.ZERO
 var arm_wrist := Vector3.ZERO

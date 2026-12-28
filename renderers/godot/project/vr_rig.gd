@@ -1232,6 +1232,7 @@ func _update_body(shown: bool, delta: float, cinema := false) -> void:
 	for pair in [["left", left_hand], ["right", right_hand]]:
 		var hand: VrHand = pair[1]
 		if hand.visible: gloves[pair[0]] = to_origin * hand.visible_frame()
+		body.empty["L" if pair[0] == "left" else "R"] = hand.visible and not hand.holding
 	var aboard := not cinema and (native_flags & VIEW_M60_GUNNER) != 0
 	var stance: int = 0 if aboard or cinema else inventory.stance
 	var floor_y := 0.0 if cinema else body_floor(stance, standing_height, height_offset) + floor_lag - floor_lift

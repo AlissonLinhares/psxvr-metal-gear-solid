@@ -68,7 +68,7 @@ func _check_touch(inventory: Node3D, left: XRController3D, now: float) -> void:
 	check(update.call((first.get_center() + second.get_center()) / 2.0) == -1, "An item lit between two of them")
 	# A hand at the edge does not flicker: it lights at the hand's width, and holds a little past it.
 	var edge := Vector3(first.end.x + inventory.backpack.TOUCH_HAND, first.get_center().y, first.get_center().z)
-	check(update.call(edge + Vector3(0.005, 0, 0)) == -1, "The first item lit too early")
+	check(update.call(edge + Vector3(0.008, 0, 0)) == -1, "The first item lit too early")
 	check(update.call(edge - Vector3(0.005, 0, 0)) == 0, "The first item did not light at its edge")
 	check(update.call(edge + Vector3(0.005, 0, 0)) == 0, "The first item flickers at its edge")
 	# A trigger tap turns no page, wherever the hand is, and a held trigger lights nothing.

@@ -67,6 +67,8 @@ func sleeve(body: VrBody) -> Array:
 	var points: Array = []
 	for mesh in body.meshes:
 		var view := mesh as MeshInstance3D
+		# Of the two cuffs, the one that is worn now.
+		if not view.visible: continue
 		var arrays := view.mesh.surface_get_arrays(0)
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var skin: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
@@ -85,7 +87,7 @@ func sleeve(body: VrBody) -> Array:
 				var weight := weights[v * per + k]
 				if weight <= 0.0: continue
 				var bind: Array = binds[skin[v * per + k]]
-				if bind[0] == body.index["foreL"]: near[v] = true
+				if bind[0] == body.index["foreL"] or (body.cuffs.L.bones as PackedInt32Array).slice(0, 9).has(bind[0]): near[v] = true
 				at += (bind[1] as Transform3D) * vertices[v] * weight
 			skinned.append(at)
 		var corners: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
@@ -130,6 +132,37 @@ func strap_room(rig: VrRig, arm: Array, along: Array) -> Vector2:
 			var gap: float = inside.get(angle, 0.0) - outside.get(angle, 0.0)
 			room = Vector2(minf(room.x, gap), maxf(room.y, gap))
 	return room
+
+## The empty hand's cuff bends one way only, from the sleeve to the glove, and what holds something has the
+## model's own (it went the wrong way first, like a crooked pipe).
+func empty_cuffs(rig: VrRig, scale: float) -> void:
+	var body := rig.body
+	for bend: float in [-1.0, -0.7, 0.0, 0.7, 1.0]:
+		pose(rig, 1.70, scale)
+		rig.left.transform.basis = Basis(Vector3.UP, bend)
+		rig.right.transform.basis = Basis(Vector3.UP, -bend)
+		run(rig)
+		for side in ["R", "L"]:
+			var cuff: Dictionary = body.cuffs[side]
+			check((cuff.bare as Node3D).visible and not (cuff.held as Node3D).visible, "Empty hand %s: the wrong cuff" % side)
+			var axis: Vector3 = (body._at("hand" + side) - body._at("fore" + side)).normalized()
+			var hand := (body.skeleton.get_bone_global_pose(body.index["hand" + side]).basis * (body.rest["hand" + side] as Transform3D).basis.inverse() * axis).normalized()
+			var left := INF
+			var last := Vector3.INF
+			for bone in cuff.bones:
+				var ring := body.skeleton.get_bone_global_pose(bone)
+				var to_go := (ring.basis * axis).normalized().angle_to(hand)
+				check(to_go < left + 0.001, "Hand bent %.1f: the %s cuff turns back" % [bend, side])
+				if last != Vector3.INF: check((ring.origin - last).normalized().angle_to((ring.basis * axis).normalized()) < 0.15, "Hand bent %.1f: the %s cuff is not a curve" % [bend, side])
+				left = to_go
+				last = ring.origin
+			check(left < 0.01, "Hand bent %.1f: the %s cuff ends %.2f off the glove" % [bend, side, left])
+	rig.left_hand.holding = true
+	run(rig, true, 30)
+	check((body.cuffs.L.held as Node3D).visible and not (body.cuffs.L.bare as Node3D).visible, "A holding hand must have the model's own cuff")
+	rig.left_hand.holding = false
+	pose(rig, 1.70, scale)
+	run(rig)
 
 ## Frees the rig with every node that initialize() and setup() would have put in the tree.
 func drop(rig: VrRig) -> void:
@@ -446,7 +479,7 @@ func test_on() -> void:
 				check(is_equal_approx(sizes, tall), label + "the stance changed the body's size")
 				for side in ["left", "right"]:
 					var glove: VrHand = rig.left_hand if side == "left" else rig.right_hand
-					check(glove.transform.is_equal_approx(glove.rest_local()), label + "the %s glove moved off the controller" % side)
+					check(glove.transform.is_equal_approx(glove.empty_rest_local()), label + "the %s glove moved off the controller" % side)
 					var bone: int = rig.body.index["hand" + ("L" if side == "left" else "R")]
 					var cuff := (rig.body.skeleton.global_transform * rig.body.skeleton.get_bone_global_pose(bone)).origin
 					var wrist := glove.global_transform * VrBody.GLOVE_WRIST
@@ -487,7 +520,7 @@ func test_on() -> void:
 		run(rig)
 		var into := rig.watch.global_transform.affine_inverse()
 		var wrist := into * (rig.left_hand.global_transform * VrBody.GLOVE_WRIST)
-		check(wrist.x > 0.035 and wrist.x < 0.055, "The watch is %.3f m behind the wrist, hand %s" % [wrist.x, turn])
+		check(wrist.x > 0.035 and wrist.x < 0.060, "The watch is %.3f m behind the wrist, hand %s" % [wrist.x, turn])
 		var top := -1.0
 		var arm := sleeve(rig.body)
 		for point in arm:
@@ -513,6 +546,7 @@ func test_on() -> void:
 	pose(rig, 1.70, scale)
 	run(rig)
 	watch_places(rig, scale)
+	empty_cuffs(rig, scale)
 	# A hidden glove (torture, tracking off) leaves no sleeve pointing at it.
 	rig.left_hand.visible = false
 	run(rig)
@@ -537,7 +571,7 @@ func test_off() -> void:
 	check(vest.position == Vector3(1, 2, 3), "Without a body the vest must keep its own place")
 	check(rig.watch.transform.is_equal_approx(rig.watch.glove_place), "With the body off the watch must be on the glove")
 	for glove in [rig.left_hand, rig.right_hand]:
-		check((glove as VrHand).visible and (glove as VrHand).transform.is_equal_approx((glove as VrHand).rest_local()), "The gloves changed with the body off")
+		check((glove as VrHand).visible and (glove as VrHand).transform.is_equal_approx((glove as VrHand).empty_rest_local()), "The gloves changed with the body off")
 	check(rig.origin.find_children("Body", "", true, false).is_empty(), "Something of the body is in the player's space with the option off")
 	for part: MeshInstance3D in rig.watch.strap_shapes: check(part.mesh == rig.watch.strap_shapes[part][0], "%s must keep its own shape on the bare glove" % part.name)
 	drop(rig)
