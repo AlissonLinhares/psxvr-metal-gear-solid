@@ -28,6 +28,8 @@ namespace ReIntegral
                 await GameLaunch.ValidateDisc(executable, settings.DiscTwo, 2, dataDirectory);
                 GameLaunch.PrepareRecordFolder(settings);
                 SaveSettings(settings);
+                // Before the conversion, which takes minutes.
+                if (activeRenderer.IsGodot && settings.VrMode) VrRuntime.Require();
                 if (activeRenderer.IsGodot && !PlayerContent.IsReady(activeRenderer.GodotAssets))
                     await PlayerContent.Prepare(GameLaunch.RuntimeDirectory, activeRenderer.GodotAssets, settings,
                         BeginStartupProgress("Preparing your discs…"), () => closeRequested);

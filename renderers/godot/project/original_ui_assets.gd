@@ -2,6 +2,7 @@
 extends RefCounted
 
 const Provenance = preload("res://prepared_catalog.gd")
+const Stamp = preload("res://prepared_stamp.gd")
 const KcbFont = preload("res://original_kcb_font.gd")
 const PresentationFonts = preload("res://presentation_fonts.gd")
 const SHARED = {"menu_small": "c70e.r", "menu_large": "5d43.r", "subtitle": "ca68.r", "nv_ggle1": "8504.s", "nv_ggle2": "8505.s", "nv_ggle3": "8506.s", "ir_ggle1": "84db.s", "ir_ggle2": "84dc.s", "ir_ggle3": "84dd.s"}
@@ -39,7 +40,9 @@ func document(identity: String, kind: String) -> Dictionary:
 		return {}
 	var validator := Provenance.new()
 	error = validator.validate(root, {identity: asset})
-	if not error.is_empty(): return {}
+	if not error.is_empty():
+		Stamp.reject(root.path_join(asset.path))
+		return {}
 	var value = JSON.parse_string(FileAccess.get_file_as_string(root.path_join(asset.path)))
 	if not value is Dictionary or value.get("schema") != 1:
 		error = "Invalid original UI document: " + identity
@@ -63,7 +66,9 @@ func texture(identity: String) -> ImageTexture:
 		return null
 	var validator := Provenance.new()
 	error = validator.validate(root, {identity: asset})
-	if not error.is_empty(): return null
+	if not error.is_empty():
+		Stamp.reject(root.path_join(asset.path))
+		return null
 	var image := Image.load_from_file(root.path_join(asset.path))
 	if image == null or asset.get("size") != [float(image.get_width()), float(image.get_height())]:
 		error = "Original UI texture dimensions differ: " + identity

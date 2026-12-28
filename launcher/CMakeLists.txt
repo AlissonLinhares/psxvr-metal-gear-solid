@@ -28,6 +28,7 @@ configure_file(BuildInfo.cs.in BuildInfo.cs @ONLY)
 configure_file(renderer.json.in "${CMAKE_BINARY_DIR}/renderer.json" @ONLY)
 set(launcher_sources "${CMAKE_CURRENT_SOURCE_DIR}/Launcher.cs" "${CMAKE_CURRENT_SOURCE_DIR}/Neon.cs"
     "${CMAKE_CURRENT_SOURCE_DIR}/PortableRuntime.cs" "${CMAKE_CURRENT_SOURCE_DIR}/PlayerContent.cs"
+    "${CMAKE_CURRENT_SOURCE_DIR}/VrRuntime.cs"
     "${CMAKE_CURRENT_SOURCE_DIR}/SelfCheck.cs" "${CMAKE_CURRENT_SOURCE_DIR}/DiscFinder.cs"
     "${CMAKE_CURRENT_SOURCE_DIR}/Launcher.Game.cs"
     "${CMAKE_CURRENT_SOURCE_DIR}/Launcher.Progress.cs" "${CMAKE_CURRENT_SOURCE_DIR}/StartupProgress.cs"
@@ -52,7 +53,7 @@ add_custom_command(OUTPUT "${launcher_output}"
         /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Xml.dll
         /reference:System.IO.Compression.dll /reference:System.Web.Extensions.dll
         /win32manifest:app.manifest "/win32icon:${launcher_icon}" "/resource:${launcher_logo},logo.png"
-        "/out:${launcher_native_output}" Launcher.cs Neon.cs PortableRuntime.cs PlayerContent.cs SelfCheck.cs DiscFinder.cs Launcher.Game.cs Launcher.Renderers.cs RendererPackage.cs RendererCatalog.cs PresentationContract.cs PresentationSession.cs RendererSession.cs Settings.cs StageList.cs GameLaunch.cs
+        "/out:${launcher_native_output}" Launcher.cs Neon.cs PortableRuntime.cs PlayerContent.cs VrRuntime.cs SelfCheck.cs DiscFinder.cs Launcher.Game.cs Launcher.Renderers.cs RendererPackage.cs RendererCatalog.cs PresentationContract.cs PresentationSession.cs RendererSession.cs Settings.cs StageList.cs GameLaunch.cs
         ModPackage.cs GodotProject.cs GodotSession.cs Launcher.Progress.cs StartupProgress.cs DisplaySettings.cs SettingsRegistry.cs SettingsBridge.cs "${launcher_build_info}"
     DEPENDS ${launcher_sources} app.manifest "${PROJECT_SOURCE_DIR}/assets/branding/psx-vr-logo-large.png"
         "${PROJECT_SOURCE_DIR}/assets/branding/psxvr_mgs.ico"
@@ -132,7 +133,7 @@ if(BUILD_TESTING)
         DEPENDS "${PROJECT_SOURCE_DIR}/tests/launcher_portable.cs" "${launcher_output}" VERBATIM)
     add_custom_target(psxvr_portable_tests ALL DEPENDS "${portable_test_output}")
     add_test(NAME launcher_portable COMMAND "${portable_test_output}")
-    add_test(NAME player_content COMMAND "${Python3_EXECUTABLE}" -m unittest tests.test_player_content tests.test_package_portable)
+    add_test(NAME player_content COMMAND "${Python3_EXECUTABLE}" -m unittest tests.test_player_content tests.test_package_portable tests.test_first_run_wiring)
     set_tests_properties(player_content PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" TIMEOUT 120)
     set(renderer_test_output "${CMAKE_BINARY_DIR}/reintegral_renderer_tests.exe")
     file(TO_NATIVE_PATH "${renderer_test_output}" renderer_test_native_output)
@@ -160,8 +161,8 @@ if(BUILD_TESTING)
     add_custom_command(OUTPUT "${mod_test_output}"
         COMMAND "${MGS_CSC}" /nologo /target:exe /platform:x86 /reference:System.Xml.dll
             /reference:System.IO.Compression.dll /reference:System.Web.Extensions.dll
-            "/out:${mod_test_native_output}" "${mod_test_source}" Settings.cs StageList.cs ModPackage.cs GodotProject.cs GodotSession.cs StartupProgress.cs RendererSession.cs GameLaunch.cs DisplaySettings.cs
-        DEPENDS "${PROJECT_SOURCE_DIR}/tests/launcher_mods.cs" Settings.cs StageList.cs ModPackage.cs GodotProject.cs GodotSession.cs StartupProgress.cs RendererSession.cs GameLaunch.cs DisplaySettings.cs
+            "/out:${mod_test_native_output}" "${mod_test_source}" Settings.cs StageList.cs ModPackage.cs GodotProject.cs GodotSession.cs VrRuntime.cs StartupProgress.cs RendererSession.cs GameLaunch.cs DisplaySettings.cs
+        DEPENDS "${PROJECT_SOURCE_DIR}/tests/launcher_mods.cs" Settings.cs StageList.cs ModPackage.cs GodotProject.cs GodotSession.cs VrRuntime.cs StartupProgress.cs RendererSession.cs GameLaunch.cs DisplaySettings.cs
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
     add_custom_target(reintegral_mod_tests ALL DEPENDS "${mod_test_output}")
     add_test(NAME launcher_mods COMMAND "${mod_test_output}")

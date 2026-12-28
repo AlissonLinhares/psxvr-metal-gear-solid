@@ -103,6 +103,7 @@ Test-GodotScript 'mod_contract_test'
 Test-GodotScript 'map_additions_test'
 Test-GodotScript 'mod_profile_test'
 Test-GodotScript 'disc_content_test'
+Test-GodotScript 'prepared_stamp_test'
 Test-GodotScript 'catalog_responsiveness_test' -TimeoutSeconds 120
 Test-GodotScript 'camera_cuts_test'
 Test-GodotScript 'presentation_camera_test'

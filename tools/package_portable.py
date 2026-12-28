@@ -42,6 +42,7 @@ NOTICES = {
 }
 FORBIDDEN_SUFFIXES = {".cue", ".chd", ".img", ".iso", ".mdf", ".pdb", ".ilk", ".bak", ".dir"}
 FORBIDDEN_FOLDERS = {".local", ".godot", "mods", "tests", "__pycache__"}
+BUILD_FOLDERS = tuple(dict.fromkeys((str(Path.home()), str(PROJECT))))
 DISC_STARTS = (b"\0" + b"\xff" * 10 + b"\0", b"MComprHD")
 READABLE = """psxvr_mgs {version}
 
@@ -148,8 +149,20 @@ def collect(build, version):
     return files
 
 
-def check(name, data, originals):
-    """Refuse discs, data made from them, debug symbols and caches."""
+def local_paths(folders):
+    """The folders as programs may hold them: either slash, escaped, in UTF-8 or UTF-16."""
+    texts = set()
+    for folder in folders:
+        plain = folder.replace("\\", "/").rstrip("/").lower()
+        texts |= {plain.replace("/", slash) for slash in ("/", "\\", "\\\\")}
+    return sorted(text.encode(encoding) for text in texts for encoding in ("utf-8", "utf-16-le"))
+
+
+LOCAL_PATHS = local_paths(BUILD_FOLDERS)
+
+
+def check(name, data, originals, local=LOCAL_PATHS):
+    """Refuse discs, data made from them, debug symbols, caches and paths of this PC."""
     parts = Path(name).parts
     if Path(name).suffix.lower() in FORBIDDEN_SUFFIXES or FORBIDDEN_FOLDERS & set(parts[:-1]):
         raise ValueError(f"This file must not be packed: {name}")
@@ -157,6 +170,9 @@ def check(name, data, originals):
         raise ValueError(f"A disc image must not be packed: {name}")
     if hashlib.sha256(data).hexdigest() in originals:
         raise ValueError(f"Original game data must not be packed: {name}")
+    lowered = data.lower()
+    if any(path in lowered for path in local):
+        raise ValueError(f"This file names a folder of the PC it was built on: {name}")
 
 
 def write_payload(files, output, originals):

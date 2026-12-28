@@ -35,6 +35,8 @@ from import_content import (
 SUBCHANNEL_STRIDE = SECTOR_BYTES + 96
 NEEDED = ("MGS/STAGE.DIR", "MGS/DEMO.DAT")
 FOLDERS = {1: "godot-content", 2: "godot-content-disc2"}
+# renderers/godot/project/prepared_stamp.gd reads and writes the same note.
+STAMP_CHECK = 1
 REQUIRED_BYTES = 1536 * 1024 * 1024
 ABANDONED_SECONDS = 3600
 
@@ -121,8 +123,20 @@ def convert(path, number, output, chd_reader):
             allowed_root=output,
             progress=lambda *step: progress_to(sys.__stdout__, progress, *step),
         )
+    write_stamp(output / FOLDERS[number])
     shutil.rmtree(work)
     report(100, "Done")
+
+
+def write_stamp(folder):
+    """Tell the game that these files need no check at its first start.
+
+    The catalog holds the hashes of the files as they were read back from the disk
+    (godot_assets/provenance.py), so hashing them all again would compare them with themselves.
+    """
+    catalog = hashlib.sha256((folder / "catalog.json").read_bytes()).hexdigest()
+    note = {"catalog": catalog, "check": STAMP_CHECK}
+    folder.with_name(folder.name + ".verified.json").write_text(json.dumps(note), encoding="utf-8")
 
 
 def progress_to(stream, progress, *step):

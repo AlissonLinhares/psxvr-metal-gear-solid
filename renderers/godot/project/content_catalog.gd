@@ -3,6 +3,7 @@ extends RefCounted
 
 const Provenance = preload("res://prepared_catalog.gd")
 const Cinematics = preload("res://cinematic_catalog.gd")
+const Stamp = preload("res://prepared_stamp.gd")
 var root := ""
 var catalogs: Dictionary = {}
 var assets: Dictionary = {}
@@ -20,12 +21,14 @@ func report_progress(disc: int, checked: int, total: int) -> bool:
 	progress_mutex.unlock()
 	return keep_loading
 
-func load_responsive(primary: String, tree: SceneTree, progress: Callable) -> String:
+## trust_stamp: do not hash the files again if this content already passed (the game). The editor and
+## the tools leave it off and always check everything.
+func load_responsive(primary: String, tree: SceneTree, progress: Callable, trust_stamp: bool = false) -> String:
 	if load_worker.is_started(): return "Prepared content is already loading"
 	progress_messages.clear()
 	cancel_loading = false
 	progress.call("Reading prepared content catalogs…")
-	var started := load_worker.start(load_root.bind(primary, true))
+	var started := load_worker.start(load_root.bind(primary, true, trust_stamp))
 	if started != OK: return "Cannot start prepared-content verification: " + error_string(started)
 	var previous := ""
 	while load_worker.is_alive():
@@ -49,7 +52,7 @@ func finish_loading() -> void:
 	progress_mutex.unlock()
 	if load_worker.is_started(): load_worker.wait_to_finish()
 
-func load_root(primary: String, report: bool = false) -> String:
+func load_root(primary: String, report: bool = false, trust_stamp: bool = false) -> String:
 	catalogs.clear()
 	assets.clear()
 	verified_assets = 0
@@ -70,9 +73,9 @@ func load_root(primary: String, report: bool = false) -> String:
 		report_progress(int(first.catalog.disc), 0, first.catalog.assets.size())
 		if not second.is_empty(): report_progress(int(second.catalog.disc), 0, second.catalog.assets.size())
 	if not second.is_empty():
-		var started := worker.start(prepare_source.bind(second, report))
+		var started := worker.start(prepare_source.bind(second, report, trust_stamp))
 		if started != OK: return "Cannot start prepared-content verification: " + error_string(started)
-	var error := prepare_source(first, report)
+	var error := prepare_source(first, report, trust_stamp)
 	var second_error: String = worker.wait_to_finish() if worker.is_started() else ""
 	if not error.is_empty(): return error
 	if not second_error.is_empty(): return second_error
@@ -83,7 +86,8 @@ func load_root(primary: String, report: bool = false) -> String:
 func read_source(directory: String, expected_disc: int = 0) -> Dictionary:
 	var path := directory.path_join("catalog.json")
 	if not FileAccess.file_exists(path): return {"error": "Prepared catalog missing: " + path}
-	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var bytes := FileAccess.get_file_as_bytes(path)
+	var parsed = JSON.parse_string(bytes.get_string_from_utf8())
 	if not parsed is Dictionary or parsed.get("schema") != 1 or parsed.get("edition") != "integral-j" or not parsed.get("assets") is Dictionary:
 		return {"error": "Invalid prepared catalog: " + path}
 	var disc = parsed.get("disc")
@@ -92,19 +96,29 @@ func read_source(directory: String, expected_disc: int = 0) -> Dictionary:
 	var prefix := "mgs/integral-j/disc%d/stage/" % disc
 	for identity in parsed.assets:
 		if not str(identity).begins_with(prefix): return {"error": "Prepared asset belongs to a different disc: " + str(identity)}
-	return {"directory": directory, "catalog": parsed}
+	return {"directory": directory, "catalog": parsed, "hash": digest(bytes)}
 
-func prepare_source(source: Dictionary, report: bool = false) -> String:
+static func digest(bytes: PackedByteArray) -> String:
+	var hashing := HashingContext.new()
+	hashing.start(HashingContext.HASH_SHA256)
+	if not bytes.is_empty(): hashing.update(bytes)
+	return hashing.finish().hex_encode()
+
+func prepare_source(source: Dictionary, report: bool = false, trust_stamp: bool = false) -> String:
 	var directory: String = source.directory
 	var parsed: Dictionary = source.catalog
 	var provenance := Provenance.new()
+	var known := trust_stamp and Stamp.matches(directory, source.hash)
 	var validation_started := Time.get_ticks_msec()
 	var progress := func(checked: int, total: int): return report_progress(int(parsed.disc), checked, total)
-	var error := provenance.validate(directory, parsed.assets, progress if report else Callable())
+	var error := provenance.validate(directory, parsed.assets, progress if report else Callable(), not known)
 	print("MGS_STARTUP phase=prepared_validation disc=%s ms=%d assets=%d files=%d" % [parsed.disc, Time.get_ticks_msec() - validation_started, parsed.assets.size(), provenance.file_hashes.size()])
 	if not error.is_empty(): return error
-	error = Cinematics.validate_files(directory, parsed)
-	if not error.is_empty(): return error
+	error = Cinematics.validate_files(directory, parsed, not known)
+	if not error.is_empty():
+		Stamp.reject(directory.path_join("catalog.json"))
+		return error
+	if trust_stamp and not known: Stamp.write(directory, source.hash)
 	source.verified = provenance.verified_assets
 	source.unverified = provenance.unverified_assets
 	var folder := directory.get_file()

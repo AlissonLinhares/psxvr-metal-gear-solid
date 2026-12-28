@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
@@ -62,7 +63,8 @@ namespace ReIntegral
                 projectSource, dataDirectory, enabledMods, progress));
             ThrowIfCancelled();
             bool vr = sceneEnabled && settings.VrMode;
-            ConfigureXr(project, vr);
+            // Importing needs no headset: a file left by an earlier start would open the VR software.
+            ConfigureXr(project, false);
             string prefix = Path.Combine(dataDirectory, "logs", "godot-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff"));
             logPrefix = prefix;
             string timing = prefix + "-startup.txt";
@@ -132,18 +134,41 @@ namespace ReIntegral
             }
             // Display settings belong to the launcher: without this port the game hides its Display page.
             start.EnvironmentVariables.Remove("MGS_SETTINGS_PORT");
+            ConfigureXr(project, vr);
+            bool headsetMissing = false;
+            var stall = new StallTimer();
+            var elapsed = Stopwatch.StartNew();
             renderer = Process.Start(start);
-            output = RendererSession.CopyLog(renderer.StandardOutput, prefix + ".log", line => ReportProgress(line, progress));
-            errors = RendererSession.CopyLog(renderer.StandardError, prefix + ".err");
-            var deadline = Stopwatch.StartNew();
+            output = RendererSession.CopyLog(renderer.StandardOutput, prefix + ".log", line => {
+                stall.Progress();
+                if (line == VrRuntime.NotReadyLine) Volatile.Write(ref headsetMissing, true);
+                ReportProgress(line, progress);
+            });
+            errors = RendererSession.CopyLog(renderer.StandardError, prefix + ".err", line => stall.Progress());
             while (!File.Exists(ready))
             {
                 ThrowIfCancelled();
-                if (renderer.HasExited || deadline.Elapsed.TotalSeconds > 120)
-                    throw new IOException("Godot could not start. See " + prefix + ".err");
+                bool exited = renderer.HasExited;
+                if (exited) await Task.WhenAny(output, Task.Delay(2000)); // Its last lines may say why.
+                string problem = StartProblem(Volatile.Read(ref headsetMissing), exited, stall.Stalled, prefix + ".err");
+                if (problem != null) throw new IOException(problem);
                 await Task.Delay(100);
             }
-            File.AppendAllText(timing, "renderer_ms=" + deadline.ElapsedMilliseconds + Environment.NewLine);
+            File.AppendAllText(timing, "renderer_ms=" + elapsed.ElapsedMilliseconds + Environment.NewLine);
+        }
+
+        /// <summary>Why the start has to stop, for the player; null while it is still going.</summary>
+        internal static string StartProblem(bool headsetMissing, bool exited, bool stalled, string log)
+        {
+            if (headsetMissing) return VrRuntime.NotReady;
+            if (exited) return "The game closed while it was starting. Press Play to try again.\nDetails: " + log;
+            if (stalled) return Stuck("The game stopped responding while it was starting.", log);
+            return null;
+        }
+
+        private static string Stuck(string what, string log)
+        {
+            return what + "\nClose other programs and press Play again.\nDetails: " + log;
         }
 
         internal static string ProgressMessage(string line)
@@ -181,19 +206,21 @@ namespace ReIntegral
             {
                 string current = "Starting mod resource import…";
                 var elapsed = Stopwatch.StartNew();
+                var stall = new StallTimer();
                 var logs = Task.WhenAll(RendererSession.CopyLog(process.StandardOutput, prefix + ".log", line =>
                     {
+                        stall.Progress();
                         string message = ProgressMessage(line);
                         if (message != null) { current = message; progress.Report(message); }
                     }),
-                    RendererSession.CopyLog(process.StandardError, prefix + ".err"));
+                    RendererSession.CopyLog(process.StandardError, prefix + ".err", line => stall.Progress()));
                 try
                 {
                     while (await Task.WhenAny(logs, Task.Delay(1000)) != logs)
                     {
                         ThrowIfCancelled();
-                        if (elapsed.Elapsed.TotalSeconds > 180)
-                            throw new IOException("Mod resource import timed out. See " + prefix + ".err");
+                        if (stall.Stalled)
+                            throw new IOException(Stuck("The game files stopped being prepared.", prefix + ".err"));
                         progress.Report(current + " [" + elapsed.Elapsed.TotalSeconds.ToString("0") + "s elapsed]");
                     }
                     await logs;
@@ -220,7 +247,9 @@ namespace ReIntegral
                 return;
             }
             File.WriteAllText(path, "[xr]" + Environment.NewLine + Environment.NewLine +
-                "openxr/enabled=true" + Environment.NewLine + "shaders/enabled=true" + Environment.NewLine +
+                "openxr/enabled=true" + Environment.NewLine +
+                // The launcher tells the player instead (VrRuntime.NotReady).
+                "openxr/startup_alert=false" + Environment.NewLine + "shaders/enabled=true" + Environment.NewLine +
                 // Stage: floor-level tracking, so the player's real height matches the game floor.
                 "openxr/reference_space=1" + Environment.NewLine);
         }

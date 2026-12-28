@@ -13,6 +13,11 @@ set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_EXTENSIONS ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+# Programs handed to players must not name the folders of the PC they were built on: neither in
+# __FILE__ nor as the place of their PDB. tools/package_portable.py refuses them otherwise.
+file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}" MGS_NATIVE_SOURCE_DIR)
+add_compile_options("-fmacro-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/=" "-fmacro-prefix-map=${MGS_NATIVE_SOURCE_DIR}\\=")
+add_link_options("-Wl,/pdbaltpath:%_PDB%")
 set(MGS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/vendor/mgs")
 set(MGS_NATIVE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/native-source")
 file(GLOB_RECURSE MGS_SOURCE_INPUTS CONFIGURE_DEPENDS

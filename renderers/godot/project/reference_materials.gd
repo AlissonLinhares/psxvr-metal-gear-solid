@@ -6,6 +6,7 @@ const TRANSPARENT_DEPTH_SHADER = preload("res://reference_transparent_depth.gdsh
 const PbrMaterials = preload("res://pbr_materials.gd")
 const ReferenceShader = preload("res://reference_shader.gd")
 const ModelComposition = preload("res://model_composition.gd")
+const Stamp = preload("res://prepared_stamp.gd")
 const MaterialLighting = preload("res://material_lighting.gd")
 const METADATA_LAYER = 1 << 19
 var color_two_sided := Shader.new()
@@ -96,6 +97,7 @@ func texture_for(identity: String, mask: bool) -> Texture2D:
 	if mask: path = path.get_basename() + ".stp.png"
 	var image := Image.load_from_file(path)
 	if image == null:
+		Stamp.reject(path)
 		push_error("Cannot read prepared texture " + path)
 		return null
 	if not mask: image.generate_mipmaps(false, true, 0.5)

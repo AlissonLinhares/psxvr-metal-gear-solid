@@ -3,6 +3,7 @@ extends RefCounted
 
 const ModelContract = preload("res://model_contract.gd")
 const ModelEdits = preload("res://model_edits.gd")
+const Stamp = preload("res://prepared_stamp.gd")
 var error := ""
 
 func load_model(root: String, catalog: Dictionary, identity: String, mods: RefCounted, mark_original: Callable = Callable(), geometry_only: bool = false) -> Node3D:
@@ -12,6 +13,7 @@ func load_model(root: String, catalog: Dictionary, identity: String, mods: RefCo
 		return null
 	var original := ModelContract.load_model(root.path_join(catalog[identity].path), geometry_only)
 	if original == null:
+		Stamp.reject(root.path_join(catalog[identity].path))
 		error = "Cannot load prepared model: " + identity
 		return null
 	if mark_original.is_valid(): mark_original.call(original)

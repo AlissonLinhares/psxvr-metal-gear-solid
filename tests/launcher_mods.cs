@@ -119,6 +119,100 @@ internal static class LauncherModsTest
         Require(report.ToString().Contains("not started"), "Unstarted renderer diagnostics were ambiguous");
     }
 
+    // This PC's registry and variables are never read: every case brings its own.
+    private static void CheckVrRuntime()
+    {
+        const string there = @"C:\SteamVR\steamxr_win64.json", gone = @"C:\Gone\runtime.json";
+        Func<string, bool> exists = path => path == there;
+        Func<string> none = () => null, unread = () => { throw new InvalidOperationException("The registry was read"); };
+        Require(VrRuntime.Problem(there, false, unread, exists) == null, "A runtime named by the variable was refused");
+        Require(VrRuntime.Problem(gone, false, () => there, exists).EndsWith("XR_RUNTIME_JSON names a file that does not exist: " + gone),
+            "The loader never looks further than a wrong variable");
+        Require(VrRuntime.Problem(gone, true, () => there, exists) == null, "The loader ignores the variable as administrator");
+        foreach (string variable in new[] { null, "" })
+        {
+            Require(VrRuntime.Problem(variable, false, () => there, exists) == null, "An installed runtime was refused");
+            Require(VrRuntime.Problem(variable, false, none, exists) == VrRuntime.Missing, "A PC without VR was not told");
+            Require(VrRuntime.Problem(variable, false, () => gone, exists).Contains(gone), "A removed runtime was not told");
+        }
+        // Not certain: start and see.
+        Require(VrRuntime.Problem("runtime.json", false, unread, exists) == null, "A relative name was refused");
+        Require(VrRuntime.Problem(null, false, () => @"%ProgramFiles%\runtime.json", exists) == null, "A name with a variable was refused");
+        Require(VrRuntime.Problem(null, false, () => { throw new UnauthorizedAccessException(); }, exists) == null, "An unreadable registry was taken for no VR");
+        Require(VrRuntime.Missing.Contains("press Play again") && VrRuntime.NotReady.StartsWith("The headset is not ready.\nOpen SteamVR"),
+            "The player is not told what to do");
+    }
+
+    private static void CheckStall()
+    {
+        var now = TimeSpan.Zero;
+        var stall = new StallTimer(() => now);
+        for (int step = 0; step < 100; ++step)
+        {
+            now += TimeSpan.FromSeconds(170);
+            Require(!stall.Stalled, "A slow start that keeps advancing was stopped");
+            stall.Progress();
+        }
+        now += StallTimer.Limit;
+        Require(!stall.Stalled, "Stopped before the limit");
+        now += TimeSpan.FromSeconds(1);
+        Require(stall.Stalled, "A start without progress never ends");
+        stall.Progress();
+        Require(!stall.Stalled, "Progress did not restart the limit");
+        const string log = @"C:\logs\godot.err";
+        Require(GodotSession.StartProblem(false, false, false, log) == null, "A start that is going was stopped");
+        Require(GodotSession.StartProblem(true, true, true, log) == VrRuntime.NotReady, "The missing headset was not the reason given");
+        Require(GodotSession.StartProblem(false, true, false, log).EndsWith("Details: " + log) &&
+            GodotSession.StartProblem(false, false, true, log).Contains("stopped responding") &&
+            GodotSession.StartProblem(false, false, true, log).EndsWith("Details: " + log), "A failed start lost its log");
+    }
+
+    /* This program in the place of Godot: "--headless …" is an import, "--path …" the game. */
+    private static int FakeEngine(string[] args)
+    {
+        string project = args[Array.IndexOf(args, "--path") + 1], settings = Path.Combine(project, "override.cfg");
+        if (args[0] == "--headless")
+        {
+            if (File.Exists(settings)) return 3;
+            File.AppendAllText(Path.Combine(project, "imports"), "x");
+            if (args.Contains("--script")) File.WriteAllText(Path.Combine(project, ".material-textures-changed"), "[]");
+            return 0;
+        }
+        string text = File.Exists(settings) ? File.ReadAllText(settings) : "";
+        if (!text.StartsWith("[xr]") || !text.Contains("openxr/enabled=true") || !text.Contains("openxr/startup_alert=false")) return 4;
+        Console.WriteLine(File.Exists(Path.Combine(project, "crash")) ? "MGS_LOAD_PROGRESS one" : "MGS_VR_NOT_READY");
+        return 1;
+    }
+
+    private static void CheckHeadset(string directory)
+    {
+        string source = Path.Combine(directory, "source"), assets = Path.Combine(directory, "assets");
+        Directory.CreateDirectory(assets);
+        Directory.CreateDirectory(Path.Combine(directory, "logs"));
+        File.WriteAllText(Path.Combine(assets, "catalog.json"), "{}");
+        string project = GodotProject.Prepare(source, directory, new VisualMod[0]);
+        // Left by the start of an older launcher.
+        File.WriteAllText(Path.Combine(project, "override.cfg"), "[xr]\nopenxr/enabled=true\n");
+        var settings = new Settings { VrMode = true };
+        Func<string> start = () => {
+            var watch = Stopwatch.StartNew();
+            using (var session = new GodotSession(typeof(LauncherModsTest).Assembly.Location, source, assets, directory))
+                try { session.Start(settings, new Progress<string>()).GetAwaiter().GetResult(); }
+                catch (IOException error)
+                {
+                    Require(watch.Elapsed.TotalSeconds < 20, "The reason was given late");
+                    return error.Message;
+                }
+            throw new InvalidOperationException("Started without a headset");
+        };
+        Require(start() == VrRuntime.NotReady, "The missing headset did not reach the player");
+        Require(File.ReadAllText(Path.Combine(project, "imports")) == "xx" && File.Exists(Path.Combine(project, ".import-complete")),
+            "The import did not finish without a headset");
+        Require(start() == VrRuntime.NotReady && File.ReadAllText(Path.Combine(project, "imports")) == "xx", "The second start imported again");
+        File.WriteAllText(Path.Combine(project, "crash"), "");
+        Require(start().StartsWith("The game closed while it was starting."), "Another failure was taken for a missing headset");
+    }
+
     private static void CheckProject(string directory, List<VisualMod> mods)
     {
         string source = Path.Combine(directory, "source");
@@ -244,6 +338,7 @@ internal static class LauncherModsTest
     {
         AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling", false);
         AppContext.SetSwitch("Switch.System.IO.BlockLongPaths", false);
+        if (args.Length > 2 && (args[0] == "--headless" || args[0] == "--path")) return FakeEngine(args);
         if ((args.Length == 6 && args[0] == "--boot") ||
             (args.Length == 7 && args[0] == "--widescreen-check") ||
             (args.Length == 8 && args[0] == "--performance-check") ||
@@ -252,9 +347,9 @@ internal static class LauncherModsTest
         { Boot(args).GetAwaiter().GetResult(); return 0; }
         string directory = Path.Combine(Path.GetTempPath(), "reintegral-mods-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
-        try { CheckPackages(directory); }
+        try { CheckVrRuntime(); CheckStall(); CheckPackages(directory); CheckHeadset(directory); }
         finally { Directory.Delete(directory, true); }
-        Console.WriteLine("Mod ZIP installation, updates, validation, persisted selections and runtime isolation passed.");
+        Console.WriteLine("Mod ZIP installation, updates, validation, persisted selections, runtime isolation, VR readiness and stall checks passed.");
         return 0;
     }
 }

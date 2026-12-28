@@ -343,6 +343,11 @@ var vision_tick := 0
 static func requested() -> bool:
 	return OS.get_environment("MGS_GODOT_VR") == "1"
 
+## Whether OpenXR started. Godot tries once, before the first scene.
+static func headset_ready() -> bool:
+	var openxr := XRServer.find_interface("OpenXR")
+	return openxr != null and openxr.is_initialized()
+
 const RENDER_SCALE := 1.0
 
 static func _number(name: String, fallback: float) -> float:

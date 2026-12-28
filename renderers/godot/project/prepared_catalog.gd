@@ -16,7 +16,8 @@ static func relative_path_valid(path: Variant) -> bool:
 		and not ":" in path and not "\\" in path and path == path.simplify_path() \
 		and path != ".." and not path.begins_with("../")
 
-func validate(root: String, assets: Dictionary, progress: Callable = Callable()) -> String:
+## check_files off: only what the catalog itself says, for content that already passed (prepared_stamp.gd).
+func validate(root: String, assets: Dictionary, progress: Callable = Callable(), check_files: bool = true) -> String:
 	verified_assets = 0
 	unverified_assets = 0
 	file_hashes.clear()
@@ -34,13 +35,13 @@ func validate(root: String, assets: Dictionary, progress: Callable = Callable())
 			unverified_assets += 1
 			continue
 		if fields != 3: return "Incomplete prepared provenance: " + identity
-		var error := validate_asset(root, identity, asset)
+		var error := validate_asset(root, identity, asset, check_files)
 		if not error.is_empty(): return error + "; re-run asset preparation"
 		verified_assets += 1
 	if progress.is_valid(): progress.call(assets.size(), assets.size())
 	return ""
 
-func validate_asset(root: String, identity: String, asset: Dictionary) -> String:
+func validate_asset(root: String, identity: String, asset: Dictionary, check_files: bool = true) -> String:
 	var source = asset.get("sha256")
 	if not digest_valid(source): return "Invalid original source digest: " + identity
 	if asset.contentId != "sha256:" + (identity + "\n" + source).sha256_text():
@@ -54,8 +55,10 @@ func validate_asset(root: String, identity: String, asset: Dictionary) -> String
 	for file in files:
 		if not relative_path_valid(file) or not digest_valid(files[file]):
 			return "Invalid prepared file record: " + identity
+		if not check_files: continue
 		if not file_hashes.has(file): file_hashes[file] = FileAccess.get_sha256(root.path_join(file))
 		if file_hashes[file] != files[file]: return "Prepared file missing or changed: " + file
+	if not check_files: return ""
 	var error := validate_dependencies(root, asset)
 	return "" if error.is_empty() else identity + ": " + error
 

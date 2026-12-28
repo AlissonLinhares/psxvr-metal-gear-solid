@@ -1,5 +1,7 @@
 using System;
+using System.Diagnostics;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace ReIntegral
 {
@@ -18,5 +20,32 @@ namespace ReIntegral
                 return (int)Math.Min(100, 100.0 * completed / total);
             return null;
         }
+    }
+
+    /// <summary>
+    /// Gives up on a program only when it has shown no sign of progress for a while, however long it
+    /// takes in total: a slow PC keeps going, a stuck one does not wait for ever.
+    /// </summary>
+    internal sealed class StallTimer
+    {
+        /// <summary>
+        /// Longer than any silent part of a start. The longest ones (opening Godot and the headset, the
+        /// models of the interface, the first shaders) take up to five seconds on a fast PC.
+        /// </summary>
+        internal static readonly TimeSpan Limit = TimeSpan.FromSeconds(180);
+        private readonly Func<TimeSpan> clock;
+        private long last;
+
+        internal StallTimer(Func<TimeSpan> time = null)
+        {
+            var running = Stopwatch.StartNew();
+            clock = time ?? (() => running.Elapsed);
+            Progress();
+        }
+
+        /// <summary>Called from the threads that read the program's output.</summary>
+        internal void Progress() { Interlocked.Exchange(ref last, clock().Ticks); }
+
+        internal bool Stalled { get { return clock().Ticks - Interlocked.Read(ref last) > Limit.Ticks; } }
     }
 }

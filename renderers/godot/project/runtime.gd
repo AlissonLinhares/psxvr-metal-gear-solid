@@ -76,6 +76,7 @@ var startup_screen: StartupScreen
 var preparing_scene := false
 var render_schedule := preload("res://render_schedule.gd").new()
 const VrRig = preload("res://vr_rig.gd")
+const WINDOW_TITLE := "PSX VR: Metal Gear Solid"
 const VrPerf = preload("res://vr_perf.gd")
 const VrLoading = preload("res://vr_loading.gd")
 var vr: VrRig
@@ -89,6 +90,15 @@ var vr_radar: Control
 var vr_radar_snapshot: Dictionary = {}
 
 func _ready() -> void:
+	# Not config/name, which also decides the folder of user:// with the player's holsters and grips.
+	get_window().title = WINDOW_TITLE
+	# The engine adds "(DEBUG)" to that one once the scene is ready.
+	DisplayServer.window_set_title.call_deferred(WINDOW_TITLE)
+	if VrRig.requested() and not VrRig.headset_ready():
+		# Read by launcher/GodotSession.cs, before anything slow starts.
+		print("MGS_VR_NOT_READY")
+		get_tree().quit(1)
+		return
 	var startup_phase := Time.get_ticks_msec()
 	add_child(render_schedule)
 	add_child(settings)
@@ -155,12 +165,12 @@ func _ready() -> void:
 	add_child(metadata_viewport)
 	add_child(background_viewport)
 	if scene_enabled:
-		var content_error := await scene_view.content.load_responsive(OS.get_environment("MGS_GODOT_ASSETS"), get_tree(), report_loading)
+		var content_error := await scene_view.content.load_responsive(OS.get_environment("MGS_GODOT_ASSETS"), get_tree(), report_loading, true)
 		if shutting_down: return
 		if not content_error.is_empty():
 			fail(content_error)
 			return
-		startup_screen.update_phase(1, "Preparing presentation…")
+		report_phase(1, "Preparing presentation…")
 		await get_tree().process_frame
 		# The headset shows the window one frame later: draw it before the scene blocks this thread.
 		if vr_loading != null: await get_tree().process_frame
@@ -252,10 +262,10 @@ func _ready() -> void:
 		background_compositor.compositor_effects = [vision.background, vision.thermal_background]
 		background_viewport.camera.compositor = background_compositor
 		gpu.background_texture = background_viewport.get_texture().get_rid()
-		startup_screen.update_phase(2, "Preparing shaders…")
+		report_phase(2, "Preparing shaders…")
 		await ShaderWarmup.prepare(scene_view, get_viewport())
 		print("MGS_STARTUP phase=shader_warmup ms=%d" % (Time.get_ticks_msec() - startup_phase))
-		startup_screen.update_phase(3, "Starting game…")
+		report_phase(3, "Starting game…")
 	if scene_enabled: gpu.world_texture = world_viewport.get_texture().get_rid()
 	if scene_enabled and VrRig.requested():
 		vr = VrRig.new()
@@ -395,6 +405,11 @@ func report_loading(message: String, percent: float = -1.0) -> void:
 	print("MGS_LOAD_PROGRESS " + message + (" (%d%%)" % percent if percent >= 0 else ""))
 	if startup_screen != null and startup_screen.phase == 0:
 		startup_screen.update_phase(0, message, percent / 100.0 if percent >= 0 else -1.0)
+
+## The launcher shows these too, and sees that the start is still advancing.
+func report_phase(phase: int, message: String) -> void:
+	print("MGS_LOAD_PROGRESS " + message)
+	startup_screen.update_phase(phase, message)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
